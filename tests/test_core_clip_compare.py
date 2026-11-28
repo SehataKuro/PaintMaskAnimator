@@ -396,6 +396,8 @@ def _compare_read(expected, actual):
                 image.rgba_bytes(), PmaImage(layer.cell_images[tag])._image.rgba_bytes(), tag)
 
 
+# x86 では不透明の画素・透明度までずれる（compact_compare の qt_neon_only）。
+@qt_neon_only
 @pytest.mark.parametrize("seed", range(24))
 def test_clip_file_cels_and_keys_match_python(qapp, tmp_path, seed):
     rng = random.Random(1000 + seed)

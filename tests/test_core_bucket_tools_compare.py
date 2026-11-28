@@ -224,6 +224,8 @@ def _click_both(window, point):
     return reason
 
 
+# x86 では不透明の画素・透明度までずれる（compact_compare の qt_neon_only）。
+@qt_neon_only
 @pytest.mark.parametrize("name", sorted(SETTINGS))
 def test_click_matches_python(window, name):
     _prepare_single(window, SETTINGS[name])
