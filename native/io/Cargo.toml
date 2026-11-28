@@ -8,6 +8,11 @@ publish = false
 
 # pma-core はファイルに触れないので、フォルダーの一覧・作成・書き込みをここで行う。
 # Python の窓口（native/）と Tauri の画面（app/）の両方から使う。pyo3 には依存しない。
+[features]
+# 連番・カットフォルダー・影素材の絵を CPU の数だけ同時に符号化して書く（pma-core の `par`）。
+default = ["parallel"]
+parallel = ["pma-core/parallel"]
+
 [dependencies]
 pma-core = { path = "../core" }
 

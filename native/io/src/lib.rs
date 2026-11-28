@@ -147,13 +147,10 @@ pub fn write_cut_folder(
     for folder in &plan.folders {
         create_dirs(&target.join(folder))?;
     }
-    let total = plan.files.len();
-    for (index, (relative, cel)) in plan.files.iter().enumerate() {
-        go_on(progress(index, total))?;
+    write_batched(&plan.files, progress, |(relative, cel)| {
         let data = export::encode_cel(job.document, cel, job.image_format, job.color_tag)?;
-        write(&target.join(relative), &data)?;
-    }
-    progress(total, total);
+        write(&target.join(relative), &data)
+    })?;
     if let Some((path, text)) =
         export::cut_folder_sheet(job.document, plan, job.playback_range_end)?
     {
@@ -213,17 +210,15 @@ pub fn write_key_sequence(
     if keys.is_empty() {
         return Ok(None);
     }
-    for (index, key) in keys.iter().enumerate() {
-        go_on(progress(index, keys.len()))?;
+    write_batched(&keys, progress, |key| {
         let image = export::drawing_at(document, key.frame, key.layer_index)?;
         let data = export::encode_drawing(&image, format, tag)?;
         let path =
             destination
                 .join(&key.folder)
                 .join(format!("{}.{}", key.file_stem, format.extension()));
-        write(&path, &data)?;
-    }
-    progress(keys.len(), keys.len());
+        write(&path, &data)
+    })?;
     write(&destination.join("TS.csv"), &sheet::key_sequence_csv(&keys))?;
     Ok(Some(keys.len()))
 }
@@ -244,11 +239,10 @@ pub fn write_shadow_sequence(
     if cels.is_empty() {
         return Ok(None);
     }
-    let mut written = 0;
-    for (index, cel) in cels.iter().enumerate() {
-        go_on(progress(index, cels.len()))?;
+    let written = write_batched(&cels, progress, |cel| {
         let image = export::drawing_at(document, cel.frame, cel.layer_index)?;
         let pngs = export::shadow_pngs(&image, shadow_rgbs, tag)?;
+        let mut written = 0;
         for (kind, data) in export::shadow::KINDS.iter().zip(pngs) {
             let folder = destination.join(kind).join(&cel.layer_name);
             create_dirs(&folder)?;
@@ -256,9 +250,30 @@ pub fn write_shadow_sequence(
             write(&path, &data)?;
             written += 1;
         }
+        Ok(written)
+    })?;
+    Ok(Some(written.into_iter().sum()))
+}
+
+/// items の1つずつを `each` で作って書く。CPU の数ずつ同時に計算し（pma-core の `par`）、
+/// 区切りの前に progress（済んだ数, 全体）を呼ぶ。false なら止めて
+/// [`WriteError::Cancelled`]（それまでに書いたファイルは残る）。最後に (全体, 全体)。
+///
+/// 同時に持つ絵は区切りの数まで（全部の絵を一度に展開しない）。失敗は並びで先のものを
+/// 返す（同じ区切りの後ろのファイルは書かれていることがある）。
+fn write_batched<T: Sync, R: Send>(
+    items: &[T],
+    progress: &mut dyn FnMut(usize, usize) -> bool,
+    each: impl Fn(&T) -> Result<R, WriteError> + Sync + Send,
+) -> Result<Vec<R>, WriteError> {
+    let total = items.len();
+    let mut results = Vec::with_capacity(total);
+    for batch in pma_core::par::batches(total) {
+        go_on(progress(batch.start, total))?;
+        results.extend(pma_core::par::try_map(&items[batch], &each)?);
     }
-    progress(cels.len(), cels.len());
-    Ok(Some(written))
+    progress(total, total);
+    Ok(results)
 }
 
 fn listed(path: &Path, name: String, depth: usize) -> io::Result<ListedEntry> {
@@ -397,6 +412,112 @@ mod tests {
         );
         let contents = scan_cut_folder(&target).unwrap();
         assert_eq!(contents.timesheets, ["T_01_c002.xdts"]);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn files(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut out = Vec::new();
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            for entry in fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else {
+                    let data = fs::read(&path).unwrap();
+                    out.push((path.strip_prefix(root).unwrap().to_path_buf(), data));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn parallel_and_sequential_write_the_same_files() {
+        let (w, h) = (6usize, 4usize);
+        let count = 10;
+        let images: Vec<pma_core::image::RgbaImage> = (0..count)
+            .map(|seed| {
+                let pixels: Vec<u8> = (0..w * h)
+                    .flat_map(|i| match (i + seed) % 4 {
+                        0 => [255, 0, 0, 255],
+                        1 => [0, 0, 255, 255],
+                        2 => [0, 0, 0, 255],
+                        _ => [0, 0, 0, 0],
+                    })
+                    .collect();
+                pma_core::image::RgbaImage::from_rgba(w, h, &pixels).unwrap()
+            })
+            .collect();
+        let position = |n: usize| {
+            serde_json::json!({
+                "has_content": true, "is_blank_key": false, "sequence_number": n,
+                "sequence_only": false, "blank_start": false, "tween": null,
+                "tween_member": null, "local": null, "content_origin": null,
+                "v1_position": null, "dense_import": null, "length_imported": null,
+                "resolve_source": null, "legacy_missing": false,
+            })
+        };
+        let cells: Vec<_> = (0..count)
+            .map(|i| serde_json::json!([i + 1, {"image": i, "initial_image": null, "cell_name": null}]))
+            .collect();
+        let frames: Vec<_> = (0..count)
+            .map(|i| serde_json::json!({"duration": 1, "positions": [position(i + 1)]}))
+            .collect();
+        let graph = serde_json::json!({
+            "width": w, "height": h, "current_frame": 0, "active_layer": 0,
+            "tracks": [{"settings": {
+                "name": "A", "visible": true, "opacity": 1.0, "alpha_locked": false,
+                "is_paper": false, "is_draft": false, "color_filter_enabled": false,
+                "color_filter_rgb": null,
+            }, "hints": [], "cells": cells}],
+            "frames": frames,
+        });
+        let document = Document::from_graph(&graph, &images).unwrap();
+        let root = scratch("parallel");
+        let run_in = |name: &str| {
+            let dir = root.join(name);
+            let mut reports = Vec::new();
+            let mut progress = |done: usize, total: usize| {
+                reports.push((done, total));
+                true
+            };
+            let keys = write_key_sequence(
+                &dir.join("keys"),
+                &document,
+                ImageFormat::Png,
+                ColorTag::Untagged,
+                &mut progress,
+            )
+            .unwrap();
+            let shadows = write_shadow_sequence(
+                &dir.join("shadow"),
+                &document,
+                &[[255, 0, 0]],
+                ColorTag::Untagged,
+                &mut |_, _| true,
+            )
+            .unwrap();
+            assert!(reports.windows(2).all(|p| p[0].0 <= p[1].0));
+            assert_eq!(reports.last(), Some(&(count, count)));
+            (keys, shadows, files(&dir))
+        };
+        let (sequential, parallel) = pma_core::par::sequential_and_parallel(|| {
+            run_in(&format!("{:?}", std::thread::current().id()))
+        });
+        assert_eq!(sequential.0, Some(count));
+        assert_eq!(sequential, parallel);
+        // 止めたら、その区切りより後は書かない。
+        let stopped = write_key_sequence(
+            &root.join("stopped"),
+            &document,
+            ImageFormat::Tga,
+            ColorTag::Untagged,
+            &mut |done, _| done == 0,
+        );
+        assert!(matches!(stopped, Err(WriteError::Cancelled)));
+        assert!(files(&root.join("stopped")).len() < count);
         fs::remove_dir_all(&root).unwrap();
     }
 }

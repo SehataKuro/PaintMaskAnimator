@@ -521,51 +521,90 @@ fn decode_v2(mut payload: Json, archive: &mut Archive<'_>) -> Result<OpenedProje
     };
     let width = usize::try_from(width).map_err(|_| InvalidStructure)?;
     let height = usize::try_from(height).map_err(|_| InvalidStructure)?;
-    let mut decoded: BTreeMap<Vec<u8>, RgbaImage> = BTreeMap::new();
-    let mut cache = PngCache::new();
-    let mut images = Vec::with_capacity(requests.len());
+    // 1. ZIP から順に読んで調べ、同じ中身の PNG を1つにまとめる（読むのは1つずつ）。
+    //    失敗したら、そこまでの絵だけを展開して、先の絵の失敗を優先する（1つずつ
+    //    展開していたときと同じ失敗を返す）。
+    let area = (width as u64) * (height as u64);
+    let mut unique: Vec<Vec<u8>> = Vec::new();
+    let mut seen: BTreeMap<Vec<u8>, usize> = BTreeMap::new();
+    // 要求ごとの (まとめた番号, 最初に現れたか, 紙か下書きか)。
+    let mut wanted: Vec<(usize, bool, bool)> = Vec::with_capacity(requests.len());
+    let mut stopped: Option<ProjectError> = None;
     for request in requests {
-        let path = request[0].as_str().ok_or(InvalidStructure)?;
-        let paper = request[1].as_bool().unwrap_or(false);
-        let draft = request[2].as_bool().unwrap_or(false);
-        let index = *archive.index.get(path).ok_or(ProjectError::MissingImage)?;
-        if archive.entries[index].file_size > MAX_PROJECT_IMAGE_BYTES {
-            return Err(InvalidStructure);
-        }
-        let blob = archive.read(index)?;
-        if blob.len() < 24 || !blob.starts_with(b"\x89PNG\r\n\x1a\n") || &blob[12..16] != b"IHDR" {
-            return Err(InvalidStructure);
-        }
-        let header =
-            |i: usize| u32::from_be_bytes([blob[i], blob[i + 1], blob[i + 2], blob[i + 3]]);
-        if (header(16) as usize, header(20) as usize) != (width, height) {
-            return Err(InvalidStructure);
-        }
-        let image = match decoded.get(&blob) {
-            Some(image) => image.clone(),
-            None => {
-                let area = (width as u64) * (height as u64);
-                if (decoded.len() as u64 + 1) * area > MAX_PROJECT_DECODED_PIXELS {
-                    return Err(InvalidStructure);
-                }
-                let mut png = match decode_png(&blob, PNG_ALLOCATION_LIMIT) {
-                    Ok(png) => png,
-                    Err(crate::Error::Unsupported(reason)) => {
-                        return Err(ProjectError::UnsupportedPng(reason))
-                    }
-                    Err(_) => return Err(InvalidStructure),
-                };
-                if (png.width, png.height) != (width, height) {
-                    return Err(InvalidStructure);
-                }
-                qt_premultiplied_roundtrip(&mut png.pixels, width);
-                let image = RgbaImage::from_rgba(width, height, &png.pixels)
-                    .map_err(|error| ProjectError::Invalid(error.to_string()))?;
-                decoded.insert(blob.clone(), image.clone());
-                image
+        let read = (|| {
+            let path = request[0].as_str().ok_or(InvalidStructure)?;
+            let paper = request[1].as_bool().unwrap_or(false);
+            let draft = request[2].as_bool().unwrap_or(false);
+            let index = *archive.index.get(path).ok_or(ProjectError::MissingImage)?;
+            if archive.entries[index].file_size > MAX_PROJECT_IMAGE_BYTES {
+                return Err(InvalidStructure);
+            }
+            let blob = archive.read(index)?;
+            if blob.len() < 24
+                || !blob.starts_with(b"\x89PNG\r\n\x1a\n")
+                || &blob[12..16] != b"IHDR"
+            {
+                return Err(InvalidStructure);
+            }
+            let header =
+                |i: usize| u32::from_be_bytes([blob[i], blob[i + 1], blob[i + 2], blob[i + 3]]);
+            if (header(16) as usize, header(20) as usize) != (width, height) {
+                return Err(InvalidStructure);
+            }
+            Ok((blob, paper || draft))
+        })();
+        let (blob, keep_white) = match read {
+            Ok(read) => read,
+            Err(error) => {
+                stopped = Some(error);
+                break;
             }
         };
-        let image = if mask < CURRENT_MASK_FORMAT && !(paper || draft) {
+        match seen.get(&blob) {
+            Some(&at) => wanted.push((at, false, keep_white)),
+            None => {
+                if (unique.len() as u64 + 1) * area > MAX_PROJECT_DECODED_PIXELS {
+                    stopped = Some(InvalidStructure);
+                    break;
+                }
+                seen.insert(blob.clone(), unique.len());
+                wanted.push((unique.len(), true, keep_white));
+                unique.push(blob);
+            }
+        }
+    }
+    drop(seen);
+    // 2. まとめた PNG を展開する（[`crate::par`] で同時に）。
+    let decoded: Vec<Result<RgbaImage, ProjectError>> = crate::par::map(&unique, |blob| {
+        let mut png = match decode_png(blob, PNG_ALLOCATION_LIMIT) {
+            Ok(png) => png,
+            Err(crate::Error::Unsupported(reason)) => {
+                return Err(ProjectError::UnsupportedPng(reason))
+            }
+            Err(_) => return Err(InvalidStructure),
+        };
+        if (png.width, png.height) != (width, height) {
+            return Err(InvalidStructure);
+        }
+        qt_premultiplied_roundtrip(&mut png.pixels, width);
+        RgbaImage::from_rgba(width, height, &png.pixels)
+            .map_err(|error| ProjectError::Invalid(error.to_string()))
+    });
+    let mut decoded: Vec<Option<Result<RgbaImage, ProjectError>>> =
+        decoded.into_iter().map(Some).collect();
+    // 3. 要求の順に組み立てる。
+    let mut cache = PngCache::new();
+    let mut images = Vec::with_capacity(wanted.len());
+    let mut shared: Vec<Option<RgbaImage>> = vec![None; unique.len()];
+    for (at, first, keep_white) in wanted {
+        let image = if first {
+            let image = decoded[at].take().expect("最初の要求で1度だけ取り出す")?;
+            shared[at] = Some(image.clone());
+            image
+        } else {
+            shared[at].clone().expect("先に展開した絵")
+        };
+        let image = if mask < CURRENT_MASK_FORMAT && !keep_white {
             // 旧形式の白消し。変わる画素がなければ Python と同じく展開した画像を共有する。
             let mut pixels = image.rgba().to_vec();
             if white_to_transparent(&mut pixels) {
@@ -576,10 +615,13 @@ fn decode_v2(mut payload: Json, archive: &mut Archive<'_>) -> Result<OpenedProje
                 image
             }
         } else {
-            cache.remember(image.generation(), blob);
+            cache.remember(image.generation(), unique[at].clone());
             image
         };
         images.push(image);
+    }
+    if let Some(error) = stopped {
+        return Err(error);
     }
     let plan = plan.map_err(|_| InvalidStructure)?;
     let document = v2::from_plan(&payload.to_value(), &plan, &images)
@@ -683,34 +725,38 @@ pub fn save_project(
     }
 
     // PngCache.encode_many: 世代ごとに1回だけ符号化する。失敗は書くときに順に報告する。
+    // キャッシュに無い絵は [`crate::par`] で同時に符号化する（結果は世代で引くので順は変わらない）。
     let mut own = PngCache::new();
     let cache = cache.unwrap_or(&mut own);
     let mut used = BTreeSet::new();
     let mut encoded: BTreeMap<u64, Option<Vec<u8>>> = BTreeMap::new();
+    let mut missing = Vec::new();
     for png in &projection.pngs {
         let generation = png.image.generation();
-        used.insert(generation);
-        if encoded.contains_key(&generation) {
+        if !used.insert(generation) {
             continue;
         }
-        let data = match cache.get(generation) {
-            Some(data) => Some(data.to_vec()),
-            None => {
-                let image = &png.image;
-                let data = encode_png(
-                    image.width(),
-                    image.height(),
-                    image.rgba(),
-                    Some(options.dots_per_meter),
-                )
-                .ok();
-                if let Some(data) = &data {
-                    cache.remember(generation, data.clone());
-                }
-                data
+        match cache.get(generation) {
+            Some(data) => {
+                encoded.insert(generation, Some(data.to_vec()));
             }
-        };
-        encoded.insert(generation, data);
+            None => missing.push(&png.image),
+        }
+    }
+    let fresh = crate::par::map(&missing, |image| {
+        encode_png(
+            image.width(),
+            image.height(),
+            image.rgba(),
+            Some(options.dots_per_meter),
+        )
+        .ok()
+    });
+    for (image, data) in missing.into_iter().zip(fresh) {
+        if let Some(data) = &data {
+            cache.remember(image.generation(), data.clone());
+        }
+        encoded.insert(image.generation(), data);
     }
 
     let zip_error = |error: super::zip::ZipError| ProjectError::Archive(error.to_string());
@@ -1050,5 +1096,30 @@ mod tests {
         let reopened = open_project(&saved).unwrap();
         assert_eq!(reopened.format_version, 2);
         assert!(reopened.metadata.get("frames").is_none());
+    }
+
+    #[test]
+    fn parallel_and_sequential_save_and_open_the_same() {
+        // 同じ番号の保持（同じ絵）を含む 11 コマ。並列では区切りをまたぐ。
+        let numbers = [1, 2, 3, 3, 4, 5, 6, 7, 7, 8, 9];
+        let document = crate::par::test_document(24, 16, &numbers);
+        let metadata = json::parse("{}").unwrap().value;
+        let options = SaveOptions::new(time());
+        let run = || {
+            let saved = save_project(&document, &metadata, &options, None).unwrap();
+            let opened = open_project(&saved).unwrap();
+            let pngs: Vec<(String, Vec<u8>)> =
+                v2::project(&opened.document, &opened.metadata_value())
+                    .unwrap()
+                    .pngs
+                    .iter()
+                    .map(|p| (p.path.clone(), p.image.rgba().to_vec()))
+                    .collect();
+            let cached: Vec<Vec<u8>> = opened.png_cache.iter().map(|(_, b)| b.to_vec()).collect();
+            (saved, pngs, cached.len())
+        };
+        let (sequential, parallel) = crate::par::sequential_and_parallel(run);
+        assert_eq!(sequential, parallel);
+        assert_eq!(sequential.2, 9, "同じ絵は1度だけ");
     }
 }

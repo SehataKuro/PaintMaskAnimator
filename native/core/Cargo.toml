@@ -6,6 +6,12 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 
+[features]
+default = []
+# 多くのコマ・絵への同じ計算（書き出し・すべてのコマへの操作・使用色・保存）を rayon で
+# 並列にする（`par`）。アプリと pma-io で有効にし、wasm では切る（1つずつ同じ結果を返す）。
+parallel = ["dep:rayon"]
+
 [dependencies]
 # PNG のデコード（段階3）。純 Rust（fdeflate・miniz_oxide）だけを使う。
 png = "0.18.1"
@@ -21,3 +27,5 @@ flate2 = { version = "1.1", default-features = false, features = ["rust_backend"
 # 画像の読み込み（JPEG）。純 Rust（SIMD は CPU の機能を実行時に選ぶ）で C ライブラリは入らない。
 kamadak-exif = "0.6.2"
 zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
+# 並列の計算（機能 parallel のときだけ）。純 Rust。
+rayon = { version = "1.12", optional = true }

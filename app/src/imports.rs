@@ -636,25 +636,31 @@ pub fn import_scan_antialias(app: AppHandle, paths: Vec<String>) -> Result<(), S
         let mut found = Vec::new();
         let mut error = None;
         let total = paths.len();
-        for (index, path) in paths.iter().enumerate() {
+        // CPU の数ずつ同時に数える（pma-core の `par`）。結果は元の順に並べ、失敗は
+        // 並びで先のファイルで止める。
+        'batches: for batch in pma_core::par::batches(total) {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            progress(&app, index, total, file_name(path));
-            match read_straight(path) {
-                Ok(image) => {
-                    let count = antialias::count_antialias(&image.rgba, image.width, image.height);
-                    if count > 0 {
-                        found.push(Antialias {
-                            index: index + 1,
-                            name: file_name(path),
-                            pixels: count,
-                        });
+            progress(&app, batch.start, total, file_name(&paths[batch.start]));
+            let start = batch.start;
+            let counted = pma_core::par::map_range(batch, |index| {
+                read_straight(&paths[index])
+                    .map(|image| antialias::count_antialias(&image.rgba, image.width, image.height))
+            });
+            for (offset, count) in counted.into_iter().enumerate() {
+                let path = &paths[start + offset];
+                match count {
+                    Ok(0) => {}
+                    Ok(count) => found.push(Antialias {
+                        index: start + offset + 1,
+                        name: file_name(path),
+                        pixels: count,
+                    }),
+                    Err(e) => {
+                        error = Some(format!("{}\n{e}", file_name(path)));
+                        break 'batches;
                     }
-                }
-                Err(e) => {
-                    error = Some(format!("{}\n{e}", file_name(path)));
-                    break;
                 }
             }
         }
@@ -791,32 +797,38 @@ fn run_images(
         );
     };
     let reduce = matches!(conversion, Conversion::Reduce(s) if s.palette.is_some());
+    // CPU の数ずつ同時に読んで変換する（pma-core の `par`）。進み具合と中止は区切りごと、
+    // 失敗は並びで先のファイルのものを知らせる。
     let mut decoded: Vec<PremulImage> = Vec::with_capacity(total);
-    for (index, path) in paths.iter().enumerate() {
+    for batch in pma_core::par::batches(total) {
         if cancel.load(Ordering::Relaxed) {
             return ImportEvent {
                 cancelled: true,
                 ..ImportEvent::default()
             };
         }
-        report(index, format!("{} を読み込んでいます", file_name(path)));
-        let image = match read_premul(path) {
-            Ok(image) => image,
-            Err(e) => return fail(wrap(format!("{}\n{e}", file_name(path)))),
-        };
+        let first = &paths[batch.start];
+        report(
+            batch.start,
+            format!("{} を読み込んでいます", file_name(first)),
+        );
         if reduce {
             report(
-                index,
+                batch.start,
                 format!(
                     "{} の元画像へトーンカーブを適用し、共通パレットで2値化しています",
-                    file_name(path)
+                    file_name(first)
                 ),
             );
         }
-        let jpeg = import_image::is_jpeg_path(path);
-        match convert_with(&image, jpeg, conversion) {
-            Ok(image) => decoded.push(image),
-            Err(e) => return fail(wrap(format!("{}\n{e}", file_name(path)))),
+        let converted = pma_core::par::try_map(&paths[batch], |path| {
+            let image = read_premul(path).map_err(|e| format!("{}\n{e}", file_name(path)))?;
+            let jpeg = import_image::is_jpeg_path(path);
+            convert_with(&image, jpeg, conversion).map_err(|e| format!("{}\n{e}", file_name(path)))
+        });
+        match converted {
+            Ok(images) => decoded.extend(images),
+            Err(e) => return fail(wrap(e)),
         }
     }
     if cancel.load(Ordering::Relaxed) {

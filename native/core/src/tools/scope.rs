@@ -16,6 +16,7 @@ use crate::image::RgbaImage;
 use crate::image_ops::{self, dust, line_tidy, MaskRef, PixelEdit};
 use crate::reference_scan::Progress;
 use crate::Error;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::bucket::{position_image, position_slot, Rgb};
 
@@ -86,26 +87,38 @@ fn group_shared(document: &Document, cells: &[Cell]) -> Vec<Vec<Cell>> {
 /// `cells` の各絵へ `op` をかける。`op` は絵を受け取り、変えたときだけ
 /// `(新しい絵, 変えた画素数)` を返す。`progress` は `(済んだ数, 全体)` で呼ぶ。
 ///
+/// 絵ごとの `op` は [`crate::par`] で同時に計算する（機能 `parallel` のとき）。結果は
+/// コマ順に集めるので、1つずつ計算したときと同じ文書になる。進み具合と中止は
+/// 同時に計算する数の区切りごとに確かめる。失敗はコマ順で先のものを返す。
+///
 /// 書き込みはすべての `op` が終わってから一度に行う。中止したら何も書かない。
 pub fn apply_over_cells(
     document: &mut Document,
     cells: &[Cell],
     progress: &mut Progress<'_>,
-    mut op: impl FnMut(Cell, &RgbaImage) -> Result<Option<(RgbaImage, usize)>, Error>,
+    op: impl Fn(Cell, &RgbaImage) -> Result<Option<(RgbaImage, usize)>, Error> + Sync + Send,
 ) -> Result<ScopeOutcome, Error> {
     let mut outcome = ScopeOutcome::default();
     let groups = group_shared(document, cells);
     let total = groups.len();
     let mut pending: Vec<(Vec<Cell>, RgbaImage, usize)> = Vec::new();
-    for (done, members) in groups.into_iter().enumerate() {
-        if !progress.step(done, total) {
+    let mut groups = groups.into_iter();
+    for batch in crate::par::batches(total) {
+        if !progress.step(batch.start, total) {
             outcome.cancelled = true;
             return Ok(outcome);
         }
-        let (frame, layer) = members[0];
-        let image = position_image(document, frame, layer)?;
-        if let Some((produced, pixels)) = op(members[0], &image)? {
-            pending.push((members, produced, pixels));
+        let members: Vec<Vec<Cell>> = groups.by_ref().take(batch.len()).collect();
+        let document = &*document;
+        let produced = crate::par::try_map(&members, |members| {
+            let (frame, layer) = members[0];
+            let image = position_image(document, frame, layer)?;
+            op(members[0], &image)
+        })?;
+        for (members, produced) in members.into_iter().zip(produced) {
+            if let Some((produced, pixels)) = produced {
+                pending.push((members, produced, pixels));
+            }
         }
     }
     if total > 0 && !progress.step(total, total) {
@@ -192,16 +205,17 @@ pub fn tidy_lines(
     region: Option<&[u8]>,
     progress: &mut Progress<'_>,
 ) -> Result<TidyOutcome, Error> {
-    let (mut added, mut removed) = (0, 0);
+    let (added, removed) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let scope = apply_over_cells(document, cells, progress, |_, image| {
         let mask = selection_ref(region, image);
         let result = line_tidy::tidy_lines(image, colours, diagonal, mask)?;
-        added += result.added;
-        removed += result.removed;
+        added.fetch_add(result.added, Ordering::Relaxed);
+        removed.fetch_add(result.removed, Ordering::Relaxed);
         Ok(result
             .edit
             .map(|edit| (edit.image, result.added + result.removed)))
     })?;
+    let (added, removed) = (added.into_inner(), removed.into_inner());
     Ok(TidyOutcome {
         scope,
         added,
@@ -351,5 +365,107 @@ mod tests {
         assert_eq!(outcome.changed_pixels, 1);
         let after = position_image(&doc, 0, 0).unwrap();
         assert_eq!(&after.rgba()[(3 * W + 4) * 4..][..3], &[255, 255, 255]);
+    }
+
+    /// コマごとに違う絵（色のまだら・小さな点）。
+    fn varied(seed: usize) -> RgbaImage {
+        let mut pixels = vec![0u8; W * H * 4];
+        for (i, px) in pixels.chunks_exact_mut(4).enumerate() {
+            let v = (i * 7 + seed * 13) % 11;
+            let rgb = match v {
+                0..=3 => RED,
+                4..=6 => BLUE,
+                7 => [0, 0, 0],
+                8 => [255, 255, 255],
+                _ => continue,
+            };
+            px.copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+        }
+        RgbaImage::from_rgba(W, H, &pixels).unwrap()
+    }
+
+    #[test]
+    fn parallel_and_sequential_give_the_same_document() {
+        // 21 コマ（同じ番号の保持を含む）。並列では区切り（4）をまたぐ。
+        let numbers: Vec<i64> = (1..=21)
+            .map(|i| if i % 5 == 0 { i - 1 } else { i })
+            .collect();
+        let images: Vec<RgbaImage> = (0..21).map(varied).collect();
+        let base = document(images, &numbers);
+        let pixels = |doc: &Document| -> Vec<Vec<u8>> {
+            (0..numbers.len())
+                .map(|f| position_image(doc, f, 0).unwrap().rgba().to_vec())
+                .collect()
+        };
+        let run = || {
+            let mut doc = base.clone();
+            let cells = scope_cells(&doc, 0, 0, true).unwrap();
+            let mut reports = Vec::new();
+            let mut report = |done: usize, total: usize| {
+                reports.push((done, total));
+                true
+            };
+            let replaced = replace_colors(
+                &mut doc,
+                &cells,
+                &[(RED, [0, 255, 0])],
+                None,
+                &mut Progress {
+                    report: Some(&mut report),
+                    cancel: None,
+                },
+            )
+            .unwrap();
+            let options = dust::DustOptions {
+                mode: dust::DustMode::Despeckle,
+                max_area: 2,
+                selected: None,
+            };
+            let dusted = remove_dust(&mut doc, &cells, &options, &mut Progress::default()).unwrap();
+            let tidied = tidy_lines(
+                &mut doc,
+                &cells,
+                &[[0, 0, 0]],
+                line_tidy::Diagonal::Add,
+                None,
+                &mut Progress::default(),
+            )
+            .unwrap();
+            // 進み具合は増えるだけで、最後は (全体, 全体)。
+            assert!(reports.windows(2).all(|w| w[0].0 <= w[1].0));
+            assert_eq!(reports.last(), Some(&(cells.len(), cells.len())));
+            let summary = |o: &ScopeOutcome| (o.changed_cells, o.changed_pixels, o.changed.clone());
+            (
+                summary(&replaced),
+                summary(&dusted),
+                summary(&tidied.scope),
+                (tidied.added, tidied.removed),
+                pixels(&doc),
+            )
+        };
+        let (sequential, parallel) = crate::par::sequential_and_parallel(run);
+        assert!(sequential.0 .0 > 0);
+        assert_eq!(sequential, parallel);
+    }
+
+    #[test]
+    fn parallel_failure_is_the_first_in_order() {
+        let images: Vec<RgbaImage> = (0..9).map(varied).collect();
+        let base = document(images, &(1..=9).collect::<Vec<_>>());
+        let run = || {
+            let mut doc = base.clone();
+            let cells = scope_cells(&doc, 0, 0, true).unwrap();
+            let failed = apply_over_cells(&mut doc, &cells, &mut Progress::default(), |cell, _| {
+                if cell.0 >= 3 {
+                    Err(Error::Invalid(format!("{}", cell.0)))
+                } else {
+                    Ok(None)
+                }
+            });
+            failed.unwrap_err().to_string()
+        };
+        let (sequential, parallel) = crate::par::sequential_and_parallel(run);
+        assert_eq!(sequential, parallel);
+        assert!(sequential.contains('3'));
     }
 }
