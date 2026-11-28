@@ -245,7 +245,6 @@ pub const ACTIONS: &[Action] = &[
         &[],
     )
     .wired(),
-    a("a_import_psd", "PSDを読み込む…", &[]).wired(),
     a("a_import_clip", "CLIP STUDIOアニメーションを読み込む…", &[]).wired(),
     a("a_export_xdts", "XDTSタイムシートを書き出す…", &[]).wired(),
     a("a_export_psd", "PSDを書き出す…", &[]).wired(),
