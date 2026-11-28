@@ -19,4 +19,5 @@ realfft = "3.5.1"
 # PSD の ZIP 圧縮チャンネル。zip と同じ純 Rust の miniz_oxide を使う。
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 # 画像の読み込み（JPEG）。純 Rust（SIMD は CPU の機能を実行時に選ぶ）で C ライブラリは入らない。
+kamadak-exif = "0.6.2"
 zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }

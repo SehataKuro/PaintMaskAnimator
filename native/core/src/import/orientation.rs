@@ -1,7 +1,7 @@
 //! JPEG の EXIF の向き（サブビューの `QImageReader.setAutoTransform(True)`）。
 //!
 //! 取り込み（`decode_image`）は向きを無視する（Qt 版も `setAutoTransform(False)`）。
-//! サブビューだけは Qt と同じく向きに従って回す・裏返す。
+//! サブビューだけは Qt と同じく向きに従って回す・裏返す。EXIF は kamadak-exif で読む。
 
 /// JPEG の EXIF の向き（1〜8）。無い・読めなければ 1。
 pub fn jpeg_orientation(data: &[u8]) -> u16 {
@@ -11,81 +11,15 @@ pub fn jpeg_orientation(data: &[u8]) -> u16 {
 }
 
 fn exif_orientation(data: &[u8]) -> Option<u16> {
+    // JPEG だけを見る（Qt の setAutoTransform も JPEG の EXIF に従う）。
     if data.get(..2)? != [0xFF, 0xD8] {
         return None;
     }
-    let mut at = 2usize;
-    loop {
-        if *data.get(at)? != 0xFF {
-            return None;
-        }
-        let marker = *data.get(at + 1)?;
-        if marker == 0xFF {
-            at += 1;
-            continue;
-        }
-        // 画素の始まり（SOS）か終わりより先には EXIF は無い。
-        if marker == 0xDA || marker == 0xD9 {
-            return None;
-        }
-        if (0xD0..=0xD7).contains(&marker) || marker == 0x01 {
-            at += 2;
-            continue;
-        }
-        let length = u16::from_be_bytes([*data.get(at + 2)?, *data.get(at + 3)?]) as usize;
-        if length < 2 {
-            return None;
-        }
-        let segment = data.get(at + 4..at + 2 + length)?;
-        if marker == 0xE1 && segment.starts_with(b"Exif\0\0") {
-            return tiff_orientation(&segment[6..]);
-        }
-        at += 2 + length;
-    }
-}
-
-fn tiff_orientation(tiff: &[u8]) -> Option<u16> {
-    let little = match tiff.get(..2)? {
-        b"II" => true,
-        b"MM" => false,
-        _ => return None,
-    };
-    let u16_at = |i: usize| -> Option<u16> {
-        let b = [*tiff.get(i)?, *tiff.get(i + 1)?];
-        Some(if little {
-            u16::from_le_bytes(b)
-        } else {
-            u16::from_be_bytes(b)
-        })
-    };
-    let u32_at = |i: usize| -> Option<u32> {
-        let b = [
-            *tiff.get(i)?,
-            *tiff.get(i + 1)?,
-            *tiff.get(i + 2)?,
-            *tiff.get(i + 3)?,
-        ];
-        Some(if little {
-            u32::from_le_bytes(b)
-        } else {
-            u32::from_be_bytes(b)
-        })
-    };
-    if u16_at(2)? != 42 {
-        return None;
-    }
-    let ifd = u32_at(4)? as usize;
-    let count = u16_at(ifd)? as usize;
-    for i in 0..count {
-        let entry = ifd + 2 + i * 12;
-        if u16_at(entry)? == 0x0112 {
-            // 型は SHORT（3）。値は項目の中に入っている。
-            return (u16_at(entry + 2)? == 3)
-                .then(|| u16_at(entry + 8))
-                .flatten();
-        }
-    }
-    None
+    let exif = exif::Reader::new()
+        .read_from_container(&mut std::io::Cursor::new(data))
+        .ok()?;
+    let field = exif.get_field(exif::Tag::Orientation, exif::In::PRIMARY)?;
+    field.value.get_uint(0).and_then(|v| u16::try_from(v).ok())
 }
 
 /// RGBA（幅 × 高さ × 4）を EXIF の向きに従って直す。戻りは (幅, 高さ, 画素)。
