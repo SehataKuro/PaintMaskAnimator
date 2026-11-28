@@ -27,7 +27,7 @@ from pma_native.pma_native import import_composite_psd, import_read_psd  # noqa:
 W, H = 12, 9
 
 
-def _qt_import(data):
+def _qt_import(data, apply_icc=True):
     """``psd_dialog`` の読み込み部分（Qt の画像に直す前の RGBA）。"""
     psd = PSDImage.open(io.BytesIO(data))
     viewport = (0, 0, psd.width, psd.height)
@@ -38,7 +38,7 @@ def _qt_import(data):
         images = []
         for layer in frame_layers:
             try:
-                rendered = layer.composite(viewport=viewport, force=True)
+                rendered = layer.composite(viewport=viewport, force=True, apply_icc=apply_icc)
             except (ValueError, KeyError, IndexError, TypeError, OSError, RuntimeError, AttributeError):
                 rendered = None
             if rendered is None:
@@ -67,8 +67,8 @@ def _gradient(seed, w, h, mode="RGBA"):
     return Image.fromarray(pixels, mode)
 
 
-def _assert_same(data):
-    expected = _qt_import(data)
+def _assert_same(data, apply_icc=True):
+    expected = _qt_import(data, apply_icc)
     width, height, tracks, skipped = import_read_psd(data)
     assert (width, height) == expected[:2]
     assert skipped == expected[3]
@@ -190,10 +190,10 @@ def test_layers_without_transparency_channel():
     _assert_same(_save(psd))
 
 
-def _assert_same_composite(data):
+def _assert_same_composite(data, apply_icc=True):
     """サブビューの表示（``subview._read_image`` の ``PSDImage.composite()``）と比べる。"""
     psd = PSDImage.open(io.BytesIO(data))
-    want = np.asarray(psd.composite().convert("RGBA"), dtype=np.uint8).astype(int)
+    want = np.asarray(psd.composite(apply_icc=apply_icc).convert("RGBA"), dtype=np.uint8).astype(int)
     width, height, got = import_composite_psd(data)
     assert (width, height) == (psd.width, psd.height)
     got = np.frombuffer(got, dtype=np.uint8).reshape(height, width, 4).astype(int)
@@ -243,3 +243,152 @@ def test_subview_composite_negative_layer_count():
     psd._record.write(buffer)
     assert psd_tools.api.utils.has_transparency(PSDImage.open(io.BytesIO(buffer.getvalue())))
     _assert_same_composite(buffer.getvalue())
+
+
+# --- ICC プロファイル（画像リソース 1039） -------------------------------------------
+#
+# Qt 版 0.8.0（psd-tools 1.26.1 の ``apply_icc=True`` の既定）は、レイヤーの合成
+# （``composite_pil`` → ``post_process`` → ``_apply_icc``）でもサブビューの合成画像
+# （``topil`` → ``convert_image_data_to_pil`` → ``post_process``）でも、埋め込みの
+# プロファイルから sRGB へ Pillow（LittleCMS）で変換する。pma-core はわざと変換しない。
+# 色分けの塗りでは保存された RGB・グレーの値そのものが色を見分ける印で、変換すると値が
+# 動いて別の色になるため（ユーザーの判断。docs の「Qt 版の計算に無理に合わせない」）。
+# そこで比べる相手は ``apply_icc=False`` の psd-tools とし、許容は既存と同じ（差 1 まで）。
+#
+# psd-tools 1.26.1 が壊れた・合わないプロファイルで何をするか（下の表を試験で確かめる）:
+# - 読めない（ゴミ・途中で切れた）: ``ImageCmsProfile`` が OSError を投げる。Qt 版は
+#   どのレイヤーも飛ばして「読み込める画像レイヤーがありません。」になり、サブビューは
+#   何も出さない。pma-core は読み飛ばして読める。
+# - 読めるが色空間が合わない（RGB の文書に CMYK・Lab・XYZ のプロファイル、灰色の文書に
+#   RGB のプロファイル）: 変換を作れず記録だけして値はそのまま。
+# - 空（長さ 0）: ``if icc_profile`` が偽で何もしない。
+
+def _profile(name):
+    from PIL import ImageCms
+    return ImageCms.ImageCmsProfile(ImageCms.createProfile(name)).tobytes()
+
+
+def _swapped_srgb():
+    """赤と青の原色を入れ替えた RGB のプロファイル（sRGB と違う、読める RGB のもの）。"""
+    import struct
+    profile = bytearray(_profile("sRGB"))
+    count = struct.unpack(">I", profile[128:132])[0]
+    entries = {bytes(profile[132 + 12 * i:136 + 12 * i]): 132 + 12 * i for i in range(count)}
+    red, blue = entries[b"rXYZ"], entries[b"bXYZ"]
+    profile[red + 4:red + 12], profile[blue + 4:blue + 12] = (
+        profile[blue + 4:blue + 12], profile[red + 4:red + 12],
+    )
+    return bytes(profile)
+
+
+def _cmyk_header_srgb():
+    """色空間だけ CMYK と書いた sRGB のプロファイル（RGB の画像には合わない）。"""
+    profile = bytearray(_profile("sRGB"))
+    profile[16:20] = b"CMYK"
+    return bytes(profile)
+
+
+def _with_icc(mode, profile):
+    from psd_tools.constants import Resource
+    from psd_tools.psd.image_resources import ImageResource
+    psd = PSDImage.new(mode, (W, H))
+    psd.append(PixelLayer.frompil(_gradient(80, W, H, mode), psd, "a"))
+    group = Group.new(psd, "g")
+    group.append(PixelLayer.frompil(_gradient(81, 7, 5, mode), group, "b", top=1, left=2))
+    psd.image_resources[Resource.ICC_PROFILE] = ImageResource(key=Resource.ICC_PROFILE, data=profile)
+    return _save(psd)
+
+
+def _qt_icc_behaviour(data):
+    """Qt 版（``apply_icc=True``）の結果を ``apply_icc=False`` と比べて分類する。"""
+    psd = PSDImage.open(io.BytesIO(data))
+    results = []
+    for render in (
+        lambda icc: psd[0].composite(viewport=(0, 0, W, H), force=True, apply_icc=icc),
+        lambda icc: psd.composite(apply_icc=icc),
+    ):
+        raw = np.asarray(render(False).convert("RGBA"))
+        try:
+            converted = np.asarray(render(True).convert("RGBA"))
+        except OSError:
+            results.append("raises")
+            continue
+        results.append("unchanged" if np.array_equal(converted, raw) else "converts")
+    assert len(set(results)) == 1, results
+    return results[0]
+
+
+_PROFILES = {
+    "swapped": _swapped_srgb,
+    "junk": lambda: b"junk",
+    "truncated": lambda: _profile("sRGB")[:100],
+    "empty": lambda: b"",
+    "cmyk": _cmyk_header_srgb,
+    "lab": lambda: _profile("LAB"),
+    "xyz": lambda: _profile("XYZ"),
+}
+
+
+@pytest.mark.parametrize(("mode", "profile", "qt"), [
+    ("RGBA", "swapped", "converts"),
+    ("RGBA", "junk", "raises"),
+    ("RGBA", "truncated", "raises"),
+    ("RGBA", "empty", "unchanged"),
+    ("RGBA", "cmyk", "unchanged"),
+    ("RGBA", "lab", "unchanged"),
+    ("RGBA", "xyz", "unchanged"),
+    ("LA", "swapped", "unchanged"),
+    ("LA", "junk", "raises"),
+    ("LA", "truncated", "raises"),
+])
+def test_icc_profile_is_never_applied(mode, profile, qt):
+    data = _with_icc(mode, _PROFILES[profile]())
+    # Qt 版がどうするかを記録として確かめる（変換する・例外で飛ばす・そのまま）。
+    assert _qt_icc_behaviour(data) == qt
+    # pma-core はいつも保存された値のまま読み、レイヤーを飛ばさない。
+    _assert_same(data, apply_icc=False)
+    assert import_read_psd(data)[3] == 0
+    _assert_same_composite(data, apply_icc=False)
+
+
+def test_subview_alpha_identifiers_out_of_range():
+    """Alpha Identifiers が無い面を指すと psd-tools の ``topil`` は IndexError を投げ、
+    Qt 版のサブビューは何も出さない。pma-core もレイヤーの合成に逃げずに失敗する。"""
+    import struct
+    from psd_tools.constants import Resource
+    from psd_tools.psd.image_resources import ImageResource
+    psd = PSDImage.open(io.BytesIO(_save(PSDImage.frompil(_gradient(82, W, H)))))
+    # 4 面に 9 個の識別子。0 の位置は 4 - 9 + 0 = -5 で、負の添字でも届かない。
+    ids = struct.pack(">9I", 0, 1, 1, 1, 1, 1, 1, 1, 1)
+    psd.image_resources[Resource.ALPHA_IDENTIFIERS] = ImageResource(
+        key=Resource.ALPHA_IDENTIFIERS, data=ids,
+    )
+    buffer = io.BytesIO()
+    psd._record.write(buffer)
+    data = buffer.getvalue()
+    with pytest.raises(IndexError):
+        PSDImage.open(io.BytesIO(data)).composite()
+    with pytest.raises(ValueError):
+        import_composite_psd(data)
+
+
+def test_psb_long_tagged_blocks():
+    """PSB では lnk3・lnkE・extn・cinf などの追加情報の長さが 8 バイト（psd-tools の
+    ``_BIG_KEYS``）。後ろの luni（レイヤー名）まで同じに読めるか。"""
+    from psd_tools.constants import Tag
+    from psd_tools.psd.tagged_blocks import TaggedBlock
+    psd = PSDImage.new("RGBA", (W, H))
+    # PSB の RLE は行の長さが 4 バイトなので、版を変える前に作る画素は無圧縮にする。
+    psd.append(PixelLayer.frompil(_gradient(83, W, H), psd, "plain", compression=Compression.RAW))
+    psd._record.header.version = 2
+    psd = PSDImage.open(io.BytesIO(_save(psd)))
+    assert psd.version == 2
+    blocks = psd[0]._record.tagged_blocks
+    for tag in (Tag.LINKED_LAYER3, Tag.LINKED_LAYER_EXTERNAL, Tag.EXPORT_SETTING2, Tag.COMPOSITOR_INFO):
+        blocks[tag] = TaggedBlock(key=tag, data=bytes(range(1, 10)))
+    blocks.set_data(Tag.UNICODE_LAYER_NAME, "長い鍵の後")
+    buffer = io.BytesIO()
+    psd._record.write(buffer)
+    data = buffer.getvalue()
+    assert PSDImage.open(io.BytesIO(data))[0].name == "長い鍵の後"
+    _assert_same(data)

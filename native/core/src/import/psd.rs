@@ -11,7 +11,12 @@
 //! - レイヤー効果（境界線・カラーオーバーレイなど）、ベクトルマスク、塗りつぶしレイヤーの
 //!   描き直し（force=True のときの再描画）、ノックアウトはしない。
 //! - 色相・彩度・カラー・輝度・カラー比較（暗/明）はノーマルとして合成する。
-//! - ICC プロファイルによる色の変換はしない（sRGB の文書ならほぼ同じ）。
+//! - 埋め込みの ICC プロファイル（画像リソース 1039）はわざと使わない。レイヤーの読み込みでも
+//!   サブビューでも、保存された RGB・グレーの値をそのまま使う。色分けの塗りでは値そのものが
+//!   色を見分ける印なので、sRGB への変換で値が動くと別の色になってしまうため。psd-tools
+//!   （`apply_icc=True`）は sRGB へ変換し、読めないプロファイルでは例外を投げる（Qt 版は
+//!   どのレイヤーも飛ばし、サブビューは何も出さない）。ここではリソースを読み飛ばすだけなので、
+//!   壊れたプロファイルでも読める。
 //! - CMYK・Lab・インデックス・ビットマップ・32 ビットは読めない。
 
 use crate::import::image::{MAX_IMAGE_DIMENSION, MAX_SINGLE_IMAGE_PIXELS};
@@ -195,10 +200,11 @@ const ADJUSTMENT_KEYS: [&[u8; 4]; 17] = [
     b"mixr", b"clrL", b"nvrt", b"post", b"thrs", b"grdm", b"selc",
 ];
 
-/// PSB で長さが 8 バイトになる追加情報。
-const LONG_KEYS: [&[u8; 4]; 13] = [
+/// PSB で長さが 8 バイトになる追加情報（psd-tools 1.26.1 の `TaggedBlock._BIG_KEYS` と同じ）。
+const LONG_KEYS: [&[u8; 4]; 21] = [
     b"LMsk", b"Lr16", b"Lr32", b"Layr", b"Mt16", b"Mt32", b"Mtrn", b"Alph", b"FMsk", b"lnk2",
-    b"FEid", b"FXid", b"PxSD",
+    b"lnk3", b"lnkE", b"FEid", b"FXid", b"FELS", b"PxSD", b"pths", b"extd", b"extn", b"cinf",
+    b"artd",
 ];
 
 fn macroman(bytes: &[u8]) -> String {
@@ -1229,13 +1235,17 @@ fn merged_layer_info(section: &[u8], psb: bool) -> (i16, bool) {
 /// 合成画像のどの面を透明度にするか（psd-tools 1.26.1 の `api.utils.has_transparency` と
 /// `get_transparency_index`）。透明度を持たないなら None。planes は全部の面の数、color は
 /// 色の面の数（EXPECTED_CHANNELS）、alpha_ids は画像リソース 1053（Alpha Identifiers）。
+///
+/// Alpha Identifiers が指す面が無い（Python の負の添字でも届かない）と、psd-tools の
+/// `topil()` は IndexError を投げ、Qt 版のサブビュー（`subview._read_image`）は何も
+/// 出さない。ここでも `Err` にして、`composite_psd` を失敗させる。
 fn merged_alpha_plane(
     planes: usize,
     color: usize,
     layer_count: i16,
     tagged: bool,
     alpha_ids: Option<&[u32]>,
-) -> Option<usize> {
+) -> Result<Option<usize>, PsdError> {
     let alpha_ids = alpha_ids.filter(|ids| !ids.is_empty());
     let extra = planes > color;
     let has = if tagged || (layer_count < 0 && extra) {
@@ -1246,7 +1256,7 @@ fn merged_alpha_plane(
         false
     };
     if !has {
-        return None;
+        return Ok(None);
     }
     // 見つからなければ -1、つまり最後の面（Python の負の添字）。
     let mut index = planes as isize - 1;
@@ -1259,8 +1269,11 @@ fn merged_alpha_plane(
             index += planes as isize;
         }
     }
-    // 範囲の外なら psd-tools は IndexError で開けない。ここでは透明度なしとして読む。
-    usize::try_from(index).ok().filter(|&i| i < planes)
+    usize::try_from(index)
+        .ok()
+        .filter(|&i| i < planes)
+        .map(Some)
+        .ok_or_else(|| PsdError("合成画像の透明度の面がありません（Alpha Identifiers）。".into()))
 }
 
 /// 合成画像の白地を引く（psd-tools 1.26.1 の `pil_io._remove_white_background`）。
@@ -1280,7 +1293,16 @@ fn remove_white_background(x: u8, a: u8) -> u8 {
 /// `has_transparency` が真のときだけ使い、そのときは白地を引く。偽なら RGB・L のままなので
 /// RGBA にすると不透明度は 255。psd-tools 1.20 からは自分で書く合成画像の余分の面を 0 にする
 /// （1.19 は 255）ので、余分の面をいつも透明度にすると全部が透明になる。
-fn merged_image(data: &[u8], header: &Header) -> Result<Option<Vec<u8>>, PsdError> {
+///
+/// `Ok(Some(Err))` は psd-tools の `topil()` が例外を投げる場合（Alpha Identifiers の
+/// 面が無い）。外側の `Err` と `Ok(None)` はレイヤーの合成に回す。
+///
+/// 画像リソース 1039（ICC プロファイル）は読み飛ばし、保存された値をそのまま使う（冒頭を見よ）。
+#[allow(clippy::type_complexity)]
+fn merged_image(
+    data: &[u8],
+    header: &Header,
+) -> Result<Option<Result<Vec<u8>, PsdError>>, PsdError> {
     if header.depth != 8 || data.len() < 26 {
         return Ok(None);
     }
@@ -1360,6 +1382,11 @@ fn merged_image(data: &[u8], header: &Header) -> Result<Option<Vec<u8>>, PsdErro
         }
         _ => return Ok(None),
     };
+    // 面を作ってから透明度の面を取り出すところで psd-tools は IndexError を投げる。
+    let alpha_plane = match alpha_plane {
+        Ok(alpha_plane) => alpha_plane,
+        Err(e) => return Ok(Some(Err(e))),
+    };
     let mut rgba = Vec::with_capacity(plane * 4);
     for p in 0..plane {
         let alpha = alpha_plane.map_or(255, |a| pixels[a * plane + p]);
@@ -1378,7 +1405,7 @@ fn merged_image(data: &[u8], header: &Header) -> Result<Option<Vec<u8>>, PsdErro
         }
         rgba.push(alpha);
     }
-    Ok(Some(rgba))
+    Ok(Some(Ok(rgba)))
 }
 
 /// PSD の全体の見た目（サブビューの表示。psd-tools の `PSDImage.composite()`）を
@@ -1386,8 +1413,8 @@ fn merged_image(data: &[u8], header: &Header) -> Result<Option<Vec<u8>>, PsdErro
 /// `has_preview` なら `topil` を返す）、無ければ表示レイヤーを合成する。
 pub fn composite_psd(data: &[u8]) -> Result<(usize, usize, Vec<u8>), PsdError> {
     let header = read_header(&mut Reader::new(data))?;
-    if let Ok(Some(rgba)) = merged_image(data, &header) {
-        return Ok((header.width, header.height, rgba));
+    if let Ok(Some(merged)) = merged_image(data, &header) {
+        return merged.map(|rgba| (header.width, header.height, rgba));
     }
     let records = read_records(data, &header)?;
     let tree = build_tree(&records);
