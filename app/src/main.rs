@@ -18,7 +18,8 @@ mod colors;
 mod export; // 書き出し（export.rs）。
 mod file_open; // OS から渡されたファイル（file_open.rs）。
 mod history;
-// 読み込み（imports.rs）：画像・フォルダー・PSD・CLIP・線画の初期状態・レイアウト用紙。
+// 読み込み（imports.rs）：画像・フォルダー・CLIP・線画の初期状態・レイアウト用紙。
+// PSD を列として読み込む項目は置かない（セルが PSD で来ることはまず無い。PSD はサブビューで見る）。
 mod imports;
 mod imports_clip; // CLIP STUDIO アニメーションの読み込み（imports_clip.rs）。
                   // 【読み込み・編集：Group B】カットフォルダー・読み込んだレイヤーの2値化と再変換
@@ -536,7 +537,6 @@ fn main() {
             imports::import_images,
             imports::import_initial_pending,
             imports::import_keep_initial,
-            imports::import_psd,
             imports::import_initial_state,
             // CLIP STUDIO アニメーションの読み込み（imports_clip.rs）。
             imports_clip::import_clip,

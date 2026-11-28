@@ -347,7 +347,6 @@ impl Builder<'_> {
                 "a_import_genga",
                 "a_import_folder",
                 "a_import_images_raw",
-                "a_import_psd",
                 "a_import_clip",
                 "-",
                 "a_save_project",

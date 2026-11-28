@@ -1,7 +1,10 @@
 """Compare pma-core's PSD and MP4 frames (pma_core::export::psd・movie) with the Python app.
 
-PSD は psd-tools（1.26.1。0.8.0 に組み込んだ版）で書いた Qt 版とバイト単位で同じになる（レイヤー名が MacRoman で
-書けるとき。書けない名前では Qt 版は失敗し、Rust 版は `?` と Unicode の名前で書く）。
+PSD は Qt 版（psd-tools 1.26.1 で書く）のバイト列には合わせない（docs/design-principles.md の
+「Qt 版の計算に無理に合わせない」）。書き出した PSD を psd-tools 1.26.1 と pma-core の読み込み
+（``import_read_psd``・``import_composite_psd``）で読み戻し、グループと画素レイヤーの名前・順・
+表示・不透明度、画素レイヤーの画素（8 bit でそのまま）、統合画像（表示しているレイヤーを白地に
+重ねたもの）を確かめる。
 
 MP4 は符号化（ffmpeg）の前の絵の列を比べる。コマの絵は画素が同じ。頭のカット名は、Qt が
 QPainter で絵に直接描くのに対し、Rust は透明な画像に描いた文字（Tauri ではブラウザが描く）を
@@ -22,17 +25,15 @@ from PySide6.QtGui import QColor, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox  # noqa: E402
 
 import pma_native as native  # noqa: E402
+from pma_native.pma_native import import_composite_psd, import_read_psd  # noqa: E402
 from image_edit_helpers import edit_qimage  # noqa: E402
-from paintmaskanimator import config, imaging, movie_slate  # noqa: E402
+from paintmaskanimator import config, constants, imaging, movie_slate  # noqa: E402
+from paintmaskanimator.constants import OUTSIDE_MARGIN  # noqa: E402
 from paintmaskanimator.document_live import _live_of  # noqa: E402
 from paintmaskanimator.main_window import MainWindow  # noqa: E402
 
 psd_tools = pytest.importorskip("psd_tools")
-# PSD のバイト列の基準は配布した 0.8.0 の psd-tools（pyproject の dev で固定）。Python 3.10 には入らない。
-same_psd_tools = pytest.mark.skipif(
-    psd_tools.__version__ != "1.26.1",
-    reason=f"psd-tools {psd_tools.__version__} は 0.8.0 の 1.26.1 と書き出すバイト列が違う",
-)
+from psd_tools.constants import BlendMode  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -115,28 +116,126 @@ def _qt_psd(window, monkeypatch, tmp_path):
     return path
 
 
-@same_psd_tools
-def test_psd_matches_psd_tools(window, monkeypatch, tmp_path, messages):
-    _build(window)
-    path = _qt_psd(window, monkeypatch, tmp_path)
-    assert messages and messages[-1][0] == "information", messages
-    result = native.export_psd_bytes(_core(window))
-    assert result is not None
-    data, keys = result
-    assert keys == 6
-    expected = path.read_bytes()
-    first = next((i for i, (a, b) in enumerate(zip(data, expected)) if a != b), None)
-    assert first is None and len(data) == len(expected), (first, len(data), len(expected))
+def _expected_keys(window):
+    """文書の (グループ名, 表示, 不透明度 0〜255, [(画素レイヤー名, RGBA)]) を下のレイヤーから。
+
+    キーの絵は Qt 版の psd_dialog と同じく ``read_qimage`` で切り出し、ストレートの RGBA8888 に
+    したもの（PNG の書き出しと同じ画素）。
+    """
+    canvas = window.canvas
+    w, h = constants.CANVAS_WIDTH, constants.CANVAS_HEIGHT
+    groups = []
+    for index, first in enumerate(canvas.frames[0].layers):
+        name = first.name
+        layers = []
+        for frame in canvas.frames:
+            layer = frame.layers[index]
+            if layer.has_content and not layer.sequence_only:
+                image = layer.image.read_qimage(OUTSIDE_MARGIN, OUTSIDE_MARGIN, w, h)
+                layers.append((f"{name}{len(layers) + 1:04}", _rgba(image)))
+        opacity = int(np.clip(np.rint(first.opacity * 255), 0, 255))
+        groups.append((name, first.visible, opacity, layers))
+    return groups
 
 
-@same_psd_tools
-def test_psd_hidden_layer_and_opacity_variants(window, monkeypatch, tmp_path):
+def _expected_merged(groups, width, height):
+    """表示しているグループを白地に重ねた RGB（pma-core の計算と同じ順の float32）。
+
+    グループの中は乗算済みでソースオーバー、グループは不透明度をかけて白地へ重ねる（通常）。
+    8 bit へは floor(x * 255 + 0.5)。
+    """
+    f = np.float32
+    canvas = np.ones((height, width, 3), f)
+    for _name, visible, opacity, layers in groups:
+        if not visible:
+            continue
+        group = np.zeros((height, width, 4), f)
+        for _layer_name, rgba in layers:
+            alpha = rgba[..., 3].astype(f) / f(255)
+            keep = f(1) - alpha
+            group[..., :3] = rgba[..., :3].astype(f) / f(255) * alpha[..., None] + group[..., :3] * keep[..., None]
+            group[..., 3] = alpha + group[..., 3] * keep
+        o = f(opacity) / f(255)
+        keep = f(1) - group[..., 3] * o
+        canvas = canvas * keep[..., None] + group[..., :3] * o
+    return np.clip(np.floor(canvas * f(255) + f(0.5)), 0, 255).astype(np.uint8)
+
+
+def _assert_psd_round_trip(window):
+    data, keys = native.export_psd_bytes(_core(window))
+    groups = _expected_keys(window)
+    assert keys == sum(len(layers) for *_g, layers in groups)
+    width, height = constants.CANVAS_WIDTH, constants.CANVAS_HEIGHT
+    merged = _expected_merged(groups, width, height)
+
+    # psd-tools 1.26.1 で読む。psd-tools の並びは下から（文書の並びと同じ）。
+    psd = psd_tools.PSDImage.open(io.BytesIO(data))
+    assert (psd.width, psd.height, psd.depth, psd.channels) == (width, height, 8, 3)
+    assert psd.version == 1
+    assert [g.name for g in psd] == [g[0] for g in groups]
+    for group, (name, visible, opacity, layers) in zip(psd, groups):
+        assert group.is_group(), name
+        assert (group.visible, group.opacity, group.blend_mode) == (visible, opacity, BlendMode.NORMAL), name
+        assert [layer.name for layer in group] == [n for n, _ in layers], name
+        for layer, (layer_name, rgba) in zip(group, layers):
+            assert layer.kind == "pixel" and layer.visible and layer.opacity == 255, layer_name
+            assert layer.bbox == (0, 0, width, height), layer_name
+            assert not layer.has_mask(), layer_name
+            got = np.asarray(layer.topil().convert("RGBA"))
+            np.testing.assert_array_equal(got, rgba, err_msg=layer_name)
+    # 統合画像（統合画像しか読まない読み手が見るもの）。
+    np.testing.assert_array_equal(np.asarray(psd.topil()), merged)
+    # psd-tools 自身の合成（統合画像を使わずレイヤーから計算し直す）とも同じ。psd-tools は
+    # 地を除いた RGBA を 8 bit で返すので、白地に重ねてから丸める。8 bit を2度通る分の ±1 を許す。
+    recomposed = np.asarray(psd.composite(force=True, ignore_preview=True)).astype(float)
+    alpha = recomposed[..., 3:] / 255
+    recomposed = np.rint(recomposed[..., :3] * alpha + 255 * (1 - alpha)).astype(int)
+    assert np.abs(recomposed - merged.astype(int)).max() <= 1
+
+    # pma-core の読み込み（Tauri のサブビュー・列への読み込み）で読む。
+    got_width, got_height, tracks, skipped = import_read_psd(data)
+    # キーの無いグループ（空のフォルダー）は列にならず、捨てた項目に数える。
+    with_keys = [g for g in groups if g[3]]
+    assert (got_width, got_height, skipped) == (width, height, len(groups) - len(with_keys))
+    assert [(n, v) for n, v, _o, _i in tracks] == [(g[0], g[1]) for g in with_keys]
+    for (name, visible, opacity, images), (_n, _v, e_opacity, layers) in zip(tracks, with_keys):
+        assert round(opacity * 255) == e_opacity, name
+        assert len(images) == len(layers), name
+        if not visible:
+            continue  # 非表示のグループは描かない
+        for got, (layer_name, rgba) in zip(images, layers):
+            got = np.frombuffer(got, np.uint8).reshape(height, width, 4)
+            # 不透明度と不透明な画素の色はそのまま。透明な画素の色は読み手が決める（pma-core は白）。
+            # 半透明の色は、読み込みが psd-tools の合成（float32 で白地から重ねて切り捨て）を
+            # なぞるので 1 小さく戻ることがある。書いた値そのものは psd-tools の topil で確かめた。
+            np.testing.assert_array_equal(got[..., 3], rgba[..., 3], err_msg=layer_name)
+            opaque = rgba[..., 3] == 255
+            np.testing.assert_array_equal(got[opaque], rgba[opaque], err_msg=layer_name)
+            partial = (rgba[..., 3] > 0) & ~opaque
+            diff = rgba[partial][:, :3].astype(int) - got[partial][:, :3].astype(int)
+            assert diff.size == 0 or (diff.min() >= 0 and diff.max() <= 1), layer_name
+    got_width, got_height, composite = import_composite_psd(data)
+    composite = np.frombuffer(composite, np.uint8).reshape(height, width, 4)
+    assert (composite[..., 3] == 255).all()
+    np.testing.assert_array_equal(composite[..., :3], merged)
+    return psd
+
+
+def test_psd_round_trip(window):
     _build(window)
-    window.canvas.frames[0].layers[0].visible = False
-    window.canvas.frames[0].layers[1].opacity = 0.3
-    path = _qt_psd(window, monkeypatch, tmp_path)
-    data, _keys = native.export_psd_bytes(_core(window))
-    assert data == path.read_bytes()
+    psd = _assert_psd_round_trip(window)
+    assert [len(g) for g in psd] == [4, 2, 0]
+
+
+@pytest.mark.parametrize("hidden, opacity", [(0, 0.3), (1, 0.0), (None, 1.0)])
+def test_psd_hidden_layer_and_opacity_variants(window, hidden, opacity):
+    _build(window)
+    layers = window.canvas.frames[0].layers
+    layers[2].visible = True
+    if hidden is not None:
+        layers[hidden].visible = False
+    layers[1].opacity = opacity
+    _assert_psd_round_trip(window)
 
 
 def test_psd_without_keys(window, monkeypatch, tmp_path, messages):
@@ -151,8 +250,7 @@ def test_psd_names_qt_cannot_encode(window, monkeypatch, tmp_path, messages):
     _build(window, names=("線画", "B", "C"))
     _qt_psd(window, monkeypatch, tmp_path)
     assert messages[-1][0] == "critical"
-    data, _keys = native.export_psd_bytes(_core(window))
-    psd = psd_tools.PSDImage.open(io.BytesIO(data))
+    psd = _assert_psd_round_trip(window)
     assert [layer.name for layer in psd] == ["線画", "B", "C"]
     assert [layer.name for layer in psd[0]] == ["線画0001", "線画0002", "線画0003", "線画0004"]
 

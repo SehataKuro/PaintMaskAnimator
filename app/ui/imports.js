@@ -1,7 +1,7 @@
 // 読み込みの画面側（計算は app/src/imports.rs → pma-core）。
 //
 // メニューの「読み込み」の各項目（Qt の import_images_dialog・import_image_folder_dialog・
-// import_images_raw_dialog・import_genga_dialog・ImportController.psd_dialog・
+// import_images_raw_dialog・import_genga_dialog・
 // clip_animation_dialog・InitialStateController.import_line_art_dialog など）。
 // ファイルを選び、素材の種類（デジタル／アナログ）と2値化を尋ね、進み具合と中止の窓を出す。
 // 読み込みは Rust の別のスレッドで行い、終わると `import-job` の事件が来る。
@@ -750,14 +750,6 @@ async function importRaw() {
   );
 }
 
-/// ImportController.psd_dialog：最上位のレイヤーごとに列を足す。
-async function importPsd() {
-  const picked = await invoke("import_pick", { kind: "psd", title: tr("PSDを読み込む") });
-  const path = picked?.paths?.[0];
-  if (!path) return;
-  await runJob(tr("PSD読み込み"), tr("PSDを読み込んでいます"), () => invoke("import_psd", { path }));
-}
-
 /// InitialStateController.import_line_art_dialog。
 async function importInitialState() {
   const title = tr("線画カットフォルダーを初期状態として読み込む");
@@ -972,7 +964,6 @@ const ACTIONS = {
   a_import_clip_initial_state: importClipInitialState,
   a_import_images: importImages,
   a_import_initial_state: importInitialState,
-  a_import_psd: importPsd,
   a_import_genga: importGenga,
   a_import_folder: importFolder,
   a_import_images_raw: importRaw,
