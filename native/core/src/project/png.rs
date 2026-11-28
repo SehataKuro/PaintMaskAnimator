@@ -174,11 +174,38 @@ pub fn decode_png(data: &[u8], max_bytes: u64) -> Result<RgbaImage, Error> {
 /// ARGB32 を Qt で RGBA8888 に変換して渡した場合。色空間の除去も呼び出し側で行う。
 /// ゼロ寸法・u32 を超える寸法・画素数のオーバーフロー・長さ不一致、
 /// PNG 書き出し失敗は Invalid を返す。画素全体の複製は作らない。
+/// 作品の中の絵・サムネイル・クリップボードはこれで書く（色の印は付けない）。
 pub fn encode_png(
     width: usize,
     height: usize,
     rgba: &[u8],
     dots_per_meter: Option<(u32, u32)>,
+) -> Result<Vec<u8>, Error> {
+    encode(width, height, rgba, dots_per_meter, false)
+}
+
+/// [`encode_png`] と同じ画素・チャンクに、sRGB チャンク（知覚的）を足した PNG。
+/// 書き出しの「sRGB のカラープロファイルを埋め込む」がオンのとき使う。画素は変えない。
+///
+/// gAMA・cHRM は書かない。sRGB チャンクを読まない古いソフトでも、印が無ければ
+/// 色の値をそのまま使う。gAMA・cHRM だけを読むソフトは、そこから作った色空間
+/// （純粋な 2.2 のガンマ）から変換して、暗い色の値を変えることがある。
+/// iCCP も書かない（PNG の仕様で sRGB と同時に書かない）。
+pub fn encode_png_srgb(
+    width: usize,
+    height: usize,
+    rgba: &[u8],
+    dots_per_meter: Option<(u32, u32)>,
+) -> Result<Vec<u8>, Error> {
+    encode(width, height, rgba, dots_per_meter, true)
+}
+
+fn encode(
+    width: usize,
+    height: usize,
+    rgba: &[u8],
+    dots_per_meter: Option<(u32, u32)>,
+    srgb: bool,
 ) -> Result<Vec<u8>, Error> {
     if width == 0
         || height == 0
@@ -193,16 +220,21 @@ pub fn encode_png(
         let mut encoder = png::Encoder::new(&mut data, width, height);
         encoder.set_color(ColorType::Rgba);
         encoder.set_depth(BitDepth::Eight);
-        // 4見本・7回中央値: 合計1,023,553 bytes（Qt 1,033,200）。
-        // 線30.786ms/塗26.848ms/ノイズ43.767ms/4K線91.152ms。
-        // 全見本でQt以下。Level6〜9 / Upの候補では容量合計が最小。
-        encoder.set_deflate_compression(png::DeflateCompression::Level(7));
+        // 圧縮は flate2 の zlib-rs（pma-core の Cargo.toml）・Level 6・Up。
+        // 4見本（線・塗 1920x1080、点のノイズを足した塗、4K の線）・7回中央値で、
+        // 以前の miniz_oxide・Level 7 と比べて合計 +1.1%（1,406,775 bytes、前 1,390,887）、
+        // 時間は 11.6/10.8/52.8/28.5ms（前 19.2/18.7/196.6/54.1ms）。線・塗・4K の線は
+        // Qt 6（64,926/82,883/147,811 bytes）より小さい。zlib-rs の Level 7 は同じ大きさで遅い。
+        encoder.set_deflate_compression(png::DeflateCompression::Level(6));
         encoder.set_filter(png::Filter::Up);
         encoder.set_pixel_dims(dots_per_meter.map(|(xppu, yppu)| png::PixelDimensions {
             xppu,
             yppu,
             unit: png::Unit::Meter,
         }));
+        if srgb {
+            encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+        }
         let mut writer = encoder.write_header().map_err(invalid)?;
         writer.write_image_data(rgba).map_err(invalid)?;
         writer.finish().map_err(invalid)?;
@@ -244,6 +276,41 @@ mod tests {
             };
             assert!(kinds[start..kinds.len() - 1].iter().all(|k| k == b"IDAT"));
             assert!(kinds.len() > start + 1);
+        }
+    }
+
+    fn chunk_kinds(data: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
+        let mut chunks = &data[8..];
+        let mut kinds = Vec::new();
+        while !chunks.is_empty() {
+            let size = u32::from_be_bytes(chunks[..4].try_into().unwrap()) as usize;
+            kinds.push((chunks[4..8].to_vec(), chunks[8..8 + size].to_vec()));
+            chunks = &chunks[size + 12..];
+        }
+        kinds
+    }
+
+    #[test]
+    fn srgb_encoding_adds_only_srgb_chunk() {
+        let pixels = [1, 2, 3, 0, 255, 128, 64, 127];
+        for dimensions in [None, Some((2835, 2835))] {
+            let plain = encode_png(2, 1, &pixels, dimensions).unwrap();
+            let tagged = encode_png_srgb(2, 1, &pixels, dimensions).unwrap();
+            assert_eq!(decode_png(&tagged, 8).unwrap().pixels, pixels);
+            let plain_kinds = chunk_kinds(&plain);
+            let tagged_kinds = chunk_kinds(&tagged);
+            let srgb = tagged_kinds.iter().position(|(k, _)| k == b"sRGB").unwrap();
+            let idat = tagged_kinds.iter().position(|(k, _)| k == b"IDAT").unwrap();
+            assert!(srgb < idat);
+            assert_eq!(tagged_kinds[srgb].1, [0]); // 知覚的
+            let mut without = tagged_kinds.clone();
+            without.remove(srgb);
+            assert_eq!(without, plain_kinds);
+            for kind in [b"gAMA", b"cHRM", b"iCCP"] {
+                assert!(tagged_kinds.iter().all(|(k, _)| k != kind));
+                assert!(plain_kinds.iter().all(|(k, _)| k != kind));
+            }
+            assert!(plain_kinds.iter().all(|(k, _)| k != b"sRGB"));
         }
     }
 

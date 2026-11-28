@@ -132,7 +132,7 @@ impl<R: Read + Seek> ZipReader<R> {
 }
 
 /// Python の localtime から渡す DOS 日時。奇数秒は zipfile と同じく切り捨てる。
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ZipTime(pub u16, pub u8, pub u8, pub u8, pub u8, pub u8);
 
 /// zipfile.writestr と同じ順で項目を書く。時刻・ファイル操作は呼び出し側が担当する。
@@ -168,10 +168,12 @@ impl<W: Write + Seek> ZipBuilder<W> {
                 "ZIP compression",
             ));
         }
+        // DEFLATED で書くのは project.json（文字）だけで小さいので、最も縮む 9 にする
+        // （flate2 の zlib-rs は 7 だと Python の zipfile の既定 6 より数バイト大きい）。
         let options = ::zip::write::SimpleFileOptions::default()
             .compression_method(method)
             .compression_level(if method == CompressionMethod::Deflated {
-                Some(7)
+                Some(9)
             } else {
                 None
             })

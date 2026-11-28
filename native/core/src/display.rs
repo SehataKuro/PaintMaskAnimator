@@ -1,5 +1,5 @@
 //! Display computations without Qt dependencies, reusable by a future Rust UI.
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 pub type Rgb = (u8, u8, u8);
 
@@ -14,8 +14,8 @@ pub fn filter_palette_of(
     legacy: Option<Rgb>,
     remap: Vec<(Rgb, Rgb)>,
 ) -> Vec<u8> {
-    let visible: Option<HashSet<_>> = visible.map(|colors| colors.into_iter().collect());
-    let remap: HashMap<_, _> = remap.into_iter().collect();
+    let visible: Option<FxHashSet<_>> = visible.map(|colors| colors.into_iter().collect());
+    let remap: FxHashMap<_, _> = remap.into_iter().collect();
     let mut result = rgba.to_vec();
     for pixel in result.chunks_exact_mut(4) {
         let rgb = (pixel[0], pixel[1], pixel[2]);
@@ -44,7 +44,7 @@ pub fn tint_onion_of(
     enabled: bool,
     selected: Option<Vec<Rgb>>,
 ) -> Vec<u8> {
-    let selected: Option<HashSet<_>> = selected.map(|values| values.into_iter().collect());
+    let selected: Option<FxHashSet<_>> = selected.map(|values| values.into_iter().collect());
     let mut result = rgba.to_vec();
     for pixel in result.chunks_exact_mut(4) {
         if selected
