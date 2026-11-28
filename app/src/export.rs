@@ -827,6 +827,19 @@ pub fn export_mp4_start(app: tauri::AppHandle, path: String, ffmpeg: String) -> 
     })
 }
 
+/// MP4 の色の扱い。絵は sRGB の値なので、HD の式（BT.709）で YUV に直し、その式・原色・
+/// 階調（sRGB）を動画に書いておく。指定しないと ffmpeg は SD の式（BT.601）で直したうえで
+/// 何も書かず、再生側は HD の動画を BT.709 として戻すので、色が少しずれる（Qt 版はそうだった）。
+/// 印は setparams でコマに付ける（ffmpeg 7 以降は、出力の -color_primaries などより
+/// コマの値が使われる）。setparams の色の指定は ffmpeg 4.4 から。
+const MP4_COLOR_ARGS: [&str; 4] = [
+    "-vf",
+    "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,\
+     setparams=color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709:range=tv",
+    "-pix_fmt",
+    "yuv420p",
+];
+
 fn encode_mp4(
     reporter: &Reporter,
     snap: &Snapshot,
@@ -845,7 +858,8 @@ fn encode_mp4(
         .arg(format!("{width}x{height}"))
         .arg("-framerate")
         .arg(snap.fps.max(1).to_string())
-        .args(["-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p"])
+        .args(["-i", "-", "-c:v", "libx264"])
+        .args(MP4_COLOR_ARGS)
         .arg(path)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -922,6 +936,17 @@ fn encode_mp4(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// MP4 は BT.709 で YUV に直し、その印を付ける（色がずれない）。
+    #[test]
+    fn mp4_is_converted_and_tagged_as_bt709() {
+        let vf = MP4_COLOR_ARGS[1];
+        assert!(vf.starts_with("scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"));
+        assert!(vf.contains(
+            "setparams=color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709:range=tv"
+        ));
+        assert!(!vf.contains(char::is_whitespace), "{vf}");
+    }
 
     #[test]
     fn slate_is_placed_and_clipped() {
