@@ -168,10 +168,12 @@ impl<W: Write + Seek> ZipBuilder<W> {
                 "ZIP compression",
             ));
         }
+        // DEFLATED で書くのは project.json（文字）だけで小さいので、最も縮む 9 にする
+        // （flate2 の zlib-rs は 7 だと Python の zipfile の既定 6 より数バイト大きい）。
         let options = ::zip::write::SimpleFileOptions::default()
             .compression_method(method)
             .compression_level(if method == CompressionMethod::Deflated {
-                Some(7)
+                Some(9)
             } else {
                 None
             })
