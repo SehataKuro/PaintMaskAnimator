@@ -21,6 +21,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtWidgets import QApplication
 
+from compact_compare import assert_same
 from paintmaskanimator import constants
 from paintmaskanimator.clip_animation import ClipImportError, _CelRenderer, read_clip_animation
 from paintmaskanimator.main_window import MainWindow
@@ -173,7 +174,7 @@ def test_cel_compositing_matches_python(qapp, seed):
     result = _render_both(state["rows"], state["rasters"], cel, width, height)
     if result is not None:
         expected, actual = result
-        assert actual == expected
+        assert_same(actual, expected, f"seed {seed}")
 
 
 def test_missing_render_raster_reports_the_same_message(qapp):
@@ -391,7 +392,7 @@ def _compare_read(expected, actual):
         assert keys == [(key.frame, key.tag) for key in layer.keys]
         assert [tag for tag, _ in cels] == list(layer.cell_images)
         for tag, image in cels:
-            assert image.rgba_bytes() == PmaImage(layer.cell_images[tag])._image.rgba_bytes(), tag
+            assert_same(image.rgba_bytes(), PmaImage(layer.cell_images[tag])._image.rgba_bytes(), tag)
 
 
 @pytest.mark.parametrize("seed", range(24))

@@ -16,6 +16,7 @@ from PySide6.QtGui import QColor, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 import pma_native as native  # noqa: E402
+from compact_compare import assert_same  # noqa: E402
 from image_edit_helpers import edit_qimage  # noqa: E402
 from paintmaskanimator import config, cut_folder as cf, imaging  # noqa: E402
 from paintmaskanimator import project_io  # noqa: E402
@@ -156,7 +157,7 @@ def test_cut_folder_export_matches(window, tmp_path, image_format, write_timeshe
         if python_file.is_dir():
             continue
         if python_file.suffix == ".png":
-            assert _pixels(QImage(str(rust_file))) == _pixels(QImage(str(python_file))), relative
+            assert_same(_pixels(QImage(str(rust_file))), _pixels(QImage(str(python_file))), relative)
         else:
             assert rust_file.read_bytes() == python_file.read_bytes(), relative
 
