@@ -1,20 +1,22 @@
-//! PSD の書き出し（`ExportController.psd_dialog`。Qt 版は psd-tools で書く）。
+//! PSD の書き出し（`ExportController.psd_dialog`）。
 //!
 //! レイヤーごとにフォルダー（グループ）を作り、その中へキーの絵を1枚ずつ画素レイヤーとして
-//! 入れる。バイト列は psd-tools 1.26.1（0.8.0 に組み込んだ版）の `PSDImage.new("RGB", …, color=白)` →
-//! `create_group` → `create_pixel_layer` → `save` と同じになるように組む。
+//! 入れる。Qt 版は psd-tools で書いていたが、ここでは psd-tools のバイト列はなぞらず、
+//! Photoshop の仕様どおりの素直な形で書く（docs/design-principles.md の
+//! 「Qt 版の計算に無理に合わせない」）。読めることは psd-tools と pma-core の読み込みで確かめる。
 //!
-//! - 画素レイヤーは RGB（アルファを落とした色）と、すべて 255 の透明度チャンネル、アルファを
-//!   写したレイヤーマスクを持つ（RGB の文書なので psd-tools はアルファをマスクに入れる）。
-//! - 統合画像は psd-tools の合成（`composite`）を float32 の同じ順の計算でなぞる。白地の上に
-//!   重ねた色から白地の分を引き戻す（`result_isolated`）ので、絵のある所は重ねる前の色になる。
-//!   8 bit へは `_encode_array` と同じく `rint(clip(x, 0, 1) * 255)`（偶数への丸め）で直す。
-//!   1.19 は `composite_pil` を通して切り捨てていたので、そこだけ ±1 ずれる。
-//! - レイヤー名は MacRoman。psd-tools は MacRoman で書けない名前（日本語など）で失敗するが、
-//!   ここでは書けない文字を `?` にし、画素レイヤーにも Unicode の名前（luni）を足して書き出す。
-//!   書ける名前なら psd-tools と同じバイト列になる。
+//! - 文書は RGB・8 bit。チャンネルの画素は行ごとの RLE（PackBits）。
+//! - 画素レイヤーは文書全体の大きさで、透明度チャンネル（-1）にアルファ、0〜2 に
+//!   ストレートの色を持つ。レイヤーマスクは付けない。
+//! - グループは描画モード「通常」（分離して合成し、フォルダーの不透明度をまとめてかける）。
+//!   アプリのレイヤーの不透明度と同じ意味になる。
+//! - 名前は Unicode（luni）をすべての項目に付ける。古い読み手向けの Pascal 文字列は
+//!   MacRoman で、書けない文字（日本語など）は `?`。
+//! - 統合画像（「互換性を優先」の合成画像）は、表示しているレイヤーを白地に重ねた不透明な
+//!   RGB（RLE）。統合画像しか読まない読み手（プレビュー・サムネイルなど）でも、
+//!   Photoshop で開いたときと同じ見た目になる。
 //! - 色の印（[`ColorTag::Srgb`]）のときだけ、画像リソースに sRGB の ICC プロファイル
-//!   （0x040F）を VersionInfo の前に足す。印なしは psd-tools と同じバイト列のまま。
+//!   （0x040F）を VersionInfo の前に足す。既定は印なし。
 
 use crate::document::model::Document;
 use crate::document::timeline_panel::default_layer_name;
@@ -24,8 +26,8 @@ use crate::Error;
 use super::sheet::{has_content, slot_image};
 use super::ColorTag;
 
-/// psd-tools が版情報（VersionInfo）に書く名前。
-pub const WRITER_NAME: &str = "psd-tools 1.26.1";
+/// 版情報（VersionInfo）に書く、書き手と読み手の名前。
+pub const WRITER_NAME: &str = "PaintMaskAnimator";
 
 /// MacRoman の 0x80〜0xFF の文字（Python の `mac_roman`）。
 const MAC_ROMAN_HIGH: [u16; 128] = [
@@ -60,69 +62,52 @@ fn mac_roman(text: &str) -> (Vec<u8>, bool) {
     (out, exact)
 }
 
-/// psd-tools の RLE（Apple PackBits、`psd_tools.compression.rle.encode`）。
+/// PackBits（行1本分）。同じ値が 3 つ以上続けば繰り返し（128 個まで）、それ以外は
+/// 128 個までの素の並び。2 つ続きは素の並びに含める（分けると短くならない）。
 pub fn packbits(data: &[u8]) -> Vec<u8> {
-    const MAX_LEN: usize = 0x7f;
-    let length = data.len();
-    let mut result = Vec::new();
-    match length {
-        0 => return result,
-        1 => return vec![0, data[0]],
-        _ => {}
-    }
-    let (mut i, mut j) = (0usize, 0usize);
-    while i < length {
-        if j + 1 < length && data[j] == data[j + 1] {
-            while j < length {
-                if j - i >= MAX_LEN || j + 1 >= length || data[j] != data[j + 1] {
-                    break;
-                }
-                j += 1;
-            }
-            result.push((256 - (j - i)) as u8);
-            result.push(data[i]);
-            j += 1;
-            i = j;
-        } else {
-            while j < length {
-                if j - i >= MAX_LEN {
-                    break;
-                }
-                let differs = j + 1 < length && data[j] != data[j + 1];
-                if !differs {
-                    if (j + 2 == length || MAX_LEN - (j - i) <= 2)
-                        && j + 1 != length
-                        && data[j] == data[j + 1]
-                    {
-                        break;
-                    }
-                    if j + 2 < length && data[j] == data[j + 1] && data[j + 1] == data[j + 2] {
-                        break;
-                    }
-                }
-                j += 1;
-            }
-            result.push((j - i - 1) as u8);
-            result.extend_from_slice(&data[i..j]);
-            i = j;
+    let mut out = Vec::with_capacity(data.len() + data.len() / 128 + 1);
+    let mut i = 0;
+    while i < data.len() {
+        let mut run = 1;
+        while i + run < data.len() && run < 128 && data[i + run] == data[i] {
+            run += 1;
         }
-    }
-    result
-}
-
-/// 1チャンネル（行ごとの RLE。先頭に行の長さの並び）。圧縮の種類の 2 バイトは含まない。
-fn rle_channel(plane: &[u8], width: usize, height: usize) -> Vec<u8> {
-    let rows: Vec<Vec<u8>> = (0..height)
-        .map(|y| packbits(&plane[y * width..(y + 1) * width]))
-        .collect();
-    let mut out = Vec::with_capacity(height * 2 + rows.iter().map(Vec::len).sum::<usize>());
-    for row in &rows {
-        out.extend_from_slice(&(row.len() as u16).to_be_bytes());
-    }
-    for row in rows {
-        out.extend(row);
+        if run >= 3 {
+            out.push((257 - run) as u8);
+            out.push(data[i]);
+            i += run;
+            continue;
+        }
+        let start = i;
+        while i < data.len() && i - start < 128 {
+            if i + 2 < data.len() && data[i] == data[i + 1] && data[i] == data[i + 2] {
+                break;
+            }
+            i += 1;
+        }
+        out.push((i - start - 1) as u8);
+        out.extend_from_slice(&data[start..i]);
     }
     out
+}
+
+/// 面を行ごとに PackBits にする。返すのは (行の長さの並び, 圧縮した行をつないだもの)。
+fn rle_rows(plane: &[u8], width: usize) -> (Vec<u8>, Vec<u8>) {
+    let mut counts = Vec::new();
+    let mut body = Vec::new();
+    for row in plane.chunks_exact(width) {
+        let packed = packbits(row);
+        counts.extend_from_slice(&(packed.len() as u16).to_be_bytes());
+        body.extend(packed);
+    }
+    (counts, body)
+}
+
+/// レイヤーの1チャンネル（行の長さの並び＋行）。圧縮の種類の 2 バイトは含まない。
+fn rle_channel(plane: &[u8], width: usize) -> Vec<u8> {
+    let (mut counts, body) = rle_rows(plane, width);
+    counts.extend(body);
+    counts
 }
 
 fn pad(out: &mut Vec<u8>, written: usize, divisor: usize) {
@@ -132,7 +117,8 @@ fn pad(out: &mut Vec<u8>, written: usize, divisor: usize) {
     }
 }
 
-fn pascal(out: &mut Vec<u8>, name: &[u8]) {
+fn pascal(out: &mut Vec<u8>, name: &str) {
+    let name = mac_roman(name).0;
     let name = &name[..name.len().min(255)];
     out.push(name.len() as u8);
     out.extend_from_slice(name);
@@ -146,27 +132,52 @@ fn tagged(out: &mut Vec<u8>, key: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(data);
 }
 
+/// UTF-16 の文字列（長さ＋符号単位）。luni と VersionInfo で使う。
+fn unicode_string(out: &mut Vec<u8>, text: &str) {
+    out.extend_from_slice(&(text.encode_utf16().count() as u32).to_be_bytes());
+    for unit in text.encode_utf16() {
+        out.extend_from_slice(&unit.to_be_bytes());
+    }
+}
+
 /// luni（Unicode の名前、4 の倍数に詰める）。
 fn unicode_name(name: &str) -> Vec<u8> {
-    let units: Vec<u16> = name.encode_utf16().collect();
-    let mut data = (units.len() as u32).to_be_bytes().to_vec();
-    for unit in units {
-        data.extend_from_slice(&unit.to_be_bytes());
-    }
+    let mut data = Vec::new();
+    unicode_string(&mut data, name);
     let len = data.len();
     pad(&mut data, len, 4);
     data
 }
 
-/// レイヤーレコード1件（`LayerRecord.write`）。
+/// 画像リソース1件（名前は空）。
+fn resource(out: &mut Vec<u8>, id: u16, data: &[u8]) {
+    out.extend_from_slice(b"8BIM");
+    out.extend_from_slice(&id.to_be_bytes());
+    out.extend_from_slice(&[0, 0]);
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    out.extend_from_slice(data);
+    pad(out, data.len(), 2);
+}
+
+/// 区切り（lsct）の種類。
+#[derive(Clone, Copy)]
+enum Section {
+    /// 画素レイヤー（lsct を付けない）。
+    Pixels,
+    /// グループの始まり（開いたフォルダー）。PSD では中身の後に置く。
+    Group,
+    /// グループの終わり（`</Layer group>`）。PSD では中身の前に置く。
+    End,
+}
+
+/// レイヤーレコード1件。チャンネルは (ID, 圧縮したデータ)。
 struct Record {
     bounds: [i32; 4],
     channels: Vec<(i16, Vec<u8>)>,
     opacity: u8,
     visible: bool,
-    mask: Option<[i32; 4]>,
-    name: Vec<u8>,
-    blocks: Vec<([u8; 4], Vec<u8>)>,
+    name: String,
+    section: Section,
 }
 
 impl Record {
@@ -181,183 +192,114 @@ impl Record {
         }
         out.extend_from_slice(b"8BIMnorm");
         out.push(self.opacity);
-        out.push(0); // clipping
+        // クリッピングなし。フラグの bit 1 が非表示、bit 3 は「bit 4 が意味を持つ」
+        // （Photoshop 5 以降が立てる）。
+        out.push(0);
         out.push(if self.visible { 0x08 } else { 0x0a });
         out.push(0);
         let mut extra = Vec::new();
-        match self.mask {
-            Some(bounds) => {
-                extra.extend_from_slice(&20u32.to_be_bytes());
-                for value in bounds {
-                    extra.extend_from_slice(&value.to_be_bytes());
-                }
-                extra.extend_from_slice(&[0, 0, 0, 0]); // 背景色・フラグ・詰め物
-            }
-            None => extra.extend_from_slice(&0u32.to_be_bytes()),
-        }
-        extra.extend_from_slice(&40u32.to_be_bytes());
-        for _ in 0..10 {
-            extra.extend_from_slice(&[0, 0, 0xff, 0xff]);
-        }
+        extra.extend_from_slice(&0u32.to_be_bytes()); // レイヤーマスクなし
+        extra.extend_from_slice(&0u32.to_be_bytes()); // ブレンド条件なし（すべて通す）
         pascal(&mut extra, &self.name);
-        for (key, data) in &self.blocks {
-            tagged(&mut extra, key, data);
+        match self.section {
+            Section::Pixels => {}
+            Section::Group => {
+                let mut setting = 1u32.to_be_bytes().to_vec();
+                setting.extend_from_slice(b"8BIMnorm");
+                tagged(&mut extra, b"lsct", &setting);
+            }
+            Section::End => tagged(&mut extra, b"lsct", &3u32.to_be_bytes()),
         }
-        let len = extra.len();
-        pad(&mut extra, len, 2);
+        tagged(&mut extra, b"luni", &unicode_name(&self.name));
         out.extend_from_slice(&(extra.len() as u32).to_be_bytes());
         out.extend(extra);
     }
 
     fn write_channels(&self, out: &mut Vec<u8>) {
         for (_, data) in &self.channels {
+            // 空のチャンネル（グループ）は無圧縮、画素は RLE。
             out.extend_from_slice(&(if data.is_empty() { 0u16 } else { 1u16 }).to_be_bytes());
             out.extend_from_slice(data);
         }
     }
 }
 
-fn group_records(name: &str, opacity: u8, visible: bool) -> (Record, Record) {
+/// グループの終わりと始まりのレコード（どちらも画素を持たない）。
+fn group_records(group: &PsdGroup) -> (Record, Record) {
     let empty = || {
         (-1..=2)
             .map(|id| (id as i16, Vec::new()))
             .collect::<Vec<_>>()
     };
-    let divider = "</Layer group>";
-    let bounding = Record {
+    let end = Record {
         bounds: [0; 4],
         channels: empty(),
         opacity: 255,
         visible: true,
-        mask: None,
-        name: divider.as_bytes().to_vec(),
-        blocks: vec![
-            (*b"lsct", 3u32.to_be_bytes().to_vec()),
-            (*b"luni", unicode_name(divider)),
-        ],
+        name: "</Layer group>".into(),
+        section: Section::End,
     };
-    let mut setting = 1u32.to_be_bytes().to_vec();
-    setting.extend_from_slice(b"8BIMpass");
-    let group = Record {
+    let start = Record {
         bounds: [0; 4],
         channels: empty(),
-        opacity,
-        visible,
-        mask: None,
-        name: mac_roman(name).0,
-        blocks: vec![(*b"lsct", setting), (*b"luni", unicode_name(name))],
+        opacity: group.opacity,
+        visible: group.visible,
+        name: group.name.clone(),
+        section: Section::Group,
     };
-    (bounding, group)
+    (end, start)
 }
 
-/// 統合画像の合成の途中（psd-tools の `Compositor` の、1画素ずつの値）。
-struct Canvas {
-    color: Vec<[f32; 3]>,
-    alpha: Vec<f32>,
-    alpha_g: Vec<f32>,
+/// 統合画像の合成。白地（不透明）の上へ、グループを下から「通常」で重ねる。
+///
+/// グループの中は乗算済みの色と不透明度で重ね（ソースオーバー）、できたグループを
+/// フォルダーの不透明度をかけて白地へ重ねる。計算は f32、8 bit へは `floor(x * 255 + 0.5)`。
+struct Merged {
+    /// 白地に重ねた色（0〜1。不透明なので乗算済みと同じ）。
+    canvas: Vec<[f32; 3]>,
+    /// 今のグループの乗算済みの色と不透明度。
+    group: Vec<[f32; 4]>,
 }
 
-fn union(backdrop: f32, source: f32) -> f32 {
-    backdrop + source - backdrop * source
-}
-
-fn divide(a: f32, b: f32, fill: f32) -> f32 {
-    if b > 0.0 {
-        a / b
-    } else {
-        fill
-    }
-}
-
-fn clip(value: f32) -> f32 {
-    value.clamp(0.0, 1.0)
-}
-
-/// グループの中の合成（白地の上のグループに、画素レイヤーを `_apply_source` で重ねる）。
-struct GroupCanvas {
-    canvas: Canvas,
-}
-
-impl GroupCanvas {
-    fn new(top: &Canvas) -> Self {
+impl Merged {
+    fn new(len: usize) -> Self {
         Self {
-            canvas: Canvas {
-                color: top.color.clone(),
-                alpha: top.alpha.clone(),
-                alpha_g: vec![0.0; top.alpha.len()],
-            },
+            canvas: vec![[1.0; 3]; len],
+            group: Vec::new(),
         }
     }
 
-    /// 画素レイヤー1枚（色はストレート、形は 1、マスクはアルファ）。
-    fn apply(&mut self, alpha0: &[f32], rgba: &[u8]) {
-        let c = &mut self.canvas;
-        for (index, pixel) in rgba.chunks_exact(4).enumerate() {
-            let mask = pixel[3] as f32 / 255.0;
-            let shape = mask;
-            let alpha = mask;
-            c.alpha_g[index] = union(c.alpha_g[index], alpha);
-            let alpha_previous = c.alpha[index];
-            c.alpha[index] = union(alpha0[index], c.alpha_g[index]);
-            let alpha_b = alpha_previous;
-            for (channel, value) in pixel[..3].iter().enumerate() {
-                let source = *value as f32 / 255.0;
-                let color_b = c.color[index][channel];
-                let color_t = (shape - alpha) * alpha_b * color_b
-                    + alpha * ((1.0 - alpha_b) * source + alpha_b * source);
-                c.color[index][channel] = clip(divide(
-                    (1.0 - shape) * alpha_previous * color_b + color_t,
-                    c.alpha[index],
-                    1.0,
-                ));
-            }
-        }
-    }
-}
-
-impl Canvas {
-    fn white(len: usize) -> Self {
-        Self {
-            color: vec![[1.0; 3]; len],
-            alpha: vec![1.0; len],
-            alpha_g: vec![0.0; len],
-        }
+    fn begin_group(&mut self) {
+        self.group.clear();
+        self.group.resize(self.canvas.len(), [0.0; 4]);
     }
 
-    /// 通過（pass through）のグループを重ねる（`_apply_passthrough_source`）。
-    fn pass_through(&mut self, group: &Canvas, opacity: f64) {
-        let mask32 = opacity as f32;
-        let inverse = (1.0 - opacity) as f32;
-        for index in 0..self.alpha.len() {
-            let alpha = group.alpha_g[index] * mask32;
-            let alpha_b = self.alpha[index];
-            self.alpha_g[index] = union(self.alpha_g[index], alpha);
-            self.alpha[index] = union(1.0, self.alpha_g[index]);
+    /// グループの中へ画素レイヤー1枚（ストレート RGBA）を重ねる。
+    fn add_layer(&mut self, rgba: &[u8]) {
+        for (pixel, dst) in rgba.chunks_exact(4).zip(&mut self.group) {
+            let alpha = pixel[3] as f32 / 255.0;
+            let keep = 1.0 - alpha;
             for channel in 0..3 {
-                let color_b = self.color[index][channel];
-                let color = group.color[index][channel];
-                let color_t = inverse * alpha_b * color_b
-                    + (mask32 * alpha_b + alpha * (1.0 - alpha_b)) * color;
-                self.color[index][channel] = clip(divide(color_t, self.alpha[index], color));
+                dst[channel] = pixel[channel] as f32 / 255.0 * alpha + dst[channel] * keep;
+            }
+            dst[3] = alpha + dst[3] * keep;
+        }
+    }
+
+    /// できたグループを不透明度 opacity（0〜1）で白地へ重ねる。
+    fn end_group(&mut self, opacity: f32) {
+        for (dst, src) in self.canvas.iter_mut().zip(&self.group) {
+            let keep = 1.0 - src[3] * opacity;
+            for channel in 0..3 {
+                dst[channel] = dst[channel] * keep + src[channel] * opacity;
             }
         }
     }
 
-    /// 白地の分を引き戻した色（`result_isolated`）を 8 bit の面（R, G, B）にする。
-    /// 8 bit への直し方は psd-tools 1.26.1 の `numpy_io._encode_array`：
-    /// `np.rint(np.clip(plane, 0.0, 1.0) * 255.0)`。float32 のまま掛けて、偶数へ丸める。
-    fn merged(&self) -> Vec<u8> {
-        let len = self.alpha.len();
-        let mut planes = vec![0u8; len * 3];
-        for index in 0..len {
-            let factor = divide(1.0, self.alpha_g[index], 1.0) - 1.0;
-            for channel in 0..3 {
-                let color = self.color[index][channel];
-                let value = clip(color + (color - 1.0) * factor);
-                planes[channel * len + index] = (value * 255.0).round_ties_even() as u8;
-            }
-        }
-        planes
+    /// R・G・B の面。
+    fn planes(&self) -> [Vec<u8>; 3] {
+        let byte = |v: f32| (v * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u8;
+        [0, 1, 2].map(|channel| self.canvas.iter().map(|c| byte(c[channel])).collect())
     }
 }
 
@@ -388,18 +330,20 @@ pub fn psd_bytes(
     pixels: &mut PixelSource<'_>,
     progress: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Result<Vec<u8>, Error> {
+    if width == 0 || height == 0 {
+        return Err(Error::Invalid("PSD: 画像の大きさが 0 です".into()));
+    }
     let len = width * height;
     let total: usize = groups.iter().map(|g| g.layers.len()).sum();
     let mut done = 0;
-    let mut top = Canvas::white(len);
+    let mut merged = Merged::new(len);
     let mut records = Vec::new();
     let full = [0, 0, height as i32, width as i32];
-    let opaque = rle_channel(&vec![255u8; len], width, height);
     for (group_index, group) in groups.iter().enumerate() {
-        let (bounding, record) = group_records(&group.name, group.opacity, group.visible);
-        records.push(bounding);
-        let mut inner = GroupCanvas::new(&top);
-        let alpha0 = top.alpha.clone();
+        // レコードは下から。グループは「終わり → 中身 → 始まり」の順に並ぶ。
+        let (end, start) = group_records(group);
+        records.push(end);
+        merged.begin_group();
         for (layer_index, name) in group.layers.iter().enumerate() {
             if !progress(done, total) {
                 return Err(Error::Invalid("PSD: 中止しました".into()));
@@ -410,82 +354,54 @@ pub fn psd_bytes(
             }
             let plane =
                 |channel: usize| -> Vec<u8> { rgba.chunks_exact(4).map(|p| p[channel]).collect() };
-            let (pascal_name, exact) = mac_roman(name);
-            let blocks = if exact {
-                Vec::new()
-            } else {
-                vec![(*b"luni", unicode_name(name))]
-            };
             records.push(Record {
                 bounds: full,
-                channels: vec![
-                    (-1, opaque.clone()),
-                    (0, rle_channel(&plane(0), width, height)),
-                    (1, rle_channel(&plane(1), width, height)),
-                    (2, rle_channel(&plane(2), width, height)),
-                    (-2, rle_channel(&plane(3), width, height)),
-                ],
+                channels: [(-1, 3), (0, 0), (1, 1), (2, 2)]
+                    .map(|(id, channel)| (id, rle_channel(&plane(channel), width)))
+                    .into(),
                 opacity: 255,
                 visible: true,
-                mask: Some(full),
-                name: pascal_name,
-                blocks,
+                name: name.clone(),
+                section: Section::Pixels,
             });
             if group.visible {
-                inner.apply(&alpha0, &rgba);
+                merged.add_layer(&rgba);
             }
             done += 1;
         }
         if group.visible {
-            top.pass_through(&inner.canvas, group.opacity as f64 / 255.0);
+            merged.end_group(group.opacity as f32 / 255.0);
         }
-        records.push(record);
+        records.push(start);
     }
     progress(total, total);
 
     let mut out = Vec::new();
     out.extend_from_slice(b"8BPS");
-    out.extend_from_slice(&1u16.to_be_bytes());
+    out.extend_from_slice(&1u16.to_be_bytes()); // PSD（PSB ではない）
     out.extend_from_slice(&[0; 6]);
-    out.extend_from_slice(&3u16.to_be_bytes());
+    out.extend_from_slice(&3u16.to_be_bytes()); // 統合画像のチャンネル数（RGB）
     out.extend_from_slice(&(height as u32).to_be_bytes());
     out.extend_from_slice(&(width as u32).to_be_bytes());
     out.extend_from_slice(&8u16.to_be_bytes());
-    out.extend_from_slice(&3u16.to_be_bytes());
+    out.extend_from_slice(&3u16.to_be_bytes()); // RGB
     out.extend_from_slice(&0u32.to_be_bytes()); // 色モードのデータ
 
     // 画像リソース：VersionInfo（0x0421）。印を付けるときは ICC プロファイル（0x040F）を先に。
     let mut resources = Vec::new();
     if tag == ColorTag::Srgb {
-        let icc = super::icc::srgb_profile();
-        resources.extend_from_slice(b"8BIM");
-        resources.extend_from_slice(&0x040Fu16.to_be_bytes());
-        resources.extend_from_slice(&[0, 0]);
-        resources.extend_from_slice(&(icc.len() as u32).to_be_bytes());
-        let icc_len = icc.len();
-        resources.extend(icc);
-        pad(&mut resources, icc_len, 2);
+        resource(&mut resources, 0x040F, &super::icc::srgb_profile());
     }
     let mut version = 1u32.to_be_bytes().to_vec();
-    version.push(1);
-    for name in [WRITER_NAME, WRITER_NAME] {
-        version.extend_from_slice(&(name.encode_utf16().count() as u32).to_be_bytes());
-        for unit in name.encode_utf16() {
-            version.extend_from_slice(&unit.to_be_bytes());
-        }
-    }
+    version.push(1); // 統合画像あり
+    unicode_string(&mut version, WRITER_NAME);
+    unicode_string(&mut version, WRITER_NAME);
     version.extend_from_slice(&1u32.to_be_bytes());
-    resources.extend_from_slice(b"8BIM");
-    resources.extend_from_slice(&0x0421u16.to_be_bytes());
-    resources.extend_from_slice(&[0, 0]);
-    resources.extend_from_slice(&(version.len() as u32).to_be_bytes());
-    let version_len = version.len();
-    resources.extend(version);
-    pad(&mut resources, version_len, 2);
+    resource(&mut resources, 0x0421, &version);
     out.extend_from_slice(&(resources.len() as u32).to_be_bytes());
     out.extend(resources);
 
-    // レイヤーとマスクの情報。
+    // レイヤーとマスクの情報。レイヤー数は正（統合画像に透明度の面はない）。
     let mut info = (records.len() as i16).to_be_bytes().to_vec();
     for record in &records {
         record.write(&mut info);
@@ -497,13 +413,23 @@ pub fn psd_bytes(
     pad(&mut info, info_len, 4);
     let mut section = (info.len() as u32).to_be_bytes().to_vec();
     section.extend(info);
-    section.extend_from_slice(&0u32.to_be_bytes()); // グローバルなレイヤーマスク
+    section.extend_from_slice(&0u32.to_be_bytes()); // 全体のレイヤーマスクなし
     out.extend_from_slice(&(section.len() as u32).to_be_bytes());
     out.extend(section);
 
-    // 統合画像（無圧縮）。
-    out.extend_from_slice(&0u16.to_be_bytes());
-    out.extend(top.merged());
+    // 統合画像（RLE）：全チャンネルの行の長さの並びを先に、そのあと行。
+    out.extend_from_slice(&1u16.to_be_bytes());
+    let rows: Vec<(Vec<u8>, Vec<u8>)> = merged
+        .planes()
+        .iter()
+        .map(|plane| rle_rows(plane, width))
+        .collect();
+    for (counts, _) in &rows {
+        out.extend_from_slice(counts);
+    }
+    for (_, body) in rows {
+        out.extend(body);
+    }
     Ok(out)
 }
 
@@ -550,8 +476,7 @@ pub fn document_groups(document: &Document) -> Vec<(PsdGroup, Vec<(usize, usize)
 }
 
 /// 文書を PSD にする。書けるキーがなければ None（Qt の「書き出せるキーフレームがありません。」）。
-/// 返すのは (バイト列, キーの数)。キーの絵は Qt の `read_qimage` → PIL と同じ画素
-/// （乗算済みの往復）。
+/// 返すのは (バイト列, キーの数)。キーの絵は PNG の書き出しと同じ画素（Qt の乗算済みの往復）。
 pub fn document_psd(
     document: &Document,
     tag: ColorTag,
@@ -580,16 +505,50 @@ pub fn document_psd(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::import::psd::{composite_psd, read_psd};
+
+    /// PackBits を戻す（試験用）。
+    fn unpack(mut data: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        while let [header, rest @ ..] = data {
+            let n = *header as i8;
+            if n >= 0 {
+                let count = n as usize + 1;
+                out.extend_from_slice(&rest[..count]);
+                data = &rest[count..];
+            } else {
+                out.extend(std::iter::repeat_n(rest[0], (1 - n as isize) as usize));
+                data = &rest[1..];
+            }
+        }
+        out
+    }
 
     #[test]
-    fn packbits_matches_psd_tools_examples() {
-        assert_eq!(packbits(b"AAABCCCC"), vec![254, b'A', 0, b'B', 253, b'C']);
+    fn packbits_round_trips() {
+        assert_eq!(packbits(b""), Vec::<u8>::new());
         assert_eq!(packbits(&[7]), vec![0, 7]);
-        assert_eq!(packbits(&[255; 4]), vec![253, 255]);
-        assert_eq!(packbits(&[0, 0, 10, 0]), vec![255, 0, 1, 10, 0]);
-        let long = vec![9u8; 300];
-        let encoded = packbits(&long);
-        assert_eq!(encoded, vec![129, 9, 129, 9, 213, 9]);
+        assert_eq!(packbits(&[5, 5]), vec![1, 5, 5]);
+        assert_eq!(packbits(b"AAABCCCC"), vec![254, b'A', 0, b'B', 253, b'C']);
+        assert_eq!(packbits(&[9; 300]), vec![129, 9, 129, 9, 213, 9]);
+        let mut seed = 1u32;
+        for len in [1, 2, 3, 127, 128, 129, 130, 255, 256, 1000] {
+            for runs in [false, true] {
+                let data: Vec<u8> = (0..len)
+                    .map(|i| {
+                        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                        if runs && (i / 5) % 2 == 0 {
+                            3
+                        } else {
+                            (seed >> 16) as u8
+                        }
+                    })
+                    .collect();
+                let packed = packbits(&data);
+                assert!(packed.len() <= data.len() + data.len().div_ceil(128));
+                assert_eq!(unpack(&packed), data, "len {len}");
+            }
+        }
     }
 
     #[test]
@@ -598,13 +557,15 @@ mod tests {
         assert_eq!(mac_roman("線画1"), (vec![b'?', b'?', b'1'], false));
     }
 
-    #[test]
-    fn tiny_document_matches_psd_tools_layout() {
-        // psd-tools 1.26.1 で書いた 4×2 の文書（scratch の tiny.py と同じ）の要所。
-        let mut img = vec![0u8; 4 * 2 * 4];
-        img[4..8].copy_from_slice(&[10, 20, 30, 100]);
-        img[(4 + 2) * 4..(4 + 2) * 4 + 4].copy_from_slice(&[200, 20, 30, 255]);
-        let groups = [
+    fn tiny() -> (Vec<PsdGroup>, Vec<Vec<u8>>) {
+        // 4×2。半透明・透明・不透明の画素を混ぜる。
+        let mut first = vec![0u8; 4 * 2 * 4];
+        first[4..8].copy_from_slice(&[10, 20, 30, 100]);
+        first[(4 + 2) * 4..(4 + 2) * 4 + 4].copy_from_slice(&[200, 20, 30, 255]);
+        let mut second = vec![0u8; 4 * 2 * 4];
+        second[4..8].copy_from_slice(&[250, 0, 0, 128]);
+        second[8..12].copy_from_slice(&[0, 0, 255, 255]);
+        let groups = vec![
             PsdGroup {
                 name: "Aé".into(),
                 opacity: 128,
@@ -612,28 +573,71 @@ mod tests {
                 layers: vec!["Aé0001".into()],
             },
             PsdGroup {
-                name: "B".into(),
-                opacity: 255,
+                name: "線画".into(),
+                opacity: 140,
                 visible: true,
-                layers: vec!["B0001".into()],
+                layers: vec!["線画0001".into(), "線画0002".into()],
             },
         ];
-        let write = |tag| {
-            psd_bytes(
-                4,
-                2,
-                &groups,
-                tag,
-                &mut |_, _| Ok(img.clone()),
-                &mut |_, _| true,
-            )
-            .unwrap()
-        };
-        let bytes = write(ColorTag::Untagged);
-        assert_eq!(bytes.len(), 0x516);
-        assert!(!bytes.windows(6).any(|w| w == b"8BIM\x04\x0f"));
+        (groups, vec![first.clone(), first, second])
+    }
 
-        // 印を付けると ICC のリソースだけが増え、ほかは同じ。
+    fn write(tag: ColorTag) -> Vec<u8> {
+        let (groups, images) = tiny();
+        let mut next = images.into_iter();
+        psd_bytes(
+            4,
+            2,
+            &groups,
+            tag,
+            &mut |_, _| Ok(next.next().unwrap()),
+            &mut |_, _| true,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn tiny_document_reads_back() {
+        let bytes = write(ColorTag::Untagged);
+        assert!(!bytes.windows(6).any(|w| w == b"8BIM\x04\x0f"));
+        let read = read_psd(&bytes, &mut |_, _| true).unwrap().unwrap();
+        assert_eq!((read.width, read.height, read.skipped), (4, 2, 0));
+        let summary: Vec<_> = read
+            .tracks
+            .iter()
+            .map(|t| {
+                (
+                    t.name.as_str(),
+                    t.visible,
+                    (t.opacity * 255.0).round() as u8,
+                )
+            })
+            .collect();
+        assert_eq!(summary, [("Aé", false, 128), ("線画", true, 140)]);
+        // 読み込みは非表示のグループを描かないので、画素は表示しているグループで比べる。
+        let (_, images) = tiny();
+        assert_eq!(read.tracks[0].images.len(), 1);
+        // 透明な画素の色は読み手が決める（pma-core は白）ので、アルファが 0 の所は不透明度だけ。
+        for (got, want) in read.tracks[1].images.iter().zip(&images[1..]) {
+            for (g, w) in got.chunks_exact(4).zip(want.chunks_exact(4)) {
+                assert_eq!(g[3], w[3]);
+                if w[3] > 0 {
+                    assert_eq!(g, w);
+                }
+            }
+        }
+
+        // 統合画像：表示しているグループ（線画）だけを白地に重ねた不透明な色。
+        let (width, height, merged) = composite_psd(&bytes).unwrap();
+        assert_eq!((width, height), (4, 2));
+        assert!(merged.chunks_exact(4).all(|p| p[3] == 255));
+        assert_eq!(&merged[..4], [255, 255, 255, 255]);
+        assert_eq!(&merged[8..12], [115, 115, 255, 255]);
+    }
+
+    #[test]
+    fn srgb_tag_only_adds_the_icc_resource() {
+        let bytes = write(ColorTag::Untagged);
         let tagged = write(ColorTag::Srgb);
         let icc = crate::export::icc::srgb_profile();
         let resource_len =
@@ -645,14 +649,15 @@ mod tests {
         assert_eq!(&tagged[46..46 + icc.len()], icc.as_slice());
         assert_eq!(&tagged[..30], &bytes[..30]);
         assert_eq!(&tagged[34 + added..], &bytes[34..]);
-        assert_eq!(&bytes[0x80..0x8a], &[0, 0, 4, 0x78, 0, 0, 4, 0x70, 0, 6]);
-        let merged = &bytes[bytes.len() - 24..];
-        assert_eq!(
-            merged,
-            &[
-                255, 10, 255, 255, 255, 255, 200, 255, 255, 20, 255, 255, 255, 255, 20, 255, 255,
-                30, 255, 255, 255, 255, 30, 255
-            ]
-        );
+    }
+
+    #[test]
+    fn version_info_names_this_app() {
+        let bytes = write(ColorTag::Untagged);
+        let name: Vec<u8> = WRITER_NAME
+            .encode_utf16()
+            .flat_map(u16::to_be_bytes)
+            .collect();
+        assert_eq!(bytes.windows(name.len()).filter(|w| *w == name).count(), 2);
     }
 }
