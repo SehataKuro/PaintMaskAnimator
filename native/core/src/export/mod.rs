@@ -9,6 +9,7 @@
 //! PSD は psd-tools 1.26.1（0.8.0 に組み込んだ版）とバイト単位で同じ（MacRoman で書けるレイヤー名のとき）。
 
 pub mod cut_folder;
+pub mod icc;
 pub mod movie;
 pub mod psd;
 pub mod py;
@@ -25,7 +26,7 @@ use crate::compose::{self, Background, DisplayOptions};
 use crate::document::model::Document;
 use crate::image::RgbaImage;
 use crate::project::archive::DEFAULT_DOTS_PER_METER;
-use crate::project::png::encode_png;
+use crate::project::png::{encode_png, encode_png_srgb};
 use crate::project::qt_alpha::qt_premultiplied_roundtrip;
 use crate::Error;
 
@@ -33,6 +34,19 @@ use cut_folder::{CelSource, ExportPlan, ImageFormat};
 
 /// 書き出す画像の形式（連番・カットフォルダー）。
 pub type CelFormat = ImageFormat;
+
+/// 書き出す画像に付ける色の印（環境設定「書き出す画像に sRGB のカラープロファイルを埋め込む」）。
+///
+/// どちらでも画素の値は同じ。印が無ければ、色の管理をするソフトも値をそのまま使う
+/// （セルの RGB は色の名前なので、既定は印なし）。TGA には印を入れる仕組みが無い。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ColorTag {
+    /// 印を付けない（今までと同じバイト列）。
+    #[default]
+    Untagged,
+    /// sRGB と書く（PNG は sRGB チャンク、PSD は ICC プロファイル）。
+    Srgb,
+}
 
 /// 画像の画素を Qt の書き出しと同じ値にする（乗算済みの QImage を経由した丸め）。
 fn qt_written_pixels(image: &RgbaImage) -> Vec<u8> {
@@ -42,8 +56,18 @@ fn qt_written_pixels(image: &RgbaImage) -> Vec<u8> {
 }
 
 /// ストレート RGBA を PNG にする（Qt の `QImage.save(path, "PNG")` と同じ画素・pHYs）。
-pub fn png_bytes(width: usize, height: usize, rgba: &[u8]) -> Result<Vec<u8>, Error> {
-    encode_png(
+/// tag が Srgb なら sRGB チャンクも書く。
+pub fn png_bytes(
+    width: usize,
+    height: usize,
+    rgba: &[u8],
+    tag: ColorTag,
+) -> Result<Vec<u8>, Error> {
+    let encode = match tag {
+        ColorTag::Untagged => encode_png,
+        ColorTag::Srgb => encode_png_srgb,
+    };
+    encode(
         width,
         height,
         rgba,
@@ -52,10 +76,15 @@ pub fn png_bytes(width: usize, height: usize, rgba: &[u8]) -> Result<Vec<u8>, Er
 }
 
 /// 文書の絵1枚を画像ファイルのバイト列にする（`read_qimage` → PNG・TGA）。
-pub fn encode_drawing(image: &RgbaImage, format: ImageFormat) -> Result<Vec<u8>, Error> {
+/// tag は PNG だけに効く（TGA には印を入れる仕組みが無い）。
+pub fn encode_drawing(
+    image: &RgbaImage,
+    format: ImageFormat,
+    tag: ColorTag,
+) -> Result<Vec<u8>, Error> {
     let pixels = qt_written_pixels(image);
     match format {
-        ImageFormat::Png => png_bytes(image.width(), image.height(), &pixels),
+        ImageFormat::Png => png_bytes(image.width(), image.height(), &pixels, tag),
         ImageFormat::Tga => tga::encode_tga_rle(image.width(), image.height(), &pixels),
     }
 }
@@ -76,8 +105,13 @@ pub fn encode_cel(
     document: &Document,
     cel: &CelSource,
     format: ImageFormat,
+    tag: ColorTag,
 ) -> Result<Vec<u8>, Error> {
-    encode_drawing(&drawing_at(document, cel.frame, cel.layer_index)?, format)
+    encode_drawing(
+        &drawing_at(document, cel.frame, cel.layer_index)?,
+        format,
+        tag,
+    )
 }
 
 /// カットフォルダーのタイムシートの (相対パス, 文字列)。書かない構成なら None。
@@ -110,10 +144,11 @@ pub fn frame_png(
     document: &Document,
     frame: usize,
     options: &DisplayOptions,
+    tag: ColorTag,
 ) -> Result<Vec<u8>, Error> {
     let image = compose::composite(document, frame, options, Background::White)?;
     let rgba = thumbnail::qt_unpremultiply(&image);
-    png_bytes(image.width(), image.height(), &rgba)
+    png_bytes(image.width(), image.height(), &rgba, tag)
 }
 
 /// 今のコマの白地の合成を TGA にする（`MainWindow.save_tga`）。
@@ -128,17 +163,50 @@ pub fn frame_tga(
 }
 
 /// 影素材1枚分の3種類の PNG（[`shadow::KINDS`] の順）。
-pub fn shadow_pngs(image: &RgbaImage, shadow_rgbs: &[[u8; 3]]) -> Result<[Vec<u8>; 3], Error> {
+pub fn shadow_pngs(
+    image: &RgbaImage,
+    shadow_rgbs: &[[u8; 3]],
+    tag: ColorTag,
+) -> Result<[Vec<u8>; 3], Error> {
     let [a, b, c] = shadow::materials(image.rgba(), shadow_rgbs);
     let (w, h) = (image.width(), image.height());
     Ok([
-        png_bytes(w, h, &a)?,
-        png_bytes(w, h, &b)?,
-        png_bytes(w, h, &c)?,
+        png_bytes(w, h, &a, tag)?,
+        png_bytes(w, h, &b, tag)?,
+        png_bytes(w, h, &c, tag)?,
     ])
 }
 
 /// 影素材の相対パス（`種類/レイヤー名/レイヤー名0001.png`）。
 pub fn shadow_path(kind: &str, layer_name: &str, number: i64) -> String {
     format!("{kind}/{layer_name}/{layer_name}{number:04}.png")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::png::decode_png;
+
+    #[test]
+    fn untagged_png_is_the_plain_encoder() {
+        let pixels = [1, 2, 3, 0, 255, 128, 64, 127];
+        let plain = encode_png(
+            2,
+            1,
+            &pixels,
+            Some((DEFAULT_DOTS_PER_METER, DEFAULT_DOTS_PER_METER)),
+        )
+        .unwrap();
+        assert_eq!(png_bytes(2, 1, &pixels, ColorTag::Untagged).unwrap(), plain);
+        assert!(!plain.windows(4).any(|w| w == b"sRGB"));
+        let tagged = png_bytes(2, 1, &pixels, ColorTag::Srgb).unwrap();
+        assert!(tagged.windows(4).any(|w| w == b"sRGB"));
+        assert_eq!(decode_png(&tagged, 8).unwrap().pixels, pixels);
+        // TGA は印に関わらず同じ。
+        let image = RgbaImage::from_rgba(2, 1, &pixels).unwrap();
+        assert_eq!(
+            encode_drawing(&image, ImageFormat::Tga, ColorTag::Srgb).unwrap(),
+            encode_drawing(&image, ImageFormat::Tga, ColorTag::Untagged).unwrap()
+        );
+    }
 }

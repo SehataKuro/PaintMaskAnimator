@@ -22,7 +22,7 @@ use pma_core::export::cut_folder::{
     builtin_presets, guess_cut_number, path_stem, plan_export, CutFolderLayout, ImageFormat,
     Problem, SheetFormat, Values,
 };
-use pma_core::export::{self, movie, sheet, time_remap};
+use pma_core::export::{self, movie, sheet, time_remap, ColorTag};
 use pma_core::project::json;
 use pma_io::{CutFolderWrite, TargetState};
 use serde::{Deserialize, Serialize};
@@ -64,9 +64,12 @@ struct Snapshot {
     fps: u32,
     /// 【Group C】書き出しの合成の表示フィルタ（display_options）。
     display: DisplayOptions,
+    /// 書き出す画像の色の印（環境設定。書き出しを始めたときの値）。
+    color_tag: ColorTag,
 }
 
 fn snapshot(app: &tauri::AppHandle) -> Result<Snapshot, String> {
+    let color_tag = color_tag(app);
     let state = app.state::<Shared>();
     let s = state.lock().unwrap();
     let project = s.project.as_ref().ok_or("作品を開いていません")?;
@@ -77,7 +80,19 @@ fn snapshot(app: &tauri::AppHandle) -> Result<Snapshot, String> {
         range_end: s.timeline.range_end.map(|end| end as i64),
         fps: s.timeline.fps,
         display: display_options(&s),
+        color_tag,
     })
+}
+
+/// 環境設定「書き出す画像に sRGB のカラープロファイルを埋め込む」を今読む。
+/// PNG（今のコマ・連番・カットフォルダー・影素材・今の絵の保存）と PSD に効く。
+/// TGA には印を入れる仕組みが無く、MP4 は別に BT.709 の印を付ける。
+pub fn color_tag(app: &tauri::AppHandle) -> ColorTag {
+    app.state::<ShellShared>()
+        .lock()
+        .unwrap()
+        .prefs
+        .export_color_tag()
 }
 
 /// 書き出しの合成の表示の設定。
@@ -160,6 +175,7 @@ pub fn export_target_state(path: String) -> Result<&'static str, String> {
 /// 今のコマの白地の合成を PNG か TGA で書く（`save_png`・`save_tga`）。
 #[tauri::command]
 pub fn export_frame(app: tauri::AppHandle, format: String, path: String) -> Result<(), String> {
+    let tag = color_tag(&app);
     let (data, frame, options) = {
         let state = app.state::<Shared>();
         let s = state.lock().unwrap();
@@ -169,7 +185,7 @@ pub fn export_frame(app: tauri::AppHandle, format: String, path: String) -> Resu
     };
     let bytes = match format.as_str() {
         "tga" => export::frame_tga(&data, frame, &options),
-        _ => export::frame_png(&data, frame, &options),
+        _ => export::frame_png(&data, frame, &options, tag),
     }
     .map_err(|e| e.to_string())?;
     std::fs::write(&path, bytes).map_err(|e| e.to_string())
@@ -637,6 +653,7 @@ pub fn export_key_sequence_start(
             Path::new(&destination),
             &snap.document,
             format,
+            snap.color_tag,
             &mut progress_fn(reporter),
         )
         .map_err(write_error)?;
@@ -669,6 +686,7 @@ pub fn export_cut_folder_start(
             image_format: layout.image_format,
             memo: &snap.memo,
             playback_range_end: snap.range_end,
+            color_tag: snap.color_tag,
         };
         let target = pma_io::write_cut_folder(Path::new(&parent), &job, &mut progress_fn(reporter))
             .map_err(write_error)?;
@@ -695,6 +713,7 @@ pub fn export_shadow_start(
             Path::new(&destination),
             &snap.document,
             &colors,
+            snap.color_tag,
             &mut progress_fn(reporter),
         )
         .map_err(write_error)?;
@@ -710,9 +729,13 @@ pub fn export_shadow_start(
 pub fn export_psd_start(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let snap = snapshot(&app)?;
     start_job(&app, "psd", move |reporter| {
-        let written =
-            pma_io::write_psd(Path::new(&path), &snap.document, &mut progress_fn(reporter))
-                .map_err(write_error)?;
+        let written = pma_io::write_psd(
+            Path::new(&path),
+            &snap.document,
+            snap.color_tag,
+            &mut progress_fn(reporter),
+        )
+        .map_err(write_error)?;
         Ok(match written {
             Some(keys) => json!({"keys": keys, "path": path}),
             None => json!({"no_keys": true}),

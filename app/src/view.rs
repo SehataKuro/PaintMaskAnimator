@@ -482,7 +482,9 @@ pub fn view_shrunk(
 
 /// 今のコマの白地の合成の PNG（`ExportController.canvas_image`：使用色の絞り込みと
 /// シルエットは掛け、表示プレビューは掛けない）。
+/// 環境設定の色の印を付ける（今の絵をフォルダーへ保存するのは書き出しの1つ）。
 fn canvas_png(app: &tauri::AppHandle) -> Result<Vec<u8>, String> {
+    let tag = crate::export::color_tag(app);
     let (document, frame, options) = {
         let state = app.state::<Shared>();
         let s = state.lock().unwrap();
@@ -494,7 +496,7 @@ fn canvas_png(app: &tauri::AppHandle) -> Result<Vec<u8>, String> {
             s.view.display_options(&s.colors.display),
         )
     };
-    pma_core::export::frame_png(&document, frame, &options).map_err(|e| e.to_string())
+    pma_core::export::frame_png(&document, frame, &options, tag).map_err(|e| e.to_string())
 }
 
 /// `folder` に置く、年月日時分秒（14桁、画面が今の時刻から作る）の .png のパス

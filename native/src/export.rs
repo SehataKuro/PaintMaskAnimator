@@ -11,7 +11,7 @@ use pma_core::export::cut_folder::{
     guess_cut_number, plan_export, CelSource, CutFolderLayout, ExportPlan, ImageFormat, Problem,
     SheetFormat, SheetHeader, Values,
 };
-use pma_core::export::{self, sheet, thumbnail, time_remap, timesheet};
+use pma_core::export::{self, sheet, thumbnail, time_remap, timesheet, ColorTag};
 use pma_core::import::image as import_image;
 use pma_core::project::json;
 use pma_io::{CutFolderWrite, WriteError};
@@ -184,6 +184,8 @@ pub fn export_write_cut_folder(
         image_format: layout.image_format,
         memo,
         playback_range_end,
+        // Qt 版は色の印を付けない（環境設定は Tauri の版だけ）。
+        color_tag: ColorTag::Untagged,
     };
     py.detach(|| pma_io::write_cut_folder(&parent, &job, &mut |_, _| true))
         .map_err(write_error)
@@ -244,8 +246,16 @@ pub fn export_write_key_sequence(
 ) -> PyResult<Option<usize>> {
     let format = image_format(format)?;
     let document = document.inner();
-    py.detach(|| pma_io::write_key_sequence(&destination, document, format, &mut |_, _| true))
-        .map_err(write_error)
+    py.detach(|| {
+        pma_io::write_key_sequence(
+            &destination,
+            document,
+            format,
+            ColorTag::Untagged,
+            &mut |_, _| true,
+        )
+    })
+    .map_err(write_error)
 }
 
 /// 影素材を destination に書き出し、枚数を返す（書ける絵がなければ None）。
@@ -258,7 +268,13 @@ pub fn export_write_shadow_sequence(
 ) -> PyResult<Option<usize>> {
     let document = document.inner();
     py.detach(|| {
-        pma_io::write_shadow_sequence(&destination, document, &shadow_rgbs, &mut |_, _| true)
+        pma_io::write_shadow_sequence(
+            &destination,
+            document,
+            &shadow_rgbs,
+            ColorTag::Untagged,
+            &mut |_, _| true,
+        )
     })
     .map_err(write_error)
 }
@@ -317,7 +333,7 @@ pub fn export_frame_image<'py>(
     let document = document.inner();
     let data = py
         .detach(|| match format {
-            ImageFormat::Png => export::frame_png(document, frame, &options),
+            ImageFormat::Png => export::frame_png(document, frame, &options, ColorTag::Untagged),
             ImageFormat::Tga => export::frame_tga(document, frame, &options),
         })
         .map_err(value_error)?;
@@ -343,7 +359,7 @@ pub fn export_psd_bytes<'py>(
 ) -> PyResult<Option<(Bound<'py, PyBytes>, usize)>> {
     let document = document.inner();
     let result = py
-        .detach(|| export::psd::document_psd(document, &mut |_, _| true))
+        .detach(|| export::psd::document_psd(document, ColorTag::Untagged, &mut |_, _| true))
         .map_err(value_error)?;
     Ok(result.map(|(data, keys)| (PyBytes::new(py, &data), keys)))
 }

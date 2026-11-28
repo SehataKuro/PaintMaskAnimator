@@ -14,7 +14,7 @@ use pma_core::document::model::Document;
 use pma_core::export::cut_folder::{
     scan_cut_folder as scan_entries, CutFolderContents, ExportPlan, ImageFormat, ListedEntry,
 };
-use pma_core::export::{self, sheet};
+use pma_core::export::{self, sheet, ColorTag};
 use pma_core::import::image::{read_image, ReadError};
 
 /// 書き出しの失敗。
@@ -129,6 +129,8 @@ pub struct CutFolderWrite<'a> {
     pub memo: &'a str,
     /// 再生範囲の終わり（タイムシートの長さ）。
     pub playback_range_end: Option<i64>,
+    /// PNG のセル画像に付ける色の印（TGA には付かない）。
+    pub color_tag: ColorTag,
 }
 
 /// カットフォルダーを parent の下に書き出し、カットフォルダーのパスを返す
@@ -148,7 +150,7 @@ pub fn write_cut_folder(
     let total = plan.files.len();
     for (index, (relative, cel)) in plan.files.iter().enumerate() {
         go_on(progress(index, total))?;
-        let data = export::encode_cel(job.document, cel, job.image_format)?;
+        let data = export::encode_cel(job.document, cel, job.image_format, job.color_tag)?;
         write(&target.join(relative), &data)?;
     }
     progress(total, total);
@@ -170,9 +172,11 @@ pub fn write_timesheet(path: &Path, text: &str) -> Result<(), WriteError> {
 
 /// 文書を PSD にして path に書く（`ExportController.psd_dialog`）。書けるキーがなければ
 /// 何も書かずに None、書けたらキーの数。progress は (書いた枚数, 全体)。
+/// tag が Srgb なら sRGB の ICC プロファイルを入れる。
 pub fn write_psd(
     path: &Path,
     document: &Document,
+    tag: ColorTag,
     progress: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Result<Option<usize>, WriteError> {
     let mut stopped = false;
@@ -180,7 +184,7 @@ pub fn write_psd(
         stopped |= !progress(done, total);
         !stopped
     };
-    let result = export::psd::document_psd(document, &mut report);
+    let result = export::psd::document_psd(document, tag, &mut report);
     if stopped {
         return Err(WriteError::Cancelled);
     }
@@ -198,6 +202,7 @@ pub fn write_key_sequence(
     destination: &Path,
     document: &Document,
     format: ImageFormat,
+    tag: ColorTag,
     progress: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Result<Option<usize>, WriteError> {
     ensure_folder(destination)?;
@@ -211,7 +216,7 @@ pub fn write_key_sequence(
     for (index, key) in keys.iter().enumerate() {
         go_on(progress(index, keys.len()))?;
         let image = export::drawing_at(document, key.frame, key.layer_index)?;
-        let data = export::encode_drawing(&image, format)?;
+        let data = export::encode_drawing(&image, format, tag)?;
         let path =
             destination
                 .join(&key.folder)
@@ -229,6 +234,7 @@ pub fn write_shadow_sequence(
     destination: &Path,
     document: &Document,
     shadow_rgbs: &[[u8; 3]],
+    tag: ColorTag,
     progress: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Result<Option<usize>, WriteError> {
     if shadow_rgbs.is_empty() {
@@ -242,7 +248,7 @@ pub fn write_shadow_sequence(
     for (index, cel) in cels.iter().enumerate() {
         go_on(progress(index, cels.len()))?;
         let image = export::drawing_at(document, cel.frame, cel.layer_index)?;
-        let pngs = export::shadow_pngs(&image, shadow_rgbs)?;
+        let pngs = export::shadow_pngs(&image, shadow_rgbs, tag)?;
         for (kind, data) in export::shadow::KINDS.iter().zip(pngs) {
             let folder = destination.join(kind).join(&cel.layer_name);
             create_dirs(&folder)?;
@@ -378,6 +384,7 @@ mod tests {
             image_format: ImageFormat::Png,
             memo: "  memo  ",
             playback_range_end: None,
+            color_tag: ColorTag::Untagged,
         };
         let target = write_cut_folder(&root, &job, &mut |_, _| true).unwrap();
         assert_eq!(target, root.join("T_01_c002"));

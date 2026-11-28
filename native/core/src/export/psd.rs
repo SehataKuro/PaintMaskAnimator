@@ -13,6 +13,8 @@
 //! - レイヤー名は MacRoman。psd-tools は MacRoman で書けない名前（日本語など）で失敗するが、
 //!   ここでは書けない文字を `?` にし、画素レイヤーにも Unicode の名前（luni）を足して書き出す。
 //!   書ける名前なら psd-tools と同じバイト列になる。
+//! - 色の印（[`ColorTag::Srgb`]）のときだけ、画像リソースに sRGB の ICC プロファイル
+//!   （0x040F）を VersionInfo の前に足す。印なしは psd-tools と同じバイト列のまま。
 
 use crate::document::model::Document;
 use crate::document::timeline_panel::default_layer_name;
@@ -20,6 +22,7 @@ use crate::project::qt_alpha::qt_premultiplied_roundtrip;
 use crate::Error;
 
 use super::sheet::{has_content, slot_image};
+use super::ColorTag;
 
 /// psd-tools が版情報（VersionInfo）に書く名前。
 pub const WRITER_NAME: &str = "psd-tools 1.26.1";
@@ -376,10 +379,12 @@ pub type PixelSource<'a> = dyn FnMut(usize, usize) -> Result<Vec<u8>, Error> + '
 
 /// PSD のバイト列を組む。groups は下のレイヤーから。絵は1枚ずつ受け取って圧縮するので、
 /// キーの数だけ画像を抱えない。progress は (書いた枚数, 全体) を受け、false なら止めて Err。
+/// tag が Srgb なら sRGB の ICC プロファイルを画像リソースに入れる（画素は同じ）。
 pub fn psd_bytes(
     width: usize,
     height: usize,
     groups: &[PsdGroup],
+    tag: ColorTag,
     pixels: &mut PixelSource<'_>,
     progress: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Result<Vec<u8>, Error> {
@@ -449,7 +454,18 @@ pub fn psd_bytes(
     out.extend_from_slice(&3u16.to_be_bytes());
     out.extend_from_slice(&0u32.to_be_bytes()); // 色モードのデータ
 
-    // 画像リソース：VersionInfo（0x0421）だけ。
+    // 画像リソース：VersionInfo（0x0421）。印を付けるときは ICC プロファイル（0x040F）を先に。
+    let mut resources = Vec::new();
+    if tag == ColorTag::Srgb {
+        let icc = super::icc::srgb_profile();
+        resources.extend_from_slice(b"8BIM");
+        resources.extend_from_slice(&0x040Fu16.to_be_bytes());
+        resources.extend_from_slice(&[0, 0]);
+        resources.extend_from_slice(&(icc.len() as u32).to_be_bytes());
+        let icc_len = icc.len();
+        resources.extend(icc);
+        pad(&mut resources, icc_len, 2);
+    }
     let mut version = 1u32.to_be_bytes().to_vec();
     version.push(1);
     for name in [WRITER_NAME, WRITER_NAME] {
@@ -459,15 +475,15 @@ pub fn psd_bytes(
         }
     }
     version.extend_from_slice(&1u32.to_be_bytes());
-    let mut resource = b"8BIM".to_vec();
-    resource.extend_from_slice(&0x0421u16.to_be_bytes());
-    resource.extend_from_slice(&[0, 0]);
-    resource.extend_from_slice(&(version.len() as u32).to_be_bytes());
+    resources.extend_from_slice(b"8BIM");
+    resources.extend_from_slice(&0x0421u16.to_be_bytes());
+    resources.extend_from_slice(&[0, 0]);
+    resources.extend_from_slice(&(version.len() as u32).to_be_bytes());
     let version_len = version.len();
-    resource.extend(version);
-    pad(&mut resource, version_len, 2);
-    out.extend_from_slice(&(resource.len() as u32).to_be_bytes());
-    out.extend(resource);
+    resources.extend(version);
+    pad(&mut resources, version_len, 2);
+    out.extend_from_slice(&(resources.len() as u32).to_be_bytes());
+    out.extend(resources);
 
     // レイヤーとマスクの情報。
     let mut info = (records.len() as i16).to_be_bytes().to_vec();
@@ -538,6 +554,7 @@ pub fn document_groups(document: &Document) -> Vec<(PsdGroup, Vec<(usize, usize)
 /// （乗算済みの往復）。
 pub fn document_psd(
     document: &Document,
+    tag: ColorTag,
     progress: &mut dyn FnMut(usize, usize) -> bool,
 ) -> Result<Option<(Vec<u8>, usize)>, Error> {
     let (width, height) = document.size();
@@ -556,7 +573,7 @@ pub fn document_psd(
         qt_premultiplied_roundtrip(&mut pixels, width);
         Ok(pixels)
     };
-    let data = psd_bytes(width, height, &groups, &mut pixels, progress)?;
+    let data = psd_bytes(width, height, &groups, tag, &mut pixels, progress)?;
     Ok(Some((data, keys)))
 }
 
@@ -601,9 +618,33 @@ mod tests {
                 layers: vec!["B0001".into()],
             },
         ];
-        let bytes =
-            psd_bytes(4, 2, &groups, &mut |_, _| Ok(img.clone()), &mut |_, _| true).unwrap();
+        let write = |tag| {
+            psd_bytes(
+                4,
+                2,
+                &groups,
+                tag,
+                &mut |_, _| Ok(img.clone()),
+                &mut |_, _| true,
+            )
+            .unwrap()
+        };
+        let bytes = write(ColorTag::Untagged);
         assert_eq!(bytes.len(), 0x516);
+        assert!(!bytes.windows(6).any(|w| w == b"8BIM\x04\x0f"));
+
+        // 印を付けると ICC のリソースだけが増え、ほかは同じ。
+        let tagged = write(ColorTag::Srgb);
+        let icc = crate::export::icc::srgb_profile();
+        let resource_len =
+            |data: &[u8]| u32::from_be_bytes(data[30..34].try_into().unwrap()) as usize;
+        let added = 12 + icc.len() + icc.len() % 2;
+        assert_eq!(resource_len(&tagged), resource_len(&bytes) + added);
+        assert_eq!(&tagged[34..38], b"8BIM");
+        assert_eq!(&tagged[38..40], &0x040Fu16.to_be_bytes());
+        assert_eq!(&tagged[46..46 + icc.len()], icc.as_slice());
+        assert_eq!(&tagged[..30], &bytes[..30]);
+        assert_eq!(&tagged[34 + added..], &bytes[34..]);
         assert_eq!(&bytes[0x80..0x8a], &[0, 0, 4, 0x78, 0, 0, 4, 0x70, 0, 6]);
         let merged = &bytes[bytes.len() - 24..];
         assert_eq!(
