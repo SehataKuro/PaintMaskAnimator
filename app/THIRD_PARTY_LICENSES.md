@@ -114,7 +114,7 @@ from the repository linked in the table.
 - option-ext 0.2.0: `MPL-2.0`
 - selectors 0.38.0: `MPL-2.0`
 
-## Rust crates (265)
+## Rust crates (270)
 
 | Crate | Version | License | Used in | Licence text |
 |---|---|---|---|---|
@@ -152,6 +152,8 @@ from the repository linked in the table.
 | [core-graphics-types](https://github.com/servo/core-foundation-rs) | 0.2.0 | MIT OR Apache-2.0 | macOS | [10](#text-10) [30](#text-30) |
 | [crc32fast](https://github.com/srijs/rust-crc32fast) | 1.5.6 | MIT OR Apache-2.0 | macOS, Windows | [32](#text-32) [33](#text-33) |
 | [crossbeam-channel](https://github.com/crossbeam-rs/crossbeam) | 0.5.17 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [34](#text-34) [35](#text-35) |
+| [crossbeam-deque](https://github.com/crossbeam-rs/crossbeam) | 0.8.8 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [34](#text-34) |
+| [crossbeam-epoch](https://github.com/crossbeam-rs/crossbeam) | 0.9.21 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [34](#text-34) |
 | [crossbeam-utils](https://github.com/crossbeam-rs/crossbeam) | 0.8.23 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [34](#text-34) |
 | [cssparser](https://github.com/servo/rust-cssparser) | 0.37.0 | MPL-2.0 | macOS, Windows | [36](#text-36) |
 | [ctor](https://github.com/mmastrac/linktime) | 1.0.14 | Apache-2.0 OR MIT | macOS, Windows | [32](#text-32) [3](#text-3) |
@@ -166,46 +168,47 @@ from the repository linked in the table.
 | [dtoa-short](https://github.com/upsuper/dtoa-short) | 0.3.5 | MPL-2.0 | macOS, Windows | [36](#text-36) |
 | [dunce](https://gitlab.com/kornelski/dunce) | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 | macOS, Windows | [26](#text-26) |
 | [dyn-clone](https://github.com/dtolnay/dyn-clone) | 1.0.20 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [embed_plist](https://github.com/nvzqz/embed-plist-rs) | 1.2.2 | MIT OR Apache-2.0 | macOS | [10](#text-10) [45](#text-45) |
-| [equivalent](https://github.com/indexmap-rs/equivalent) | 1.0.3 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [46](#text-46) |
+| [either](https://github.com/rayon-rs/either) | 1.19.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [45](#text-45) |
+| [embed_plist](https://github.com/nvzqz/embed-plist-rs) | 1.2.2 | MIT OR Apache-2.0 | macOS | [10](#text-10) [46](#text-46) |
+| [equivalent](https://github.com/indexmap-rs/equivalent) | 1.0.3 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [47](#text-47) |
 | [erased-serde](https://github.com/dtolnay/erased-serde) | 0.4.11 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
 | [error-code](https://github.com/DoumanAsh/error-code) | 3.4.0 | BSL-1.0 | Windows | [24](#text-24) |
-| [fallible-iterator](https://github.com/sfackler/rust-fallible-iterator) | 0.3.0 | MIT/Apache-2.0 | macOS, Windows | [32](#text-32) [47](#text-47) |
-| [fallible-streaming-iterator](https://github.com/sfackler/fallible-streaming-iterator) | 0.1.9 | MIT/Apache-2.0 | macOS, Windows | [32](#text-32) [48](#text-48) |
-| [fax](https://github.com/pdf-rs/fax) | 0.2.7 | MIT | macOS, Windows | [49](#text-49) |
-| [fdeflate](https://github.com/image-rs/fdeflate) | 0.3.7 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [50](#text-50) |
-| [flate2](https://github.com/rust-lang/flate2-rs) | 1.1.11 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [51](#text-51) |
-| [fnv](https://github.com/servo/rust-fnv) | 1.0.7 | Apache-2.0 / MIT | macOS, Windows | [10](#text-10) [52](#text-52) |
-| [foldhash](https://github.com/orlp/foldhash) | 0.2.0 | Zlib | macOS, Windows | [53](#text-53) |
-| [foreign-types](https://github.com/sfackler/foreign-types) | 0.5.0 | MIT/Apache-2.0 | macOS | [32](#text-32) [54](#text-54) |
-| [foreign-types-shared](https://github.com/sfackler/foreign-types) | 0.3.1 | MIT/Apache-2.0 | macOS | [32](#text-32) [54](#text-54) |
-| [form_urlencoded](https://github.com/servo/rust-url) | 1.2.3 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [55](#text-55) |
-| [getrandom](https://github.com/rust-random/getrandom) | 0.2.17 | MIT OR Apache-2.0 | macOS, Windows | [56](#text-56) [57](#text-57) |
-| [getrandom](https://github.com/rust-random/getrandom) | 0.3.4 | MIT OR Apache-2.0 | macOS, Windows | [56](#text-56) [58](#text-58) |
-| [getrandom](https://github.com/rust-random/getrandom) | 0.4.3 | MIT OR Apache-2.0 | macOS, Windows | [56](#text-56) [59](#text-59) |
+| [fallible-iterator](https://github.com/sfackler/rust-fallible-iterator) | 0.3.0 | MIT/Apache-2.0 | macOS, Windows | [32](#text-32) [48](#text-48) |
+| [fallible-streaming-iterator](https://github.com/sfackler/fallible-streaming-iterator) | 0.1.9 | MIT/Apache-2.0 | macOS, Windows | [32](#text-32) [49](#text-49) |
+| [fax](https://github.com/pdf-rs/fax) | 0.2.7 | MIT | macOS, Windows | [50](#text-50) |
+| [fdeflate](https://github.com/image-rs/fdeflate) | 0.3.7 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [51](#text-51) |
+| [flate2](https://github.com/rust-lang/flate2-rs) | 1.1.11 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [52](#text-52) |
+| [fnv](https://github.com/servo/rust-fnv) | 1.0.7 | Apache-2.0 / MIT | macOS, Windows | [10](#text-10) [53](#text-53) |
+| [foldhash](https://github.com/orlp/foldhash) | 0.2.0 | Zlib | macOS, Windows | [54](#text-54) |
+| [foreign-types](https://github.com/sfackler/foreign-types) | 0.5.0 | MIT/Apache-2.0 | macOS | [32](#text-32) [55](#text-55) |
+| [foreign-types-shared](https://github.com/sfackler/foreign-types) | 0.3.1 | MIT/Apache-2.0 | macOS | [32](#text-32) [55](#text-55) |
+| [form_urlencoded](https://github.com/servo/rust-url) | 1.2.3 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [56](#text-56) |
+| [getrandom](https://github.com/rust-random/getrandom) | 0.2.17 | MIT OR Apache-2.0 | macOS, Windows | [57](#text-57) [58](#text-58) |
+| [getrandom](https://github.com/rust-random/getrandom) | 0.3.4 | MIT OR Apache-2.0 | macOS, Windows | [57](#text-57) [59](#text-59) |
+| [getrandom](https://github.com/rust-random/getrandom) | 0.4.3 | MIT OR Apache-2.0 | macOS, Windows | [57](#text-57) [60](#text-60) |
 | [glob](https://github.com/rust-lang/glob) | 0.3.4 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
-| [half](https://github.com/VoidStarKat/half-rs) | 2.7.1 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [50](#text-50) |
-| [hashbrown](https://github.com/rust-lang/hashbrown) | 0.12.3 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [60](#text-60) |
-| [hashbrown](https://github.com/rust-lang/hashbrown) | 0.17.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [60](#text-60) |
-| [heck](https://github.com/withoutboats/heck) | 0.5.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [61](#text-61) |
-| [hex](https://github.com/KokaKiwi/rust-hex) | 0.4.3 | MIT OR Apache-2.0 | macOS, Windows | [32](#text-32) [62](#text-62) |
-| [html5ever](https://github.com/servo/html5ever) | 0.39.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [63](#text-63) |
-| [http](https://github.com/hyperium/http) | 1.5.0 | MIT OR Apache-2.0 | macOS, Windows | [64](#text-64) [65](#text-65) |
-| [httparse](https://github.com/seanmonstar/httparse) | 1.10.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [66](#text-66) |
-| [iana-time-zone](https://github.com/strawlab/iana-time-zone) | 0.1.65 | MIT OR Apache-2.0 | macOS | [67](#text-67) [68](#text-68) |
-| [icu_collections](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | macOS, Windows | [69](#text-69) |
-| [icu_locale_core](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | macOS, Windows | [69](#text-69) |
-| [icu_normalizer](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | macOS, Windows | [69](#text-69) |
-| [icu_normalizer_data](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | macOS, Windows | [69](#text-69) |
-| [icu_properties](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | macOS, Windows | [69](#text-69) |
-| [icu_properties_data](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | macOS, Windows | [69](#text-69) |
-| [icu_provider](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | macOS, Windows | [69](#text-69) |
-| [idna](https://github.com/servo/rust-url/) | 1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [70](#text-70) |
-| [idna_adapter](https://github.com/hsivonen/idna_adapter) | 1.2.2 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [71](#text-71) |
-| [image](https://github.com/image-rs/image) | 0.25.10 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [50](#text-50) |
-| [indexmap](https://github.com/bluss/indexmap) | 1.9.3 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [72](#text-72) |
-| [indexmap](https://github.com/indexmap-rs/indexmap) | 2.14.2 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [72](#text-72) |
-| [infer](https://github.com/bojand/infer) | 0.22.0 | MIT | macOS, Windows | [73](#text-73) |
+| [half](https://github.com/VoidStarKat/half-rs) | 2.7.1 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [51](#text-51) |
+| [hashbrown](https://github.com/rust-lang/hashbrown) | 0.12.3 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [61](#text-61) |
+| [hashbrown](https://github.com/rust-lang/hashbrown) | 0.17.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [61](#text-61) |
+| [heck](https://github.com/withoutboats/heck) | 0.5.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [62](#text-62) |
+| [hex](https://github.com/KokaKiwi/rust-hex) | 0.4.3 | MIT OR Apache-2.0 | macOS, Windows | [32](#text-32) [63](#text-63) |
+| [html5ever](https://github.com/servo/html5ever) | 0.39.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [64](#text-64) |
+| [http](https://github.com/hyperium/http) | 1.5.0 | MIT OR Apache-2.0 | macOS, Windows | [65](#text-65) [66](#text-66) |
+| [httparse](https://github.com/seanmonstar/httparse) | 1.10.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [67](#text-67) |
+| [iana-time-zone](https://github.com/strawlab/iana-time-zone) | 0.1.65 | MIT OR Apache-2.0 | macOS | [68](#text-68) [69](#text-69) |
+| [icu_collections](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
+| [icu_locale_core](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
+| [icu_normalizer](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
+| [icu_normalizer_data](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
+| [icu_properties](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
+| [icu_properties_data](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
+| [icu_provider](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
+| [idna](https://github.com/servo/rust-url/) | 1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [71](#text-71) |
+| [idna_adapter](https://github.com/hsivonen/idna_adapter) | 1.2.2 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [72](#text-72) |
+| [image](https://github.com/image-rs/image) | 0.25.10 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [51](#text-51) |
+| [indexmap](https://github.com/bluss/indexmap) | 1.9.3 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [73](#text-73) |
+| [indexmap](https://github.com/indexmap-rs/indexmap) | 2.14.2 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [73](#text-73) |
+| [infer](https://github.com/bojand/infer) | 0.22.0 | MIT | macOS, Windows | [74](#text-74) |
 | [itoa](https://github.com/dtolnay/itoa) | 1.0.19 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
 | [jiff](https://github.com/BurntSushi/jiff) | 0.2.46 | Unlicense OR MIT | macOS, Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
 | [jiff](https://github.com/BurntSushi/jiff) | 1.0.3 | Unlicense OR MIT | macOS, Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
@@ -215,174 +218,176 @@ from the repository linked in the table.
 | [jiff-tzdb](https://github.com/BurntSushi/jiff) | 1.0.0 | Unlicense OR MIT | Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
 | [jiff-tzdb-platform](https://github.com/BurntSushi/jiff) | 0.1.3 | Unlicense OR MIT | Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
 | [jiff-tzdb-platform](https://github.com/BurntSushi/jiff) | 1.0.0 | Unlicense OR MIT | Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
-| [json-patch](https://github.com/idubrov/json-patch) | 4.2.0 | MIT/Apache-2.0 | macOS, Windows | [32](#text-32) [74](#text-74) |
-| [jsonptr](https://github.com/chanced/jsonptr) | 0.7.1 | MIT OR Apache-2.0 | macOS, Windows | [75](#text-75) [76](#text-76) |
-| [kamadak-exif](https://github.com/kamadak/exif-rs) | 0.6.2 | BSD-2-Clause | macOS, Windows | [77](#text-77) |
-| [keyboard-types](https://github.com/rust-windowing/keyboard-types) | 0.8.3 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [78](#text-78) |
-| [libc](https://github.com/rust-lang/libc) | 0.2.191 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [79](#text-79) |
-| [libsqlite3-sys](https://github.com/rusqlite/rusqlite) | 0.37.0 | MIT | macOS, Windows | [80](#text-80) |
-| [litemap](https://github.com/unicode-org/icu4x) | 0.8.3 | Unicode-3.0 | macOS, Windows | [69](#text-69) |
-| [lock_api](https://github.com/Amanieu/parking_lot) | 0.4.14 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [81](#text-81) |
+| [json-patch](https://github.com/idubrov/json-patch) | 4.2.0 | MIT/Apache-2.0 | macOS, Windows | [32](#text-32) [75](#text-75) |
+| [jsonptr](https://github.com/chanced/jsonptr) | 0.7.1 | MIT OR Apache-2.0 | macOS, Windows | [76](#text-76) [77](#text-77) |
+| [kamadak-exif](https://github.com/kamadak/exif-rs) | 0.6.2 | BSD-2-Clause | macOS, Windows | [78](#text-78) |
+| [keyboard-types](https://github.com/rust-windowing/keyboard-types) | 0.8.3 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [79](#text-79) |
+| [libc](https://github.com/rust-lang/libc) | 0.2.191 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [80](#text-80) |
+| [libsqlite3-sys](https://github.com/rusqlite/rusqlite) | 0.37.0 | MIT | macOS, Windows | [81](#text-81) |
+| [litemap](https://github.com/unicode-org/icu4x) | 0.8.3 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
+| [lock_api](https://github.com/Amanieu/parking_lot) | 0.4.14 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [82](#text-82) |
 | [log](https://github.com/rust-lang/log) | 0.4.35 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
-| [markup5ever](https://github.com/servo/html5ever) | 0.39.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [63](#text-63) |
+| [markup5ever](https://github.com/servo/html5ever) | 0.39.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [64](#text-64) |
 | [memchr](https://github.com/BurntSushi/memchr) | 2.8.3 | Unlicense OR MIT | macOS, Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
-| [mime](https://github.com/hyperium/mime) | 0.3.18 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [82](#text-82) |
-| [miniz_oxide](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) | 0.8.9 | MIT OR Zlib OR Apache-2.0 | macOS, Windows | [83](#text-83) [8](#text-8) [84](#text-84) |
-| [miniz_oxide](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) | 0.9.1 | MIT OR Zlib OR Apache-2.0 | macOS, Windows | [83](#text-83) [8](#text-8) [84](#text-84) |
-| [mio](https://github.com/tokio-rs/mio) | 1.2.5 | MIT | macOS, Windows | [85](#text-85) |
-| [moxcms](https://github.com/awxkee/moxcms.git) | 0.8.1 | BSD-3-Clause OR Apache-2.0 | macOS, Windows | [86](#text-86) [87](#text-87) |
-| [muda](https://github.com/tauri-apps/muda) | 0.20.0 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [88](#text-88) [89](#text-89) |
-| [mutate_once](https://github.com/kamadak/mutate_once-rs) | 0.1.2 | BSD-2-Clause | macOS, Windows | [90](#text-90) |
-| [new_debug_unreachable](https://github.com/mbrubeck/rust-debug-unreachable) | 1.0.6 | MIT | macOS, Windows | [91](#text-91) |
-| [nix](https://github.com/nix-rust/nix) | 0.32.0 | MIT | macOS | [92](#text-92) |
+| [mime](https://github.com/hyperium/mime) | 0.3.18 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [83](#text-83) |
+| [miniz_oxide](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) | 0.8.9 | MIT OR Zlib OR Apache-2.0 | macOS, Windows | [84](#text-84) [8](#text-8) [85](#text-85) |
+| [miniz_oxide](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) | 0.9.1 | MIT OR Zlib OR Apache-2.0 | macOS, Windows | [84](#text-84) [8](#text-8) [85](#text-85) |
+| [mio](https://github.com/tokio-rs/mio) | 1.2.5 | MIT | macOS, Windows | [86](#text-86) |
+| [moxcms](https://github.com/awxkee/moxcms.git) | 0.8.1 | BSD-3-Clause OR Apache-2.0 | macOS, Windows | [87](#text-87) [88](#text-88) |
+| [muda](https://github.com/tauri-apps/muda) | 0.20.0 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [89](#text-89) [90](#text-90) |
+| [mutate_once](https://github.com/kamadak/mutate_once-rs) | 0.1.2 | BSD-2-Clause | macOS, Windows | [91](#text-91) |
+| [new_debug_unreachable](https://github.com/mbrubeck/rust-debug-unreachable) | 1.0.6 | MIT | macOS, Windows | [92](#text-92) |
+| [nix](https://github.com/nix-rust/nix) | 0.32.0 | MIT | macOS | [93](#text-93) |
 | [num-complex](https://github.com/rust-num/num-complex) | 0.4.6 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
-| [num-conv](https://github.com/jhpratt/num-conv) | 0.2.2 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [93](#text-93) |
+| [num-conv](https://github.com/jhpratt/num-conv) | 0.2.2 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [94](#text-94) |
 | [num-integer](https://github.com/rust-num/num-integer) | 0.1.47 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
 | [num-traits](https://github.com/rust-num/num-traits) | 0.2.19 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
 | [objc2](https://github.com/madsmtm/objc2)¹ | 0.6.5 | MIT | macOS | [15](#text-15) |
-| [objc2-app-kit](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [94](#text-94) |
-| [objc2-cloud-kit](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [94](#text-94) |
-| [objc2-core-data](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [94](#text-94) |
-| [objc2-core-foundation](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [94](#text-94) |
-| [objc2-core-graphics](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [94](#text-94) |
-| [objc2-core-image](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [94](#text-94) |
-| [objc2-core-text](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [94](#text-94) |
-| [objc2-core-video](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [94](#text-94) |
+| [objc2-app-kit](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [95](#text-95) |
+| [objc2-cloud-kit](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [95](#text-95) |
+| [objc2-core-data](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [95](#text-95) |
+| [objc2-core-foundation](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [95](#text-95) |
+| [objc2-core-graphics](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [95](#text-95) |
+| [objc2-core-image](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [95](#text-95) |
+| [objc2-core-text](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [95](#text-95) |
+| [objc2-core-video](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [95](#text-95) |
 | [objc2-encode](https://github.com/madsmtm/objc2)¹ | 4.1.0 | MIT | macOS | [15](#text-15) |
 | [objc2-exception-helper](https://github.com/madsmtm/objc2)¹ | 0.1.1 | Zlib OR Apache-2.0 OR MIT | macOS | [15](#text-15) |
-| [objc2-foundation](https://github.com/madsmtm/objc2)¹ | 0.3.2 | MIT | macOS | [94](#text-94) |
-| [objc2-io-surface](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [94](#text-94) |
-| [objc2-metal](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [94](#text-94) |
-| [objc2-quartz-core](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [94](#text-94) |
-| [objc2-web-kit](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [94](#text-94) |
+| [objc2-foundation](https://github.com/madsmtm/objc2)¹ | 0.3.2 | MIT | macOS | [95](#text-95) |
+| [objc2-io-surface](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [95](#text-95) |
+| [objc2-metal](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [95](#text-95) |
+| [objc2-quartz-core](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [95](#text-95) |
+| [objc2-web-kit](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [95](#text-95) |
 | [once_cell](https://github.com/matklad/once_cell) | 1.21.4 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [3](#text-3) |
-| [option-ext](https://github.com/soc/option-ext.git) | 0.2.0 | MPL-2.0 | macOS, Windows | [95](#text-95) |
-| [parking_lot](https://github.com/Amanieu/parking_lot) | 0.12.5 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [81](#text-81) |
-| [parking_lot_core](https://github.com/Amanieu/parking_lot) | 0.9.12 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [81](#text-81) |
-| [percent-encoding](https://github.com/servo/rust-url/) | 2.3.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [70](#text-70) |
-| [phf](https://github.com/rust-phf/rust-phf) | 0.13.1 | MIT | macOS, Windows | [96](#text-96) |
-| [phf_shared](https://github.com/rust-phf/rust-phf) | 0.13.1 | MIT | macOS, Windows | [96](#text-96) |
+| [option-ext](https://github.com/soc/option-ext.git) | 0.2.0 | MPL-2.0 | macOS, Windows | [96](#text-96) |
+| [parking_lot](https://github.com/Amanieu/parking_lot) | 0.12.5 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [82](#text-82) |
+| [parking_lot_core](https://github.com/Amanieu/parking_lot) | 0.9.12 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [82](#text-82) |
+| [percent-encoding](https://github.com/servo/rust-url/) | 2.3.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [71](#text-71) |
+| [phf](https://github.com/rust-phf/rust-phf) | 0.13.1 | MIT | macOS, Windows | [97](#text-97) |
+| [phf_shared](https://github.com/rust-phf/rust-phf) | 0.13.1 | MIT | macOS, Windows | [97](#text-97) |
 | [pin-project-lite](https://github.com/taiki-e/pin-project-lite) | 0.2.18 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [plist](https://github.com/ebarnard/rust-plist/) | 1.10.4 | MIT | macOS, Windows | [97](#text-97) |
-| [png](https://github.com/image-rs/image-png) | 0.18.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [98](#text-98) |
-| [potential_utf](https://github.com/unicode-org/icu4x) | 0.1.6 | Unicode-3.0 | macOS, Windows | [69](#text-69) |
-| [powerfmt](https://github.com/jhpratt/powerfmt) | 0.2.1 | MIT OR Apache-2.0 | macOS, Windows | [99](#text-99) [100](#text-100) |
-| [precomputed-hash](https://github.com/emilio/precomputed-hash) | 0.1.1 | MIT | macOS, Windows | [101](#text-101) |
-| [primal-check](https://github.com/huonw/primal) | 0.3.4 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [102](#text-102) |
+| [plist](https://github.com/ebarnard/rust-plist/) | 1.10.4 | MIT | macOS, Windows | [98](#text-98) |
+| [png](https://github.com/image-rs/image-png) | 0.18.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [99](#text-99) |
+| [potential_utf](https://github.com/unicode-org/icu4x) | 0.1.6 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
+| [powerfmt](https://github.com/jhpratt/powerfmt) | 0.2.1 | MIT OR Apache-2.0 | macOS, Windows | [100](#text-100) [101](#text-101) |
+| [precomputed-hash](https://github.com/emilio/precomputed-hash) | 0.1.1 | MIT | macOS, Windows | [102](#text-102) |
+| [primal-check](https://github.com/huonw/primal) | 0.3.4 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [103](#text-103) |
 | [proc-macro2](https://github.com/dtolnay/proc-macro2) | 1.0.107 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [pxfm](https://github.com/awxkee/pxfm) | 0.1.30 | BSD-3-Clause OR Apache-2.0 | macOS, Windows | [86](#text-86) [87](#text-87) |
-| [quick-error](http://github.com/tailhook/quick-error) | 2.0.1 | MIT/Apache-2.0 | macOS, Windows | [32](#text-32) [103](#text-103) |
-| [quick-xml](https://github.com/tafia/quick-xml) | 0.42.0 | MIT | macOS, Windows | [104](#text-104) |
+| [pxfm](https://github.com/awxkee/pxfm) | 0.1.30 | BSD-3-Clause OR Apache-2.0 | macOS, Windows | [87](#text-87) [88](#text-88) |
+| [quick-error](http://github.com/tailhook/quick-error) | 2.0.1 | MIT/Apache-2.0 | macOS, Windows | [32](#text-32) [104](#text-104) |
+| [quick-xml](https://github.com/tafia/quick-xml) | 0.42.0 | MIT | macOS, Windows | [105](#text-105) |
 | [quote](https://github.com/dtolnay/quote) | 1.0.47 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [raw-window-handle](https://github.com/rust-windowing/raw-window-handle) | 0.6.2 | MIT OR Apache-2.0 OR Zlib | macOS, Windows | [8](#text-8) [105](#text-105) [106](#text-106) |
-| [realfft](https://github.com/HEnquist/realfft) | 3.5.1 | MIT | macOS, Windows | [107](#text-107) |
+| [raw-window-handle](https://github.com/rust-windowing/raw-window-handle) | 0.6.2 | MIT OR Apache-2.0 OR Zlib | macOS, Windows | [8](#text-8) [106](#text-106) [107](#text-107) |
+| [rayon](https://github.com/rayon-rs/rayon) | 1.12.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [108](#text-108) |
+| [rayon-core](https://github.com/rayon-rs/rayon) | 1.13.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [108](#text-108) |
+| [realfft](https://github.com/HEnquist/realfft) | 3.5.1 | MIT | macOS, Windows | [109](#text-109) |
 | [ref-cast](https://github.com/dtolnay/ref-cast) | 1.0.27 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
 | [regex](https://github.com/rust-lang/regex) | 1.13.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
 | [regex-automata](https://github.com/rust-lang/regex) | 0.4.19 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
 | [regex-syntax](https://github.com/rust-lang/regex) | 0.8.12 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
-| [rfd](https://github.com/PolyMeilex/rfd) | 0.17.2 | MIT | macOS, Windows | [108](#text-108) |
-| [ring](https://github.com/briansmith/ring) | 0.17.14 | Apache-2.0 AND ISC | macOS, Windows | [109](#text-109) [110](#text-110) [111](#text-111) |
-| [rusqlite](https://github.com/rusqlite/rusqlite) | 0.39.0 | MIT | macOS, Windows | [80](#text-80) |
+| [rfd](https://github.com/PolyMeilex/rfd) | 0.17.2 | MIT | macOS, Windows | [110](#text-110) |
+| [ring](https://github.com/briansmith/ring) | 0.17.14 | Apache-2.0 AND ISC | macOS, Windows | [111](#text-111) [112](#text-112) [113](#text-113) |
+| [rusqlite](https://github.com/rusqlite/rusqlite) | 0.39.0 | MIT | macOS, Windows | [81](#text-81) |
 | [rustc-hash](https://github.com/rust-lang/rustc-hash) | 2.1.3 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [rustfft](https://github.com/ejmahler/RustFFT) | 6.4.1 | MIT OR Apache-2.0 | macOS, Windows | [32](#text-32) [112](#text-112) |
-| [rustls](https://github.com/rustls/rustls) | 0.23.46 | Apache-2.0 OR ISC OR MIT | macOS, Windows | [10](#text-10) [113](#text-113) [114](#text-114) |
-| [rustls-pki-types](https://github.com/rustls/pki-types) | 1.16.0 | MIT OR Apache-2.0 | macOS, Windows | [115](#text-115) [116](#text-116) |
-| [rustls-webpki](https://github.com/rustls/webpki) | 0.103.17 | ISC | macOS, Windows | [117](#text-117) |
-| [same-file](https://github.com/BurntSushi/same-file) | 1.0.6 | Unlicense/MIT | macOS, Windows | [4](#text-4) [118](#text-118) [6](#text-6) |
-| [schemars](https://github.com/GREsau/schemars) | 0.8.22 | MIT | macOS, Windows | [119](#text-119) |
-| [schemars](https://github.com/GREsau/schemars) | 0.9.0 | MIT | macOS, Windows | [119](#text-119) |
-| [schemars](https://github.com/GREsau/schemars) | 1.2.3 | MIT | macOS, Windows | [119](#text-119) |
-| [scopeguard](https://github.com/bluss/scopeguard) | 1.2.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [120](#text-120) |
+| [rustfft](https://github.com/ejmahler/RustFFT) | 6.4.1 | MIT OR Apache-2.0 | macOS, Windows | [32](#text-32) [114](#text-114) |
+| [rustls](https://github.com/rustls/rustls) | 0.23.46 | Apache-2.0 OR ISC OR MIT | macOS, Windows | [10](#text-10) [115](#text-115) [116](#text-116) |
+| [rustls-pki-types](https://github.com/rustls/pki-types) | 1.16.0 | MIT OR Apache-2.0 | macOS, Windows | [117](#text-117) [118](#text-118) |
+| [rustls-webpki](https://github.com/rustls/webpki) | 0.103.17 | ISC | macOS, Windows | [119](#text-119) |
+| [same-file](https://github.com/BurntSushi/same-file) | 1.0.6 | Unlicense/MIT | macOS, Windows | [4](#text-4) [120](#text-120) [6](#text-6) |
+| [schemars](https://github.com/GREsau/schemars) | 0.8.22 | MIT | macOS, Windows | [121](#text-121) |
+| [schemars](https://github.com/GREsau/schemars) | 0.9.0 | MIT | macOS, Windows | [121](#text-121) |
+| [schemars](https://github.com/GREsau/schemars) | 1.2.3 | MIT | macOS, Windows | [121](#text-121) |
+| [scopeguard](https://github.com/bluss/scopeguard) | 1.2.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [122](#text-122) |
 | [selectors](https://github.com/servo/stylo)¹ | 0.38.0 | MPL-2.0 | macOS, Windows | [36](#text-36) |
 | [semver](https://github.com/dtolnay/semver) | 1.0.28 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
 | [serde](https://github.com/serde-rs/serde) | 1.0.229 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
 | [serde-untagged](https://github.com/dtolnay/serde-untagged) | 0.1.9 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
 | [serde_core](https://github.com/serde-rs/serde) | 1.0.229 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
 | [serde_json](https://github.com/serde-rs/json) | 1.0.154 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [serde_spanned](https://github.com/toml-rs/toml) | 1.1.3 | MIT OR Apache-2.0 | macOS, Windows | [121](#text-121) [122](#text-122) |
-| [serde_with](https://github.com/jonasbb/serde_with/) | 3.25.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [123](#text-123) |
-| [serialize-to-javascript](https://github.com/chippers/serialize-to-javascript) | 0.1.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [124](#text-124) |
+| [serde_spanned](https://github.com/toml-rs/toml) | 1.1.3 | MIT OR Apache-2.0 | macOS, Windows | [123](#text-123) [124](#text-124) |
+| [serde_with](https://github.com/jonasbb/serde_with/) | 3.25.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [45](#text-45) |
+| [serialize-to-javascript](https://github.com/chippers/serialize-to-javascript) | 0.1.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [125](#text-125) |
 | [servo_arc](https://github.com/servo/stylo) | 0.4.3 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [3](#text-3) |
-| [simd-adler32](https://github.com/mcountryman/simd-adler32) | 0.3.10 | MIT | macOS, Windows | [125](#text-125) |
-| [siphasher](https://github.com/jedisct1/rust-siphash) | 1.0.4 | MIT OR Apache-2.0 | macOS, Windows | [126](#text-126) [10](#text-10) [3](#text-3) |
-| [smallvec](https://github.com/smallvec/smallvec) | 1.16.6 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [127](#text-127) |
+| [simd-adler32](https://github.com/mcountryman/simd-adler32) | 0.3.10 | MIT | macOS, Windows | [126](#text-126) |
+| [siphasher](https://github.com/jedisct1/rust-siphash) | 1.0.4 | MIT OR Apache-2.0 | macOS, Windows | [127](#text-127) [10](#text-10) [3](#text-3) |
+| [smallvec](https://github.com/smallvec/smallvec) | 1.16.6 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [128](#text-128) |
 | [socket2](https://github.com/rust-lang/socket2) | 0.6.5 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [22](#text-22) |
-| [softbuffer](https://github.com/rust-windowing/softbuffer) | 0.4.8 | MIT OR Apache-2.0 | Windows | [128](#text-128) [129](#text-129) |
-| [stable_deref_trait](https://github.com/storyyeller/stable_deref_trait) | 1.2.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [130](#text-130) |
-| [strength_reduce](http://github.com/ejmahler/strength_reduce) | 0.2.4 | MIT OR Apache-2.0 | macOS, Windows | [32](#text-32) [112](#text-112) |
+| [softbuffer](https://github.com/rust-windowing/softbuffer) | 0.4.8 | MIT OR Apache-2.0 | Windows | [129](#text-129) [130](#text-130) |
+| [stable_deref_trait](https://github.com/storyyeller/stable_deref_trait) | 1.2.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [131](#text-131) |
+| [strength_reduce](http://github.com/ejmahler/strength_reduce) | 0.2.4 | MIT OR Apache-2.0 | macOS, Windows | [32](#text-32) [114](#text-114) |
 | [string_cache](https://github.com/servo/string-cache) | 0.9.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [30](#text-30) |
-| [subtle](https://github.com/dalek-cryptography/subtle) | 2.6.1 | BSD-3-Clause | macOS, Windows | [131](#text-131) |
-| [swift-rs](https://github.com/Brendonovich/swift-rs) | 1.0.9 | MIT OR Apache-2.0 | macOS | [132](#text-132) [133](#text-133) |
-| [tao](https://github.com/tauri-apps/tao) | 0.37.3 | Apache-2.0 | macOS, Windows | [32](#text-32) [134](#text-134) |
-| [tauri](https://github.com/tauri-apps/tauri) | 2.12.7 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [135](#text-135) |
-| [tauri-plugin-dialog](https://github.com/tauri-apps/plugins-workspace) | 2.8.4 | Apache-2.0 OR MIT | macOS, Windows | [136](#text-136) [8](#text-8) [135](#text-135) |
-| [tauri-plugin-fs](https://github.com/tauri-apps/plugins-workspace) | 2.7.1 | Apache-2.0 OR MIT | macOS, Windows | [136](#text-136) [8](#text-8) [135](#text-135) |
-| [tauri-runtime](https://github.com/tauri-apps/tauri) | 2.12.4 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [135](#text-135) |
-| [tauri-runtime-wry](https://github.com/tauri-apps/tauri) | 2.12.5 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [135](#text-135) |
-| [tauri-utils](https://github.com/tauri-apps/tauri) | 2.10.4 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [135](#text-135) |
-| [tendril](https://github.com/servo/html5ever) | 0.5.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [137](#text-137) |
+| [subtle](https://github.com/dalek-cryptography/subtle) | 2.6.1 | BSD-3-Clause | macOS, Windows | [132](#text-132) |
+| [swift-rs](https://github.com/Brendonovich/swift-rs) | 1.0.9 | MIT OR Apache-2.0 | macOS | [133](#text-133) [134](#text-134) |
+| [tao](https://github.com/tauri-apps/tao) | 0.37.3 | Apache-2.0 | macOS, Windows | [32](#text-32) [135](#text-135) |
+| [tauri](https://github.com/tauri-apps/tauri) | 2.12.7 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [136](#text-136) |
+| [tauri-plugin-dialog](https://github.com/tauri-apps/plugins-workspace) | 2.8.4 | Apache-2.0 OR MIT | macOS, Windows | [137](#text-137) [8](#text-8) [136](#text-136) |
+| [tauri-plugin-fs](https://github.com/tauri-apps/plugins-workspace) | 2.7.1 | Apache-2.0 OR MIT | macOS, Windows | [137](#text-137) [8](#text-8) [136](#text-136) |
+| [tauri-runtime](https://github.com/tauri-apps/tauri) | 2.12.4 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [136](#text-136) |
+| [tauri-runtime-wry](https://github.com/tauri-apps/tauri) | 2.12.5 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [136](#text-136) |
+| [tauri-utils](https://github.com/tauri-apps/tauri) | 2.10.4 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [136](#text-136) |
+| [tendril](https://github.com/servo/html5ever) | 0.5.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [138](#text-138) |
 | [thiserror](https://github.com/dtolnay/thiserror) | 2.0.21 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [tiff](https://github.com/image-rs/image-tiff) | 0.11.3 | MIT | macOS, Windows | [138](#text-138) |
-| [time](https://github.com/time-rs/time) | 0.3.55 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [139](#text-139) |
-| [time-core](https://github.com/time-rs/time) | 0.1.9 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [139](#text-139) |
-| [tinystr](https://github.com/unicode-org/icu4x) | 0.8.5 | Unicode-3.0 | macOS, Windows | [69](#text-69) |
+| [tiff](https://github.com/image-rs/image-tiff) | 0.11.3 | MIT | macOS, Windows | [139](#text-139) |
+| [time](https://github.com/time-rs/time) | 0.3.55 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [140](#text-140) |
+| [time-core](https://github.com/time-rs/time) | 0.1.9 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [140](#text-140) |
+| [tinystr](https://github.com/unicode-org/icu4x) | 0.8.5 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
 | [tinyvec](https://github.com/Lokathor/tinyvec) | 1.13.3 | Zlib OR Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [3](#text-3) [19](#text-19) |
-| [tokio](https://github.com/tokio-rs/tokio) | 1.54.1 | MIT | macOS, Windows | [140](#text-140) |
-| [toml](https://github.com/toml-rs/toml) | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [121](#text-121) [122](#text-122) |
-| [toml_datetime](https://github.com/toml-rs/toml) | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [121](#text-121) [122](#text-122) |
-| [toml_parser](https://github.com/toml-rs/toml) | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [121](#text-121) [122](#text-122) |
-| [toml_writer](https://github.com/toml-rs/toml) | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [121](#text-121) [122](#text-122) |
-| [tracing](https://github.com/tokio-rs/tracing) | 0.1.44 | MIT | Windows | [141](#text-141) |
-| [tracing-core](https://github.com/tokio-rs/tracing) | 0.1.36 | MIT | Windows | [141](#text-141) |
-| [transpose](https://github.com/ejmahler/transpose) | 0.2.3 | MIT OR Apache-2.0 | macOS, Windows | [142](#text-142) [143](#text-143) |
-| [tray-icon](https://github.com/tauri-apps/tray-icon) | 0.25.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [88](#text-88) [144](#text-144) |
+| [tokio](https://github.com/tokio-rs/tokio) | 1.54.1 | MIT | macOS, Windows | [141](#text-141) |
+| [toml](https://github.com/toml-rs/toml) | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [123](#text-123) [124](#text-124) |
+| [toml_datetime](https://github.com/toml-rs/toml) | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [123](#text-123) [124](#text-124) |
+| [toml_parser](https://github.com/toml-rs/toml) | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [123](#text-123) [124](#text-124) |
+| [toml_writer](https://github.com/toml-rs/toml) | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [123](#text-123) [124](#text-124) |
+| [tracing](https://github.com/tokio-rs/tracing) | 0.1.44 | MIT | Windows | [142](#text-142) |
+| [tracing-core](https://github.com/tokio-rs/tracing) | 0.1.36 | MIT | Windows | [142](#text-142) |
+| [transpose](https://github.com/ejmahler/transpose) | 0.2.3 | MIT OR Apache-2.0 | macOS, Windows | [143](#text-143) [144](#text-144) |
+| [tray-icon](https://github.com/tauri-apps/tray-icon) | 0.25.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [89](#text-89) [145](#text-145) |
 | [typed-path](https://github.com/chipsenkbeil/typed-path) | 0.13.0 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
 | [typeid](https://github.com/dtolnay/typeid) | 1.0.3 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [unicode-ident](https://github.com/dtolnay/unicode-ident) | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | macOS, Windows | [8](#text-8) [3](#text-3) [145](#text-145) |
-| [unicode-segmentation](https://github.com/unicode-rs/unicode-segmentation) | 1.13.3 | MIT OR Apache-2.0 | Windows | [31](#text-31) [10](#text-10) [61](#text-61) |
-| [untrusted](https://github.com/briansmith/untrusted) | 0.9.0 | ISC | macOS, Windows | [146](#text-146) |
-| [ureq](https://github.com/algesten/ureq) | 3.5.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [147](#text-147) |
-| [ureq-proto](https://github.com/algesten/ureq-proto) | 0.7.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [148](#text-148) |
-| [url](https://github.com/servo/rust-url) | 2.5.9 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [70](#text-70) |
-| [urlpattern](https://github.com/denoland/rust-urlpattern) | 0.6.0 | MIT | macOS, Windows | [149](#text-149) |
+| [unicode-ident](https://github.com/dtolnay/unicode-ident) | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | macOS, Windows | [8](#text-8) [3](#text-3) [146](#text-146) |
+| [unicode-segmentation](https://github.com/unicode-rs/unicode-segmentation) | 1.13.3 | MIT OR Apache-2.0 | Windows | [31](#text-31) [10](#text-10) [62](#text-62) |
+| [untrusted](https://github.com/briansmith/untrusted) | 0.9.0 | ISC | macOS, Windows | [147](#text-147) |
+| [ureq](https://github.com/algesten/ureq) | 3.5.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [148](#text-148) |
+| [ureq-proto](https://github.com/algesten/ureq-proto) | 0.7.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [149](#text-149) |
+| [url](https://github.com/servo/rust-url) | 2.5.9 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [71](#text-71) |
+| [urlpattern](https://github.com/denoland/rust-urlpattern) | 0.6.0 | MIT | macOS, Windows | [150](#text-150) |
 | [utf8-zero](https://github.com/algesten/utf8-zero) | 0.8.1 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [utf8_iter](https://github.com/hsivonen/utf8_iter) | 1.1.0 | Apache-2.0 OR MIT | macOS, Windows | [150](#text-150) [10](#text-10) [151](#text-151) |
-| [utf_types](https://github.com/hsivonen/utf_types) | 1.0.0 | Apache-2.0 OR MIT | macOS, Windows | [152](#text-152) [10](#text-10) [151](#text-151) |
-| [uuid](https://github.com/uuid-rs/uuid) | 1.29.3 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [153](#text-153) |
+| [utf8_iter](https://github.com/hsivonen/utf8_iter) | 1.1.0 | Apache-2.0 OR MIT | macOS, Windows | [151](#text-151) [10](#text-10) [152](#text-152) |
+| [utf_types](https://github.com/hsivonen/utf_types) | 1.0.0 | Apache-2.0 OR MIT | macOS, Windows | [153](#text-153) [10](#text-10) [152](#text-152) |
+| [uuid](https://github.com/uuid-rs/uuid) | 1.29.3 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [154](#text-154) |
 | [walkdir](https://github.com/BurntSushi/walkdir) | 2.5.1 | Unlicense/MIT | macOS, Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
-| [web-time](https://github.com/daxpedda/web-time) | 1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [154](#text-154) [155](#text-155) |
-| [web_atoms](https://github.com/servo/html5ever) | 0.2.6 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [63](#text-63) |
-| [webpki-roots](https://github.com/rustls/webpki-roots) | 1.0.12 | CDLA-Permissive-2.0 | macOS, Windows | [156](#text-156) |
-| [webview2-com](https://github.com/wravery/webview2-rs)¹ | 0.39.1 | MIT | Windows | [157](#text-157) |
-| [webview2-com-sys](https://github.com/wravery/webview2-rs)¹ | 0.39.1 | MIT | Windows | [157](#text-157) |
-| [weezl](https://github.com/image-rs/weezl) | 0.1.12 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [158](#text-158) |
-| [winapi-util](https://github.com/BurntSushi/winapi-util) | 0.1.11 | Unlicense OR MIT | Windows | [4](#text-4) [118](#text-118) [6](#text-6) |
-| [window-vibrancy](https://github.com/tauri-apps/tauri-plugin-vibrancy) | 0.8.1 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [159](#text-159) [160](#text-160) |
-| [windows](https://github.com/microsoft/windows-rs) | 0.62.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [161](#text-161) [162](#text-162) |
-| [windows-collections](https://github.com/microsoft/windows-rs) | 0.3.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [161](#text-161) [162](#text-162) |
-| [windows-core](https://github.com/microsoft/windows-rs) | 0.62.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [161](#text-161) [162](#text-162) |
-| [windows-future](https://github.com/microsoft/windows-rs) | 0.3.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [161](#text-161) [162](#text-162) |
-| [windows-link](https://github.com/microsoft/windows-rs) | 0.2.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [161](#text-161) [162](#text-162) |
-| [windows-numerics](https://github.com/microsoft/windows-rs) | 0.3.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [161](#text-161) [162](#text-162) |
-| [windows-result](https://github.com/microsoft/windows-rs) | 0.4.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [161](#text-161) [162](#text-162) |
-| [windows-strings](https://github.com/microsoft/windows-rs) | 0.5.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [161](#text-161) [162](#text-162) |
-| [windows-sys](https://github.com/microsoft/windows-rs) | 0.61.2 | MIT OR Apache-2.0 | Windows | [161](#text-161) [162](#text-162) |
-| [windows-threading](https://github.com/microsoft/windows-rs) | 0.2.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [161](#text-161) [162](#text-162) |
-| [windows-version](https://github.com/microsoft/windows-rs) | 0.1.7 | MIT OR Apache-2.0 | Windows | [161](#text-161) [162](#text-162) |
+| [web-time](https://github.com/daxpedda/web-time) | 1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [155](#text-155) [156](#text-156) |
+| [web_atoms](https://github.com/servo/html5ever) | 0.2.6 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [64](#text-64) |
+| [webpki-roots](https://github.com/rustls/webpki-roots) | 1.0.12 | CDLA-Permissive-2.0 | macOS, Windows | [157](#text-157) |
+| [webview2-com](https://github.com/wravery/webview2-rs)¹ | 0.39.1 | MIT | Windows | [158](#text-158) |
+| [webview2-com-sys](https://github.com/wravery/webview2-rs)¹ | 0.39.1 | MIT | Windows | [158](#text-158) |
+| [weezl](https://github.com/image-rs/weezl) | 0.1.12 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [159](#text-159) |
+| [winapi-util](https://github.com/BurntSushi/winapi-util) | 0.1.11 | Unlicense OR MIT | Windows | [4](#text-4) [120](#text-120) [6](#text-6) |
+| [window-vibrancy](https://github.com/tauri-apps/tauri-plugin-vibrancy) | 0.8.1 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [160](#text-160) [161](#text-161) |
+| [windows](https://github.com/microsoft/windows-rs) | 0.62.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
+| [windows-collections](https://github.com/microsoft/windows-rs) | 0.3.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
+| [windows-core](https://github.com/microsoft/windows-rs) | 0.62.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
+| [windows-future](https://github.com/microsoft/windows-rs) | 0.3.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
+| [windows-link](https://github.com/microsoft/windows-rs) | 0.2.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
+| [windows-numerics](https://github.com/microsoft/windows-rs) | 0.3.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
+| [windows-result](https://github.com/microsoft/windows-rs) | 0.4.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
+| [windows-strings](https://github.com/microsoft/windows-rs) | 0.5.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
+| [windows-sys](https://github.com/microsoft/windows-rs) | 0.61.2 | MIT OR Apache-2.0 | Windows | [162](#text-162) [163](#text-163) |
+| [windows-threading](https://github.com/microsoft/windows-rs) | 0.2.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
+| [windows-version](https://github.com/microsoft/windows-rs) | 0.1.7 | MIT OR Apache-2.0 | Windows | [162](#text-162) [163](#text-163) |
 | [winnow](https://github.com/winnow-rs/winnow) | 1.0.5 | MIT | macOS, Windows | [3](#text-3) |
-| [writeable](https://github.com/unicode-org/icu4x) | 0.6.4 | Unicode-3.0 | macOS, Windows | [69](#text-69) |
-| [wry](https://github.com/tauri-apps/wry) | 0.57.4 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [163](#text-163) [164](#text-164) |
-| [yoke](https://github.com/unicode-org/icu4x) | 0.8.4 | Unicode-3.0 | macOS, Windows | [69](#text-69) |
-| [zerocopy](https://github.com/google/zerocopy) | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | macOS, Windows | [165](#text-165) [166](#text-166) [167](#text-167) |
-| [zerofrom](https://github.com/unicode-org/icu4x) | 0.1.8 | Unicode-3.0 | macOS, Windows | [69](#text-69) |
-| [zeroize](https://github.com/RustCrypto/utils) | 1.9.2 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [168](#text-168) |
-| [zerotrie](https://github.com/unicode-org/icu4x) | 0.2.5 | Unicode-3.0 | macOS, Windows | [69](#text-69) |
-| [zerovec](https://github.com/unicode-org/icu4x) | 0.11.9 | Unicode-3.0 | macOS, Windows | [69](#text-69) |
-| [zip](https://github.com/zip-rs/zip2) | 9.8.2 | MIT | macOS, Windows | [169](#text-169) |
-| [zlib-rs](https://github.com/trifectatechfoundation/zlib-rs) | 0.6.9 | Zlib | macOS, Windows | [170](#text-170) |
+| [writeable](https://github.com/unicode-org/icu4x) | 0.6.4 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
+| [wry](https://github.com/tauri-apps/wry) | 0.57.4 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [164](#text-164) [165](#text-165) |
+| [yoke](https://github.com/unicode-org/icu4x) | 0.8.4 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
+| [zerocopy](https://github.com/google/zerocopy) | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | macOS, Windows | [166](#text-166) [167](#text-167) [168](#text-168) |
+| [zerofrom](https://github.com/unicode-org/icu4x) | 0.1.8 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
+| [zeroize](https://github.com/RustCrypto/utils) | 1.9.2 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [169](#text-169) |
+| [zerotrie](https://github.com/unicode-org/icu4x) | 0.2.5 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
+| [zerovec](https://github.com/unicode-org/icu4x) | 0.11.9 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
+| [zip](https://github.com/zip-rs/zip2) | 9.8.2 | MIT | macOS, Windows | [170](#text-170) |
+| [zlib-rs](https://github.com/trifectatechfoundation/zlib-rs) | 0.6.9 | Zlib | macOS, Windows | [171](#text-171) |
 | [zmij](https://github.com/dtolnay/zmij) | 1.0.23 | MIT | macOS, Windows | [3](#text-3) |
-| [zune-core](https://github.com/etemesi254/zune-image) | 0.5.3 | MIT OR Apache-2.0 OR Zlib | macOS, Windows | [10](#text-10) [171](#text-171) [172](#text-172) |
-| [zune-jpeg](https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg) | 0.5.15 | MIT OR Apache-2.0 OR Zlib | macOS, Windows | [10](#text-10) [171](#text-171) [172](#text-172) |
+| [zune-core](https://github.com/etemesi254/zune-image) | 0.5.3 | MIT OR Apache-2.0 OR Zlib | macOS, Windows | [10](#text-10) [172](#text-172) [173](#text-173) |
+| [zune-jpeg](https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg) | 0.5.15 | MIT OR Apache-2.0 OR Zlib | macOS, Windows | [10](#text-10) [172](#text-172) [173](#text-173) |
 
 Crates marked ¹ do not ship a licence file in their package; their text is
 the standard text of the declared licence with the authors named in `Cargo.toml`.
@@ -967,7 +972,7 @@ SOFTWARE.
 
 ### 10
 
-Used by: base64 0.21.7 (`LICENSE-APACHE`), base64 0.23.1 (`LICENSE-APACHE`), bit-set 0.8.0 (`LICENSE-APACHE`), bit-vec 0.8.0 (`LICENSE-APACHE`), bitflags 2.13.2 (`LICENSE-APACHE`), bs58 0.5.1 (`LICENSE-APACHE`), bytemuck 1.25.2 (`LICENSE-APACHE`), camino 1.2.6 (`LICENSE-APACHE`), cfg-if 1.0.5 (`LICENSE-APACHE`), core-foundation 0.10.1 (`LICENSE-APACHE`), core-foundation-sys 0.8.7 (`LICENSE-APACHE`), core-graphics 0.25.0 (`LICENSE-APACHE`), core-graphics-types 0.2.0 (`LICENSE-APACHE`), crossbeam-channel 0.5.17 (`LICENSE-APACHE`), crossbeam-utils 0.8.23 (`LICENSE-APACHE`), embed_plist 1.2.2 (`LICENSE-APACHE`), equivalent 1.0.3 (`LICENSE-APACHE`), flate2 1.1.11 (`LICENSE-APACHE`), fnv 1.0.7 (`LICENSE-APACHE`), form_urlencoded 1.2.3 (`LICENSE-APACHE`), glob 0.3.4 (`LICENSE-APACHE`), hashbrown 0.12.3 (`LICENSE-APACHE`), hashbrown 0.17.2 (`LICENSE-APACHE`), heck 0.5.0 (`LICENSE-APACHE`), html5ever 0.39.0 (`LICENSE-APACHE`), httparse 1.10.1 (`LICENSE-APACHE`), idna 1.1.0 (`LICENSE-APACHE`), idna_adapter 1.2.2 (`LICENSE-APACHE`), indexmap 1.9.3 (`LICENSE-APACHE`), indexmap 2.14.2 (`LICENSE-APACHE`), keyboard-types 0.8.3 (`LICENSE-APACHE`), lock_api 0.4.14 (`LICENSE-APACHE`), log 0.4.35 (`LICENSE-APACHE`), markup5ever 0.39.0 (`LICENSE-APACHE`), mime 0.3.18 (`LICENSE-APACHE`), muda 0.20.0 (`LICENSE-APACHE`), num-complex 0.4.6 (`LICENSE-APACHE`), num-integer 0.1.47 (`LICENSE-APACHE`), num-traits 0.2.19 (`LICENSE-APACHE`), once_cell 1.21.4 (`LICENSE-APACHE`), parking_lot 0.12.5 (`LICENSE-APACHE`), parking_lot_core 0.9.12 (`LICENSE-APACHE`), percent-encoding 2.3.2 (`LICENSE-APACHE`), png 0.18.1 (`LICENSE-APACHE`), primal-check 0.3.4 (`LICENSE-APACHE`), regex 1.13.2 (`LICENSE-APACHE`), regex-automata 0.4.19 (`LICENSE-APACHE`), regex-syntax 0.8.12 (`LICENSE-APACHE`), rustls 0.23.46 (`LICENSE-APACHE`), scopeguard 1.2.0 (`LICENSE-APACHE`), serde_with 3.25.0 (`LICENSE-APACHE`), serialize-to-javascript 0.1.2 (`LICENSE-APACHE`), servo_arc 0.4.3 (`LICENSE-APACHE`), siphasher 1.0.4 (`LICENSE-APACHE`), smallvec 1.16.6 (`LICENSE-APACHE`), socket2 0.6.5 (`LICENSE-APACHE`), stable_deref_trait 1.2.1 (`LICENSE-APACHE`), string_cache 0.9.0 (`LICENSE-APACHE`), tendril 0.5.1 (`LICENSE-APACHE`), tinyvec 1.13.3 (`LICENSE-APACHE.md`), tray-icon 0.25.1 (`LICENSE-APACHE`), unicode-segmentation 1.13.3 (`LICENSE-APACHE`), ureq 3.5.2 (`LICENSE-APACHE`), ureq-proto 0.7.1 (`LICENSE-APACHE.txt`), url 2.5.9 (`LICENSE-APACHE`), utf8_iter 1.1.0 (`LICENSE-APACHE`), utf_types 1.0.0 (`LICENSE-APACHE`), uuid 1.29.3 (`LICENSE-APACHE`), web_atoms 0.2.6 (`LICENSE-APACHE`), weezl 0.1.12 (`LICENSE-APACHE`), window-vibrancy 0.8.1 (`LICENSE-APACHE`), wry 0.57.4 (`LICENSE-APACHE`), zeroize 1.9.2 (`LICENSE-APACHE`), zune-core 0.5.3 (`LICENSE-APACHE`), zune-jpeg 0.5.15 (`LICENSE-APACHE`)
+Used by: base64 0.21.7 (`LICENSE-APACHE`), base64 0.23.1 (`LICENSE-APACHE`), bit-set 0.8.0 (`LICENSE-APACHE`), bit-vec 0.8.0 (`LICENSE-APACHE`), bitflags 2.13.2 (`LICENSE-APACHE`), bs58 0.5.1 (`LICENSE-APACHE`), bytemuck 1.25.2 (`LICENSE-APACHE`), camino 1.2.6 (`LICENSE-APACHE`), cfg-if 1.0.5 (`LICENSE-APACHE`), core-foundation 0.10.1 (`LICENSE-APACHE`), core-foundation-sys 0.8.7 (`LICENSE-APACHE`), core-graphics 0.25.0 (`LICENSE-APACHE`), core-graphics-types 0.2.0 (`LICENSE-APACHE`), crossbeam-channel 0.5.17 (`LICENSE-APACHE`), crossbeam-deque 0.8.8 (`LICENSE-APACHE`), crossbeam-epoch 0.9.21 (`LICENSE-APACHE`), crossbeam-utils 0.8.23 (`LICENSE-APACHE`), either 1.19.0 (`LICENSE-APACHE`), embed_plist 1.2.2 (`LICENSE-APACHE`), equivalent 1.0.3 (`LICENSE-APACHE`), flate2 1.1.11 (`LICENSE-APACHE`), fnv 1.0.7 (`LICENSE-APACHE`), form_urlencoded 1.2.3 (`LICENSE-APACHE`), glob 0.3.4 (`LICENSE-APACHE`), hashbrown 0.12.3 (`LICENSE-APACHE`), hashbrown 0.17.2 (`LICENSE-APACHE`), heck 0.5.0 (`LICENSE-APACHE`), html5ever 0.39.0 (`LICENSE-APACHE`), httparse 1.10.1 (`LICENSE-APACHE`), idna 1.1.0 (`LICENSE-APACHE`), idna_adapter 1.2.2 (`LICENSE-APACHE`), indexmap 1.9.3 (`LICENSE-APACHE`), indexmap 2.14.2 (`LICENSE-APACHE`), keyboard-types 0.8.3 (`LICENSE-APACHE`), lock_api 0.4.14 (`LICENSE-APACHE`), log 0.4.35 (`LICENSE-APACHE`), markup5ever 0.39.0 (`LICENSE-APACHE`), mime 0.3.18 (`LICENSE-APACHE`), muda 0.20.0 (`LICENSE-APACHE`), num-complex 0.4.6 (`LICENSE-APACHE`), num-integer 0.1.47 (`LICENSE-APACHE`), num-traits 0.2.19 (`LICENSE-APACHE`), once_cell 1.21.4 (`LICENSE-APACHE`), parking_lot 0.12.5 (`LICENSE-APACHE`), parking_lot_core 0.9.12 (`LICENSE-APACHE`), percent-encoding 2.3.2 (`LICENSE-APACHE`), png 0.18.1 (`LICENSE-APACHE`), primal-check 0.3.4 (`LICENSE-APACHE`), rayon 1.12.0 (`LICENSE-APACHE`), rayon-core 1.13.0 (`LICENSE-APACHE`), regex 1.13.2 (`LICENSE-APACHE`), regex-automata 0.4.19 (`LICENSE-APACHE`), regex-syntax 0.8.12 (`LICENSE-APACHE`), rustls 0.23.46 (`LICENSE-APACHE`), scopeguard 1.2.0 (`LICENSE-APACHE`), serde_with 3.25.0 (`LICENSE-APACHE`), serialize-to-javascript 0.1.2 (`LICENSE-APACHE`), servo_arc 0.4.3 (`LICENSE-APACHE`), siphasher 1.0.4 (`LICENSE-APACHE`), smallvec 1.16.6 (`LICENSE-APACHE`), socket2 0.6.5 (`LICENSE-APACHE`), stable_deref_trait 1.2.1 (`LICENSE-APACHE`), string_cache 0.9.0 (`LICENSE-APACHE`), tendril 0.5.1 (`LICENSE-APACHE`), tinyvec 1.13.3 (`LICENSE-APACHE.md`), tray-icon 0.25.1 (`LICENSE-APACHE`), unicode-segmentation 1.13.3 (`LICENSE-APACHE`), ureq 3.5.2 (`LICENSE-APACHE`), ureq-proto 0.7.1 (`LICENSE-APACHE.txt`), url 2.5.9 (`LICENSE-APACHE`), utf8_iter 1.1.0 (`LICENSE-APACHE`), utf_types 1.0.0 (`LICENSE-APACHE`), uuid 1.29.3 (`LICENSE-APACHE`), web_atoms 0.2.6 (`LICENSE-APACHE`), weezl 0.1.12 (`LICENSE-APACHE`), window-vibrancy 0.8.1 (`LICENSE-APACHE`), wry 0.57.4 (`LICENSE-APACHE`), zeroize 1.9.2 (`LICENSE-APACHE`), zune-core 0.5.3 (`LICENSE-APACHE`), zune-jpeg 0.5.15 (`LICENSE-APACHE`)
 
 ```text
                               Apache License
@@ -2529,7 +2534,7 @@ SOFTWARE.
 
 ### 34
 
-Used by: crossbeam-channel 0.5.17 (`LICENSE-MIT`), crossbeam-utils 0.8.23 (`LICENSE-MIT`)
+Used by: crossbeam-channel 0.5.17 (`LICENSE-MIT`), crossbeam-deque 0.8.8 (`LICENSE-MIT`), crossbeam-epoch 0.9.21 (`LICENSE-MIT`), crossbeam-utils 0.8.23 (`LICENSE-MIT`)
 
 ```text
 The MIT License (MIT)
@@ -4159,6 +4164,40 @@ have been licensed under extremely permissive terms.
 
 ### 45
 
+Used by: either 1.19.0 (`LICENSE-MIT`), serde_with 3.25.0 (`LICENSE-MIT`)
+
+```text
+Copyright (c) 2015
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+<a id="text-46"></a>
+
+### 46
+
 Used by: embed_plist 1.2.2 (`LICENSE-MIT`)
 
 ```text
@@ -4185,9 +4224,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-46"></a>
+<a id="text-47"></a>
 
-### 46
+### 47
 
 Used by: equivalent 1.0.3 (`LICENSE-MIT`)
 
@@ -4219,9 +4258,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-47"></a>
+<a id="text-48"></a>
 
-### 47
+### 48
 
 Used by: fallible-iterator 0.3.0 (`LICENSE-MIT`)
 
@@ -4247,9 +4286,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-48"></a>
+<a id="text-49"></a>
 
-### 48
+### 49
 
 Used by: fallible-streaming-iterator 0.1.9 (`LICENSE-MIT`)
 
@@ -4275,9 +4314,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-49"></a>
+<a id="text-50"></a>
 
-### 49
+### 50
 
 Used by: fax 0.2.7 (`LICENSE`)
 
@@ -4291,9 +4330,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-50"></a>
+<a id="text-51"></a>
 
-### 50
+### 51
 
 Used by: fdeflate 0.3.7 (`LICENSE-MIT`), half 2.7.1 (`LICENSE-MIT`), image 0.25.10 (`LICENSE-MIT`)
 
@@ -4325,9 +4364,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-51"></a>
+<a id="text-52"></a>
 
-### 51
+### 52
 
 Used by: flate2 1.1.11 (`LICENSE-MIT`)
 
@@ -4359,9 +4398,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-52"></a>
+<a id="text-53"></a>
 
-### 52
+### 53
 
 Used by: fnv 1.0.7 (`LICENSE-MIT`)
 
@@ -4393,9 +4432,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-53"></a>
+<a id="text-54"></a>
 
-### 53
+### 54
 
 Used by: foldhash 0.2.0 (`LICENSE`)
 
@@ -4421,9 +4460,9 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-<a id="text-54"></a>
+<a id="text-55"></a>
 
-### 54
+### 55
 
 Used by: foreign-types 0.5.0 (`LICENSE-MIT`), foreign-types-shared 0.3.1 (`LICENSE-MIT`)
 
@@ -4449,9 +4488,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-55"></a>
+<a id="text-56"></a>
 
-### 55
+### 56
 
 Used by: form_urlencoded 1.2.3 (`LICENSE-MIT`)
 
@@ -4483,9 +4522,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-56"></a>
+<a id="text-57"></a>
 
-### 56
+### 57
 
 Used by: getrandom 0.2.17 (`LICENSE-APACHE`), getrandom 0.3.4 (`LICENSE-APACHE`), getrandom 0.4.3 (`LICENSE-APACHE`)
 
@@ -4693,9 +4732,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-<a id="text-57"></a>
+<a id="text-58"></a>
 
-### 57
+### 58
 
 Used by: getrandom 0.2.17 (`LICENSE-MIT`)
 
@@ -4728,9 +4767,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-58"></a>
+<a id="text-59"></a>
 
-### 58
+### 59
 
 Used by: getrandom 0.3.4 (`LICENSE-MIT`)
 
@@ -4763,9 +4802,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-59"></a>
+<a id="text-60"></a>
 
-### 59
+### 60
 
 Used by: getrandom 0.4.3 (`LICENSE-MIT`)
 
@@ -4798,9 +4837,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-60"></a>
+<a id="text-61"></a>
 
-### 60
+### 61
 
 Used by: hashbrown 0.12.3 (`LICENSE-MIT`), hashbrown 0.17.2 (`LICENSE-MIT`)
 
@@ -4832,9 +4871,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-61"></a>
+<a id="text-62"></a>
 
-### 61
+### 62
 
 Used by: heck 0.5.0 (`LICENSE-MIT`), unicode-segmentation 1.13.3 (`LICENSE-MIT`)
 
@@ -4866,9 +4905,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-62"></a>
+<a id="text-63"></a>
 
-### 62
+### 63
 
 Used by: hex 0.4.3 (`LICENSE-MIT`)
 
@@ -4895,9 +4934,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-63"></a>
+<a id="text-64"></a>
 
-### 63
+### 64
 
 Used by: html5ever 0.39.0 (`LICENSE-MIT`), markup5ever 0.39.0 (`LICENSE-MIT`), web_atoms 0.2.6 (`LICENSE-MIT`)
 
@@ -4929,9 +4968,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-64"></a>
+<a id="text-65"></a>
 
-### 64
+### 65
 
 Used by: http 1.5.0 (`LICENSE-APACHE`)
 
@@ -5139,9 +5178,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-<a id="text-65"></a>
+<a id="text-66"></a>
 
-### 65
+### 66
 
 Used by: http 1.5.0 (`LICENSE-MIT`)
 
@@ -5173,9 +5212,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-66"></a>
+<a id="text-67"></a>
 
-### 66
+### 67
 
 Used by: httparse 1.10.1 (`LICENSE-MIT`)
 
@@ -5201,9 +5240,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-67"></a>
+<a id="text-68"></a>
 
-### 67
+### 68
 
 Used by: iana-time-zone 0.1.65 (`LICENSE-APACHE`)
 
@@ -5411,9 +5450,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-<a id="text-68"></a>
+<a id="text-69"></a>
 
-### 68
+### 69
 
 Used by: iana-time-zone 0.1.65 (`LICENSE-MIT`)
 
@@ -5445,9 +5484,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-69"></a>
+<a id="text-70"></a>
 
-### 69
+### 70
 
 Used by: icu_collections 2.4.0 (`LICENSE`), icu_locale_core 2.4.0 (`LICENSE`), icu_normalizer 2.4.0 (`LICENSE`), icu_normalizer_data 2.4.0 (`LICENSE`), icu_properties 2.4.0 (`LICENSE`), icu_properties_data 2.4.0 (`LICENSE`), icu_provider 2.4.0 (`LICENSE`), litemap 0.8.3 (`LICENSE`), potential_utf 0.1.6 (`LICENSE`), tinystr 0.8.5 (`LICENSE`), writeable 0.6.4 (`LICENSE`), yoke 0.8.4 (`LICENSE`), zerofrom 0.1.8 (`LICENSE`), zerotrie 0.2.5 (`LICENSE`), zerovec 0.11.9 (`LICENSE`)
 
@@ -5500,9 +5539,9 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-<a id="text-70"></a>
+<a id="text-71"></a>
 
-### 70
+### 71
 
 Used by: idna 1.1.0 (`LICENSE-MIT`), percent-encoding 2.3.2 (`LICENSE-MIT`), url 2.5.9 (`LICENSE-MIT`)
 
@@ -5534,9 +5573,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-71"></a>
+<a id="text-72"></a>
 
-### 71
+### 72
 
 Used by: idna_adapter 1.2.2 (`LICENSE-MIT`)
 
@@ -5568,9 +5607,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-72"></a>
+<a id="text-73"></a>
 
-### 72
+### 73
 
 Used by: indexmap 1.9.3 (`LICENSE-MIT`), indexmap 2.14.2 (`LICENSE-MIT`)
 
@@ -5602,9 +5641,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-73"></a>
+<a id="text-74"></a>
 
-### 73
+### 74
 
 Used by: infer 0.22.0 (`LICENSE`)
 
@@ -5632,9 +5671,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-74"></a>
+<a id="text-75"></a>
 
-### 74
+### 75
 
 Used by: json-patch 4.2.0 (`LICENSE-MIT`)
 
@@ -5662,9 +5701,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-75"></a>
+<a id="text-76"></a>
 
-### 75
+### 76
 
 Used by: jsonptr 0.7.1 (`LICENSE-APACHE`)
 
@@ -5872,9 +5911,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-<a id="text-76"></a>
+<a id="text-77"></a>
 
-### 76
+### 77
 
 Used by: jsonptr 0.7.1 (`LICENSE-MIT`)
 
@@ -5902,9 +5941,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-77"></a>
+<a id="text-78"></a>
 
-### 77
+### 78
 
 Used by: kamadak-exif 0.6.2 (`LICENSE`)
 
@@ -5934,9 +5973,9 @@ OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 SUCH DAMAGE.
 ```
 
-<a id="text-78"></a>
+<a id="text-79"></a>
 
-### 78
+### 79
 
 Used by: keyboard-types 0.8.3 (`LICENSE-MIT`)
 
@@ -5962,9 +6001,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-79"></a>
+<a id="text-80"></a>
 
-### 79
+### 80
 
 Used by: libc 0.2.191 (`LICENSE-MIT`)
 
@@ -5996,9 +6035,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-80"></a>
+<a id="text-81"></a>
 
-### 80
+### 81
 
 Used by: libsqlite3-sys 0.37.0 (`LICENSE`), rusqlite 0.39.0 (`LICENSE`)
 
@@ -6024,9 +6063,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-81"></a>
+<a id="text-82"></a>
 
-### 81
+### 82
 
 Used by: lock_api 0.4.14 (`LICENSE-MIT`), parking_lot 0.12.5 (`LICENSE-MIT`), parking_lot_core 0.9.12 (`LICENSE-MIT`)
 
@@ -6058,9 +6097,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-82"></a>
+<a id="text-83"></a>
 
-### 82
+### 83
 
 Used by: mime 0.3.18 (`LICENSE-MIT`)
 
@@ -6086,9 +6125,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-83"></a>
+<a id="text-84"></a>
 
-### 83
+### 84
 
 Used by: miniz_oxide 0.8.9 (`LICENSE`), miniz_oxide 0.8.9 (`LICENSE-MIT.md`), miniz_oxide 0.9.1 (`LICENSE`), miniz_oxide 0.9.1 (`LICENSE-MIT.md`)
 
@@ -6120,9 +6159,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-84"></a>
+<a id="text-85"></a>
 
-### 84
+### 85
 
 Used by: miniz_oxide 0.8.9 (`LICENSE-ZLIB.md`), miniz_oxide 0.9.1 (`LICENSE-ZLIB.md`)
 
@@ -6143,9 +6182,9 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-<a id="text-85"></a>
+<a id="text-86"></a>
 
-### 85
+### 86
 
 Used by: mio 1.2.5 (`LICENSE`)
 
@@ -6171,9 +6210,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-86"></a>
+<a id="text-87"></a>
 
-### 86
+### 87
 
 Used by: moxcms 0.8.1 (`LICENSE-APACHE.md`), pxfm 0.1.30 (`LICENSE-APACHE.md`)
 
@@ -6381,9 +6420,9 @@ Used by: moxcms 0.8.1 (`LICENSE-APACHE.md`), pxfm 0.1.30 (`LICENSE-APACHE.md`)
    limitations under the License.
 ```
 
-<a id="text-87"></a>
+<a id="text-88"></a>
 
-### 87
+### 88
 
 Used by: moxcms 0.8.1 (`LICENSE.md`), pxfm 0.1.30 (`LICENSE.md`)
 
@@ -6416,9 +6455,9 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-<a id="text-88"></a>
+<a id="text-89"></a>
 
-### 88
+### 89
 
 Used by: muda 0.20.0 (`LICENSE-MIT`), tray-icon 0.25.1 (`LICENSE-MIT`)
 
@@ -6446,9 +6485,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-89"></a>
+<a id="text-90"></a>
 
-### 89
+### 90
 
 Used by: muda 0.20.0 (`LICENSE.spdx`)
 
@@ -6474,9 +6513,9 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/muda.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-<a id="text-90"></a>
+<a id="text-91"></a>
 
-### 90
+### 91
 
 Used by: mutate_once 0.1.2 (`LICENSE`)
 
@@ -6506,9 +6545,9 @@ OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
 SUCH DAMAGE.
 ```
 
-<a id="text-91"></a>
+<a id="text-92"></a>
 
-### 91
+### 92
 
 Used by: new_debug_unreachable 1.0.6 (`LICENSE-MIT`)
 
@@ -6540,9 +6579,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-92"></a>
+<a id="text-93"></a>
 
-### 92
+### 93
 
 Used by: nix 0.32.0 (`LICENSE`)
 
@@ -6570,9 +6609,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-93"></a>
+<a id="text-94"></a>
 
-### 93
+### 94
 
 Used by: num-conv 0.2.2 (`LICENSE-MIT`)
 
@@ -6598,9 +6637,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-94"></a>
+<a id="text-95"></a>
 
-### 94
+### 95
 
 Used by: objc2-app-kit 0.3.2¹, objc2-cloud-kit 0.3.2¹, objc2-core-data 0.3.2¹, objc2-core-foundation 0.3.2¹, objc2-core-graphics 0.3.2¹, objc2-core-image 0.3.2¹, objc2-core-text 0.3.2¹, objc2-core-video 0.3.2¹, objc2-foundation 0.3.2¹, objc2-io-surface 0.3.2¹, objc2-metal 0.3.2¹, objc2-quartz-core 0.3.2¹, objc2-web-kit 0.3.2¹
 
@@ -6632,9 +6671,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-95"></a>
+<a id="text-96"></a>
 
-### 95
+### 96
 
 Used by: option-ext 0.2.0 (`LICENSE.txt`)
 
@@ -7014,9 +7053,9 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ```
 
-<a id="text-96"></a>
+<a id="text-97"></a>
 
-### 96
+### 97
 
 Used by: phf 0.13.1 (`LICENSE`), phf_shared 0.13.1 (`LICENSE`)
 
@@ -7043,9 +7082,9 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-97"></a>
+<a id="text-98"></a>
 
-### 97
+### 98
 
 Used by: plist 1.10.4 (`LICENCE`)
 
@@ -7071,9 +7110,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-98"></a>
+<a id="text-99"></a>
 
-### 98
+### 99
 
 Used by: png 0.18.1 (`LICENSE-MIT`)
 
@@ -7105,9 +7144,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-99"></a>
+<a id="text-100"></a>
 
-### 99
+### 100
 
 Used by: powerfmt 0.2.1 (`LICENSE-Apache`)
 
@@ -7316,9 +7355,9 @@ Used by: powerfmt 0.2.1 (`LICENSE-Apache`)
    limitations under the License.
 ```
 
-<a id="text-100"></a>
+<a id="text-101"></a>
 
-### 100
+### 101
 
 Used by: powerfmt 0.2.1 (`LICENSE-MIT`)
 
@@ -7344,9 +7383,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-101"></a>
+<a id="text-102"></a>
 
-### 101
+### 102
 
 Used by: precomputed-hash 0.1.1 (`LICENSE`)
 
@@ -7374,9 +7413,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-102"></a>
+<a id="text-103"></a>
 
-### 102
+### 103
 
 Used by: primal-check 0.3.4 (`LICENSE-MIT`)
 
@@ -7408,9 +7447,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-103"></a>
+<a id="text-104"></a>
 
-### 103
+### 104
 
 Used by: quick-error 2.0.1 (`LICENSE-MIT`)
 
@@ -7436,9 +7475,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-104"></a>
+<a id="text-105"></a>
 
-### 104
+### 105
 
 Used by: quick-xml 0.42.0 (`LICENSE-MIT.md`)
 
@@ -7468,9 +7507,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-105"></a>
+<a id="text-106"></a>
 
-### 105
+### 106
 
 Used by: raw-window-handle 0.6.2 (`LICENSE-MIT.md`)
 
@@ -7498,9 +7537,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-106"></a>
+<a id="text-107"></a>
 
-### 106
+### 107
 
 Used by: raw-window-handle 0.6.2 (`LICENSE-ZLIB.md`)
 
@@ -7518,9 +7557,43 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-<a id="text-107"></a>
+<a id="text-108"></a>
 
-### 107
+### 108
+
+Used by: rayon 1.12.0 (`LICENSE-MIT`), rayon-core 1.13.0 (`LICENSE-MIT`)
+
+```text
+Copyright (c) 2010 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+<a id="text-109"></a>
+
+### 109
 
 Used by: realfft 3.5.1 (`LICENSE`)
 
@@ -7548,9 +7621,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-108"></a>
+<a id="text-110"></a>
 
-### 108
+### 110
 
 Used by: rfd 0.17.2 (`LICENSE`)
 
@@ -7578,9 +7651,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-109"></a>
+<a id="text-111"></a>
 
-### 109
+### 111
 
 Used by: ring 0.17.14 (`LICENSE`)
 
@@ -7596,9 +7669,9 @@ See src/polyfill/once_cell/LICENSE-APACHE and src/polyfill/once_cell/LICENSE-MIT
 for the license to code that was sourced from the once_cell project.
 ```
 
-<a id="text-110"></a>
+<a id="text-112"></a>
 
-### 110
+### 112
 
 Used by: ring 0.17.14 (`LICENSE-BoringSSL`)
 
@@ -7877,9 +7950,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-<a id="text-111"></a>
+<a id="text-113"></a>
 
-### 111
+### 113
 
 Used by: ring 0.17.14 (`LICENSE-other-bits`)
 
@@ -7899,9 +7972,9 @@ OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-<a id="text-112"></a>
+<a id="text-114"></a>
 
-### 112
+### 114
 
 Used by: rustfft 6.4.1 (`LICENSE-MIT`), strength_reduce 0.2.4 (`LICENSE-MIT`)
 
@@ -7927,9 +8000,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-113"></a>
+<a id="text-115"></a>
 
-### 113
+### 115
 
 Used by: rustls 0.23.46 (`LICENSE-ISC`)
 
@@ -7951,9 +8024,9 @@ ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-<a id="text-114"></a>
+<a id="text-116"></a>
 
-### 114
+### 116
 
 Used by: rustls 0.23.46 (`LICENSE-MIT`)
 
@@ -7985,9 +8058,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-115"></a>
+<a id="text-117"></a>
 
-### 115
+### 117
 
 Used by: rustls-pki-types 1.16.0 (`LICENSE-APACHE`)
 
@@ -8195,9 +8268,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-<a id="text-116"></a>
+<a id="text-118"></a>
 
-### 116
+### 118
 
 Used by: rustls-pki-types 1.16.0 (`LICENSE-MIT`)
 
@@ -8229,9 +8302,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-117"></a>
+<a id="text-119"></a>
 
-### 117
+### 119
 
 Used by: rustls-webpki 0.103.17 (`LICENSE`)
 
@@ -8257,9 +8330,9 @@ The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 ```
 
-<a id="text-118"></a>
+<a id="text-120"></a>
 
-### 118
+### 120
 
 Used by: same-file 1.0.6 (`LICENSE-MIT`), winapi-util 0.1.11 (`LICENSE-MIT`)
 
@@ -8287,9 +8360,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-119"></a>
+<a id="text-121"></a>
 
-### 119
+### 121
 
 Used by: schemars 0.8.22 (`LICENSE`), schemars 0.9.0 (`LICENSE`), schemars 1.2.3 (`LICENSE`)
 
@@ -8317,9 +8390,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-120"></a>
+<a id="text-122"></a>
 
-### 120
+### 122
 
 Used by: scopeguard 1.2.0 (`LICENSE-MIT`)
 
@@ -8351,9 +8424,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-121"></a>
+<a id="text-123"></a>
 
-### 121
+### 123
 
 Used by: serde_spanned 1.1.3 (`LICENSE-APACHE`), toml 1.2.3+spec-1.1.0 (`LICENSE-APACHE`), toml_datetime 1.1.3+spec-1.1.0 (`LICENSE-APACHE`), toml_parser 1.1.7+spec-1.1.0 (`LICENSE-APACHE`), toml_writer 1.2.0+spec-1.1.0 (`LICENSE-APACHE`)
 
@@ -8561,9 +8634,9 @@ Used by: serde_spanned 1.1.3 (`LICENSE-APACHE`), toml 1.2.3+spec-1.1.0 (`LICENSE
    limitations under the License.
 ```
 
-<a id="text-122"></a>
+<a id="text-124"></a>
 
-### 122
+### 124
 
 Used by: serde_spanned 1.1.3 (`LICENSE-MIT`), toml 1.2.3+spec-1.1.0 (`LICENSE-MIT`), toml_datetime 1.1.3+spec-1.1.0 (`LICENSE-MIT`), toml_parser 1.1.7+spec-1.1.0 (`LICENSE-MIT`), toml_writer 1.2.0+spec-1.1.0 (`LICENSE-MIT`)
 
@@ -8589,43 +8662,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-123"></a>
+<a id="text-125"></a>
 
-### 123
-
-Used by: serde_with 3.25.0 (`LICENSE-MIT`)
-
-```text
-Copyright (c) 2015
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-```
-
-<a id="text-124"></a>
-
-### 124
+### 125
 
 Used by: serialize-to-javascript 0.1.2 (`LICENSE-MIT`)
 
@@ -8653,9 +8692,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-125"></a>
+<a id="text-126"></a>
 
-### 125
+### 126
 
 Used by: simd-adler32 0.3.10 (`LICENSE.md`)
 
@@ -8683,9 +8722,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-126"></a>
+<a id="text-127"></a>
 
-### 126
+### 127
 
 Used by: siphasher 1.0.4 (`COPYING`)
 
@@ -8699,9 +8738,9 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 option.
 ```
 
-<a id="text-127"></a>
+<a id="text-128"></a>
 
-### 127
+### 128
 
 Used by: smallvec 1.16.6 (`LICENSE-MIT`)
 
@@ -8733,9 +8772,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-128"></a>
+<a id="text-129"></a>
 
-### 128
+### 129
 
 Used by: softbuffer 0.4.8 (`LICENSE-APACHE`)
 
@@ -8943,9 +8982,9 @@ Apache License
    limitations under the License.
 ```
 
-<a id="text-129"></a>
+<a id="text-130"></a>
 
-### 129
+### 130
 
 Used by: softbuffer 0.4.8 (`LICENSE-MIT`)
 
@@ -8971,9 +9010,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-130"></a>
+<a id="text-131"></a>
 
-### 130
+### 131
 
 Used by: stable_deref_trait 1.2.1 (`LICENSE-MIT`)
 
@@ -9005,9 +9044,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-131"></a>
+<a id="text-132"></a>
 
-### 131
+### 132
 
 Used by: subtle 2.6.1 (`LICENSE`)
 
@@ -9043,9 +9082,9 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-<a id="text-132"></a>
+<a id="text-133"></a>
 
-### 132
+### 133
 
 Used by: swift-rs 1.0.9 (`LICENSE-APACHE`)
 
@@ -9253,9 +9292,9 @@ Used by: swift-rs 1.0.9 (`LICENSE-APACHE`)
    limitations under the License.
 ```
 
-<a id="text-133"></a>
+<a id="text-134"></a>
 
-### 133
+### 134
 
 Used by: swift-rs 1.0.9 (`LICENSE-MIT`)
 
@@ -9281,9 +9320,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-134"></a>
+<a id="text-135"></a>
 
-### 134
+### 135
 
 Used by: tao 0.37.3 (`LICENSE.spdx`)
 
@@ -9308,9 +9347,9 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tao.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-<a id="text-135"></a>
+<a id="text-136"></a>
 
-### 135
+### 136
 
 Used by: tauri 2.12.7 (`LICENSE-MIT`), tauri-plugin-dialog 2.8.4 (`LICENSE_MIT`), tauri-plugin-fs 2.7.1 (`LICENSE_MIT`), tauri-runtime 2.12.4 (`LICENSE-MIT`), tauri-runtime-wry 2.12.5 (`LICENSE-MIT`), tauri-utils 2.10.4 (`LICENSE-MIT`)
 
@@ -9338,9 +9377,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-136"></a>
+<a id="text-137"></a>
 
-### 136
+### 137
 
 Used by: tauri-plugin-dialog 2.8.4 (`LICENSE.spdx`), tauri-plugin-fs 2.7.1 (`LICENSE.spdx`)
 
@@ -9367,9 +9406,9 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tauri.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-<a id="text-137"></a>
+<a id="text-138"></a>
 
-### 137
+### 138
 
 Used by: tendril 0.5.1 (`LICENSE-MIT`)
 
@@ -9401,9 +9440,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-138"></a>
+<a id="text-139"></a>
 
-### 138
+### 139
 
 Used by: tiff 0.11.3 (`LICENSE`)
 
@@ -9431,9 +9470,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-139"></a>
+<a id="text-140"></a>
 
-### 139
+### 140
 
 Used by: time 0.3.55 (`LICENSE-MIT`), time-core 0.1.9 (`LICENSE-MIT`)
 
@@ -9459,9 +9498,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-140"></a>
+<a id="text-141"></a>
 
-### 140
+### 141
 
 Used by: tokio 1.54.1 (`LICENSE`)
 
@@ -9489,9 +9528,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-141"></a>
+<a id="text-142"></a>
 
-### 141
+### 142
 
 Used by: tracing 0.1.44 (`LICENSE`), tracing-core 0.1.36 (`LICENSE`)
 
@@ -9523,9 +9562,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-142"></a>
+<a id="text-143"></a>
 
-### 142
+### 143
 
 Used by: transpose 0.2.3 (`LICENSE-APACHE`)
 
@@ -9733,9 +9772,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-<a id="text-143"></a>
+<a id="text-144"></a>
 
-### 143
+### 144
 
 Used by: transpose 0.2.3 (`LICENSE-MIT`)
 
@@ -9767,9 +9806,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-144"></a>
+<a id="text-145"></a>
 
-### 144
+### 145
 
 Used by: tray-icon 0.25.1 (`LICENSE.spdx`)
 
@@ -9795,9 +9834,9 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/tray-icon.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-<a id="text-145"></a>
+<a id="text-146"></a>
 
-### 145
+### 146
 
 Used by: unicode-ident 1.0.27 (`LICENSE-UNICODE`)
 
@@ -9843,9 +9882,9 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-<a id="text-146"></a>
+<a id="text-147"></a>
 
-### 146
+### 147
 
 Used by: untrusted 0.9.0 (`LICENSE.txt`)
 
@@ -9865,9 +9904,9 @@ Used by: untrusted 0.9.0 (`LICENSE.txt`)
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-<a id="text-147"></a>
+<a id="text-148"></a>
 
-### 147
+### 148
 
 Used by: ureq 3.5.2 (`LICENSE-MIT`)
 
@@ -9895,9 +9934,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-148"></a>
+<a id="text-149"></a>
 
-### 148
+### 149
 
 Used by: ureq-proto 0.7.1 (`LICENSE-MIT.txt`)
 
@@ -9911,9 +9950,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-149"></a>
+<a id="text-150"></a>
 
-### 149
+### 150
 
 Used by: urlpattern 0.6.0 (`LICENSE`)
 
@@ -9941,9 +9980,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-150"></a>
+<a id="text-151"></a>
 
-### 150
+### 151
 
 Used by: utf8_iter 1.1.0 (`COPYRIGHT`)
 
@@ -9992,9 +10031,9 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ```
 
-<a id="text-151"></a>
+<a id="text-152"></a>
 
-### 151
+### 152
 
 Used by: utf8_iter 1.1.0 (`LICENSE-MIT`), utf_types 1.0.0 (`LICENSE-MIT`)
 
@@ -10026,9 +10065,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-152"></a>
+<a id="text-153"></a>
 
-### 152
+### 153
 
 Used by: utf_types 1.0.0 (`COPYRIGHT`)
 
@@ -10055,9 +10094,9 @@ Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 ```
 
-<a id="text-153"></a>
+<a id="text-154"></a>
 
-### 153
+### 154
 
 Used by: uuid 1.29.3 (`LICENSE-MIT`)
 
@@ -10090,9 +10129,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-154"></a>
+<a id="text-155"></a>
 
-### 154
+### 155
 
 Used by: web-time 1.1.0 (`LICENSE-APACHE`)
 
@@ -10300,9 +10339,9 @@ Used by: web-time 1.1.0 (`LICENSE-APACHE`)
    limitations under the License.
 ```
 
-<a id="text-155"></a>
+<a id="text-156"></a>
 
-### 155
+### 156
 
 Used by: web-time 1.1.0 (`LICENSE-MIT`)
 
@@ -10330,9 +10369,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-156"></a>
+<a id="text-157"></a>
 
-### 156
+### 157
 
 Used by: webpki-roots 1.0.12 (`LICENSE`)
 
@@ -10400,9 +10439,9 @@ of Data, including for example machine learning models and models'
 insights.
 ```
 
-<a id="text-157"></a>
+<a id="text-158"></a>
 
-### 157
+### 158
 
 Used by: webview2-com 0.39.1¹, webview2-com-sys 0.39.1¹
 
@@ -10434,9 +10473,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-158"></a>
+<a id="text-159"></a>
 
-### 158
+### 159
 
 Used by: weezl 0.1.12 (`LICENSE-MIT`)
 
@@ -10464,9 +10503,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-159"></a>
+<a id="text-160"></a>
 
-### 159
+### 160
 
 Used by: window-vibrancy 0.8.1 (`LICENSE-MIT`)
 
@@ -10494,9 +10533,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-160"></a>
+<a id="text-161"></a>
 
-### 160
+### 161
 
 Used by: window-vibrancy 0.8.1 (`LICENSE.spdx`)
 
@@ -10522,9 +10561,9 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-<a id="text-161"></a>
+<a id="text-162"></a>
 
-### 161
+### 162
 
 Used by: windows 0.62.2 (`license-apache-2.0`), windows-collections 0.3.2 (`license-apache-2.0`), windows-core 0.62.2 (`license-apache-2.0`), windows-future 0.3.2 (`license-apache-2.0`), windows-link 0.2.1 (`license-apache-2.0`), windows-numerics 0.3.1 (`license-apache-2.0`), windows-result 0.4.1 (`license-apache-2.0`), windows-strings 0.5.1 (`license-apache-2.0`), windows-sys 0.61.2 (`license-apache-2.0`), windows-threading 0.2.1 (`license-apache-2.0`), windows-version 0.1.7 (`license-apache-2.0`)
 
@@ -10732,9 +10771,9 @@ Used by: windows 0.62.2 (`license-apache-2.0`), windows-collections 0.3.2 (`lice
    limitations under the License.
 ```
 
-<a id="text-162"></a>
+<a id="text-163"></a>
 
-### 162
+### 163
 
 Used by: windows 0.62.2 (`license-mit`), windows-collections 0.3.2 (`license-mit`), windows-core 0.62.2 (`license-mit`), windows-future 0.3.2 (`license-mit`), windows-link 0.2.1 (`license-mit`), windows-numerics 0.3.1 (`license-mit`), windows-result 0.4.1 (`license-mit`), windows-strings 0.5.1 (`license-mit`), windows-sys 0.61.2 (`license-mit`), windows-threading 0.2.1 (`license-mit`), windows-version 0.1.7 (`license-mit`)
 
@@ -10762,9 +10801,9 @@ Used by: windows 0.62.2 (`license-mit`), windows-collections 0.3.2 (`license-mit
     SOFTWARE
 ```
 
-<a id="text-163"></a>
+<a id="text-164"></a>
 
-### 163
+### 164
 
 Used by: wry 0.57.4 (`LICENSE-MIT`)
 
@@ -10792,9 +10831,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-164"></a>
+<a id="text-165"></a>
 
-### 164
+### 165
 
 Used by: wry 0.57.4 (`LICENSE.spdx`)
 
@@ -10821,9 +10860,9 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/wry.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-<a id="text-165"></a>
+<a id="text-166"></a>
 
-### 165
+### 166
 
 Used by: zerocopy 0.8.66 (`LICENSE-APACHE`)
 
@@ -11031,9 +11070,9 @@ Used by: zerocopy 0.8.66 (`LICENSE-APACHE`)
    limitations under the License.
 ```
 
-<a id="text-166"></a>
+<a id="text-167"></a>
 
-### 166
+### 167
 
 Used by: zerocopy 0.8.66 (`LICENSE-BSD`)
 
@@ -11064,9 +11103,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-<a id="text-167"></a>
+<a id="text-168"></a>
 
-### 167
+### 168
 
 Used by: zerocopy 0.8.66 (`LICENSE-MIT`)
 
@@ -11098,9 +11137,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-168"></a>
+<a id="text-169"></a>
 
-### 168
+### 169
 
 Used by: zeroize 1.9.2 (`LICENSE-MIT`)
 
@@ -11132,9 +11171,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-169"></a>
+<a id="text-170"></a>
 
-### 169
+### 170
 
 Used by: zip 9.8.2 (`LICENSE`)
 
@@ -11162,9 +11201,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-170"></a>
+<a id="text-171"></a>
 
-### 170
+### 171
 
 Used by: zlib-rs 0.6.9 (`LICENSE`)
 
@@ -11190,9 +11229,9 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-<a id="text-171"></a>
+<a id="text-172"></a>
 
-### 171
+### 172
 
 Used by: zune-core 0.5.3 (`LICENSE-MIT`), zune-jpeg 0.5.15 (`LICENSE-MIT`)
 
@@ -11220,9 +11259,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-172"></a>
+<a id="text-173"></a>
 
-### 172
+### 173
 
 Used by: zune-core 0.5.3 (`LICENSE-ZLIB`), zune-jpeg 0.5.15 (`LICENSE-ZLIB`)
 
