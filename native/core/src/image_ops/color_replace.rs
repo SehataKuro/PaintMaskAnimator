@@ -3,7 +3,8 @@
 use super::{finish, pack, unpack, MaskRef, PixelEdit};
 use crate::image::RgbaImage;
 use crate::Error;
-use std::collections::{BTreeMap, HashMap};
+use rustc_hash::FxHashMap;
+use std::collections::BTreeMap;
 
 const WHITE: [u8; 3] = [255, 255, 255];
 
@@ -29,7 +30,8 @@ pub fn replace_colors(
     mapping: &[([u8; 3], [u8; 3])],
     selection: Option<MaskRef<'_>>,
 ) -> Result<Option<PixelEdit>, Error> {
-    let table = normalize_mapping(mapping);
+    // 画素ごとに引くので FxHashMap にする（引くだけなので並びは効かない）。
+    let table: FxHashMap<u32, [u8; 3]> = normalize_mapping(mapping).into_iter().collect();
     let (width, height) = (image.width(), image.height());
     if table.is_empty() || width == 0 || height == 0 {
         return Ok(None);
@@ -94,7 +96,7 @@ pub fn aligned_replacement_mapping(
     {
         return None;
     }
-    let mut mapping: HashMap<u32, u32> = HashMap::new();
+    let mut mapping: FxHashMap<u32, u32> = FxHashMap::default();
     let mut any = false;
     for (a, b) in source
         .rgba()

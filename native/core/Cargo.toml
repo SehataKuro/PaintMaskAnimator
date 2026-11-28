@@ -29,5 +29,7 @@ flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 # 画像の読み込み（JPEG）。純 Rust（SIMD は CPU の機能を実行時に選ぶ）で C ライブラリは入らない。
 kamadak-exif = "0.6.2"
 zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
+# 画素の色を数える・引く表（FxHashMap・FxHashSet）。並びに頼らない所だけで使う。
+rustc-hash = "2.1"
 # 並列の計算（機能 parallel のときだけ）。純 Rust。
 rayon = { version = "1.12", optional = true }

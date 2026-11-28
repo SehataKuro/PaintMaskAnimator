@@ -4,8 +4,6 @@
 //! に対応する。どれも「透明なレイヤーの大きさの画像に、変形した元の画像を描いたもの」を
 //! 作る。ここでは画素のある範囲（`window`）だけを持つ乗算済みの画像として返す。
 
-use std::collections::BTreeSet;
-
 use super::geometry::{curved_mesh_points, homography, invert3, outer_polygon, quad_transform, Pt};
 use crate::compose::painter::{draw_image_at, Device};
 use crate::compose::{premultiply, unpremultiply, PremulImage};
@@ -15,6 +13,7 @@ use crate::mask_transform::{
     Mesh,
 };
 use crate::Error;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// RGB の色。
 pub type Rgb = [u8; 3];
@@ -246,7 +245,9 @@ pub fn prepare_labels(source: &PremulImage, line_colors: &[Rgb]) -> Option<Label
         })
         .collect();
     let pack = |c: [u8; 4]| (u32::from(c[0]) << 16) | (u32::from(c[1]) << 8) | u32::from(c[2]);
-    let palette: BTreeSet<u32> = prepared
+    // 色の集合は FxHashSet で集め、値の昇順に並べ直す（下の輝度の安定ソートは同じ輝度を
+    // この順に残す）。
+    let palette: FxHashSet<u32> = prepared
         .iter()
         .filter(|p| p[3] > 0)
         .map(|&p| pack(p))
@@ -254,6 +255,8 @@ pub fn prepare_labels(source: &PremulImage, line_colors: &[Rgb]) -> Option<Label
     if palette.len() > MAX_TRANSFORM_COLORS {
         return None;
     }
+    let mut palette: Vec<u32> = palette.into_iter().collect();
+    palette.sort_unstable();
     let mut palette: Vec<Rgb> = palette
         .into_iter()
         .map(|v| [(v >> 16) as u8, (v >> 8) as u8, v as u8])
@@ -274,7 +277,7 @@ pub fn prepare_labels(source: &PremulImage, line_colors: &[Rgb]) -> Option<Label
             ordered.push(*color);
         }
     }
-    let mut ids = std::collections::HashMap::new();
+    let mut ids = FxHashMap::default();
     let mut colors = vec![[0u8; 4]];
     for (index, c) in ordered.iter().enumerate() {
         ids.insert(*c, index as u16 + 1);
