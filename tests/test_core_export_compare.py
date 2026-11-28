@@ -159,8 +159,10 @@ def test_cut_folder_export_matches(window, tmp_path, image_format, write_timeshe
         rust_bytes, python_bytes = rust_file.read_bytes(), python_file.read_bytes()
         # x86 の Qt は半透明の画素の戻しの丸めが違う（compact_compare を参照）。
         if python_file.suffix == ".png":
-            assert_rgba_close(
-                _pixels(QImage(str(rust_file))), _pixels(QImage(str(python_file))), relative)
+            rust_w, rust_h, rust_pixels = _pixels(QImage(str(rust_file)))
+            python_w, python_h, python_pixels = _pixels(QImage(str(python_file)))
+            assert (rust_w, rust_h) == (python_w, python_h), relative
+            assert_rgba_close(rust_pixels, python_pixels, relative)
         elif python_file.suffix == ".tga":
             # 見出し（大きさ・ビット数・向き・ID）は同じ。その後ろは非圧縮の BGRA の画素。
             start = 18 + python_bytes[0]
@@ -273,10 +275,11 @@ def test_scan_cut_folder_matches(window, tmp_path):
     ))
     expected = cf.scan_cut_folder(written)
     actual = native.import_scan_cut_folder(written)
-    assert actual["timesheets"] == [str(p.relative_to(written)) for p in expected.timesheets]
+    # Rust は OS によらず「/」で区切った相対パスを返す（Windows でも開ける）。
+    assert actual["timesheets"] == [p.relative_to(written).as_posix() for p in expected.timesheets]
     assert actual["names"] == dict(expected.names)
     assert actual["cels"] == {
-        key: {n: str(p.relative_to(written)) for n, p in drawings.items()}
+        key: {n: p.relative_to(written).as_posix() for n, p in drawings.items()}
         for key, drawings in expected.cels.items()
     }
     assert cels

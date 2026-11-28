@@ -97,7 +97,9 @@ def cargo_metadata(manifest: Path, target: str) -> dict:
     out = subprocess.run(
         ["cargo", "metadata", "--locked", "--format-version", "1",
          "--filter-platform", target, "--manifest-path", str(manifest)],
-        check=True, capture_output=True, text=True,
+        # cargo の出力は UTF-8。Windows の既定の文字コード（cp1252 など）で読むと、
+        # 日本語などの作者名で読めず stdout が None になる。
+        check=True, capture_output=True, text=True, encoding="utf-8",
     )
     return json.loads(out.stdout)
 

@@ -6,7 +6,8 @@ pytest の ``assert a == b`` は、違うと difflib で全体の差分を作る
 
 x86 の Qt は、半透明の画素の乗算済みの戻し（unpremultiply）を SSE の道で行い、
 aarch64（NEON）の道と丸めが違う。Rust は NEON の道に合わせたので、x86 では半透明の
-画素の RGB が 2 までずれうる（docs/design-principles.md「Qt 版の計算に無理に合わせない」）。
+画素の RGB が、乗算済みの 1 刻み（透明度 a なら 255 / a、少なくとも 2）までずれうる
+（docs/design-principles.md「Qt 版の計算に無理に合わせない」）。
 不透明の画素・透明度そのものは、どちらでも同じでないといけない。
 """
 
@@ -49,7 +50,11 @@ def rgba_close(actual, expected):
     differs = np.any(a != e, axis=1)
     if np.any(differs & (a[:, 3] == 255)):
         return False
-    return int(np.abs(a[:, :3] - e[:, :3]).max()) <= RGBA_TOLERANCE
+    # 乗算済みで持つと、透明度 a の画素の RGB は 255 / a 刻みでしか表せない。
+    # 丸めの向きが 1 刻み違えば、その刻みの分だけずれる（透明度 3 なら 85）。
+    alpha = np.maximum(a[differs, 3].astype(np.int32), 1)
+    allowed = np.maximum(RGBA_TOLERANCE, -(-255 // alpha) + 1)
+    return bool(np.all(np.abs(a[differs, :3] - e[differs, :3]).max(axis=1) <= allowed))
 
 
 def assert_rgba_close(actual, expected, label=""):
