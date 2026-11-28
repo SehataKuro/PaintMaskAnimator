@@ -349,6 +349,8 @@ button:hover { background: #3d3d3d; }
 .pma-check { display: flex; align-items: center; gap: 4px; }
 .pma-label.pma-clickable { cursor: pointer; text-decoration: underline dotted; }
 .pma-note { color: #9aa2ad; padding: 0 4px; font-size: 11px; }
+/* 知らせ（クオリティ変形を使えないときなど）。 */
+.pma-note.pma-warn { color: #e0b060; }
 .pma-small-note { font-size: 10px; color: #9aa2ad; }
 .pma-range { width: 100%; margin: 0; accent-color: #4d8bff; }
 .pma-range.inverted { direction: rtl; }

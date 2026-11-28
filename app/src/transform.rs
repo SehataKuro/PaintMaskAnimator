@@ -235,7 +235,10 @@ pub(crate) fn begin_plain(s: &mut Session, mode: &str) -> Result<Outcome, String
     s.touch_pixels();
     s.recompose()?;
     if quality_requested && !quality {
-        notes.push("TpMaskを準備できなかったため、通常変形へ切り替えました。".into());
+        notes.push(format!(
+            "変形する範囲の色が{}色を超えるため、クオリティ方式を使わず通常の変形にしました。",
+            pma_core::tools::transform::render::MAX_TRANSFORM_COLORS
+        ));
     }
     let target = format!(
         "{}{}",
@@ -747,9 +750,11 @@ pub fn commit_tween(s: &mut Session) -> Result<String, String> {
     let quality_active = t.session.set_quality(quality, colors);
     t.revision = t.revision.wrapping_add(1);
     if quality && !quality_active {
-        return Err("TPクオリティ用の色マスクを生成できませんでした。\n\
-            Pillowが利用できることと、変形対象に色があることを確認してください。"
-            .into());
+        return Err(format!(
+            "変形する範囲の色が{}色を超えるため、クオリティ方式のトゥイーンを確定できません。\n\
+            クオリティをオフにすると、通常の変形で確定できます。",
+            pma_core::tools::transform::render::MAX_TRANSFORM_COLORS
+        ));
     }
     let images = t
         .session
@@ -930,6 +935,36 @@ mod tests {
         s.tools.settings.color_main = [9, 8, 7];
         lasso_fill(s, &[[10.0, 10.0], [40.0, 10.0], [40.0, 40.0], [10.0, 40.0]]).unwrap();
         assert!(select_rect(s, [8.0, 8.0], [42.0, 42.0]));
+    }
+
+    /// 色が多すぎてクオリティ変形を使えないときは、理由を知らせて通常の変形にする。
+    #[test]
+    fn quality_falls_back_with_a_reason_when_colors_are_too_many() {
+        let mut s = Session::empty(8, 8);
+        s.open_document(crate::timeline::sample_document(4, (128, 64)).unwrap())
+            .unwrap();
+        let (w, h) = (128usize, 64usize);
+        let mut pixels = Vec::with_capacity(w * h * 4);
+        for i in 0..w * h {
+            pixels.extend_from_slice(&[(i >> 8) as u8, i as u8, 7, 255]);
+        }
+        {
+            let doc = &mut s.project.as_mut().unwrap().document;
+            let (frame, layer) = current_index(doc);
+            let rect = pma_core::image::Rect {
+                x: 0,
+                y: 0,
+                width: w,
+                height: h,
+            };
+            doc.write_drawing_patch_with_content(frame, layer, rect, &pixels, true)
+                .unwrap();
+        }
+        assert!(select_rect(&mut s, [0.0, 0.0], [128.0, 64.0]));
+        s.tools.settings.transform_quality = true;
+        let message = begin(&mut s, "free").unwrap().message.unwrap();
+        assert!(message.contains("4096色を超える"), "{message}");
+        assert!(!s.tools.transform.as_ref().unwrap().view().quality);
     }
 
     #[test]

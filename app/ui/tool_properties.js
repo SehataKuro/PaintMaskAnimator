@@ -144,6 +144,10 @@ export function createToolPropertiesPanel() {
   }
   add(box, check("transform_quality", "クオリティ（Tp_mask v0.7方式）", "色ごとに分離して変形し、中間色を作らずに再合成します。拡大・縮小・回転で線や塗りが崩れにくくなります。"), sel);
   add(box, el("div", { class: "pma-note", text: "色選択があるときは実線の太さを調整できます。" }), sel);
+  // クオリティ変形を選んでいても、変形する範囲の色が多すぎると通常の変形で描く
+  // （Qt 版は減色してから変形した。Tauri 版は減色せずに知らせる）。
+  add(box, el("div", { class: "pma-note pma-warn", text: "変形する範囲の色が4096色を超えるため、クオリティ方式を使わず通常の変形で描いています。" }),
+    (t, s, f) => sel(t, s, f) && !!s?.transform_quality && !!toolStore.view?.transform && !toolStore.view.transform.quality);
   // 実線の太さは、変形を始めたときに使用色パネルで色を選んでいたときだけ出す
   // （Qt の set_transform_line_colors_available）。
   const lineColors = (t, s, f) => f.isSelection && (toolStore.view?.transform?.line_colors ?? 0) > 0;
