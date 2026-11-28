@@ -306,6 +306,9 @@ def render(crates: list[Crate]) -> str:
     w("`webview2-com-sys` statically links `WebView2LoaderStatic.lib` from Microsoft's")
     w("WebView2 SDK (NuGet package `Microsoft.Web.WebView2`) into `PaintMaskAnimator.exe`.")
     w("")
+    # 2026-11-28 に webview2-com-sys 0.39.1 が組み込む SDK 1.0.3800.47 の nupkg の LICENSE.txt と
+    # 照らし合わせた。文言は同じ（違いは 13 行目の行末の空白と、終わりの改行の有無だけ）。
+    # webview2-com-sys を上げて SDK の版が変わったら、また照らし合わせる。
     w(_fence((TEXTS / "WebView2-SDK.txt").read_text(encoding="utf-8")))
     w("")
     w("The Windows installer also carries Microsoft's unmodified WebView2 Runtime")
