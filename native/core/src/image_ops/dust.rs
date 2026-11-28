@@ -5,7 +5,8 @@
 use super::{components4, finish, pack, unpack, PixelEdit};
 use crate::image::RgbaImage;
 use crate::Error;
-use std::collections::{BTreeSet, HashMap};
+use rustc_hash::FxHashMap;
+use std::collections::BTreeSet;
 
 /// ゴミ取りツールの処理の種類（`dust_mode` の値）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,7 +168,7 @@ fn fill_holes(
                 }
             }
         }
-        let mut counts: HashMap<u32, usize> = HashMap::new();
+        let mut counts: FxHashMap<u32, usize> = FxHashMap::default();
         for &index in &border {
             let rgb = &pixels[index * 4..index * 4 + 3];
             if let Some(colours) = selected {

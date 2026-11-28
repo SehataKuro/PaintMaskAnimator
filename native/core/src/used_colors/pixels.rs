@@ -94,23 +94,33 @@ pub fn scan_layer(document: &Document, layer: usize, cache: &mut ScanCache) -> R
             exceeded: *exceeded,
         });
     }
+    // 控えに無い絵（同じ世代は1度）を先にまとめて数える（[`crate::par`] で同時に）。
+    let mut missing: Vec<&RgbaImage> = Vec::new();
+    let mut queued = std::collections::HashSet::new();
+    for image in images.iter().flatten() {
+        let generation = image.generation();
+        if !cache.by_image.contains_key(&generation) && queued.insert(generation) {
+            missing.push(image);
+        }
+    }
+    let counted: HashMap<u64, Counted> = missing
+        .iter()
+        .map(|image| image.generation())
+        .zip(crate::par::map(&missing, |image| {
+            let colors = image_colors(image.rgba(), MAX_COLORS + 1);
+            let over = colors.len() > MAX_COLORS;
+            (colors[..colors.len().min(MAX_COLORS)].to_vec(), over)
+        }))
+        .collect();
     let mut all: Vec<Rgb> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut exceeded = false;
     for image in images.into_iter().flatten() {
         let generation = image.generation();
-        if !cache.by_image.contains_key(&generation) {
-            let colors = image_colors(image.rgba(), MAX_COLORS + 1);
-            let over = colors.len() > MAX_COLORS;
-            if cache.by_image.len() >= 512 {
-                cache.by_image.clear();
-            }
-            cache.by_image.insert(
-                generation,
-                (colors[..colors.len().min(MAX_COLORS)].to_vec(), over),
-            );
-        }
-        let (colors, over) = &cache.by_image[&generation];
+        let (colors, over) = match counted.get(&generation) {
+            Some(counted) => counted,
+            None => &cache.by_image[&generation],
+        };
         for &rgb in colors {
             if seen.insert(rgb) {
                 all.push(rgb);
@@ -119,6 +129,12 @@ pub fn scan_layer(document: &Document, layer: usize, cache: &mut ScanCache) -> R
         exceeded |= *over || all.len() > MAX_COLORS;
     }
     all.truncate(MAX_COLORS);
+    for (generation, counted) in counted {
+        if cache.by_image.len() >= 512 {
+            cache.by_image.clear();
+        }
+        cache.by_image.insert(generation, counted);
+    }
     if cache.by_layer.len() >= 128 {
         cache.by_layer.clear();
     }

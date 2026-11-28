@@ -399,3 +399,20 @@ fn lock_others_leaves_only_the_target_paintable() {
     assert!(p.lock_others(R).is_none());
     assert_eq!(p.unlock_all().unwrap().label, "マスクを全体ON");
 }
+
+#[test]
+fn parallel_and_sequential_scan_the_same_colors() {
+    use super::pixels::{scan_layer, ScanCache};
+    let document = crate::par::test_document(20, 12, &[1, 2, 2, 3, 4, 5, 6, 7, 8, 9]);
+    let run = || {
+        let mut cache = ScanCache::default();
+        let first = scan_layer(&document, 0, &mut cache).unwrap();
+        // 控えから引いても同じ。
+        let again = scan_layer(&document, 0, &mut cache).unwrap();
+        assert_eq!(first, again);
+        first
+    };
+    let (sequential, parallel) = crate::par::sequential_and_parallel(run);
+    assert!(!sequential.colors.is_empty());
+    assert_eq!(sequential, parallel);
+}

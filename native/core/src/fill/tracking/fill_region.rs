@@ -6,8 +6,8 @@ use crate::fill::session::{BucketState, Category, LocalOutcome, PrepareOptions};
 use crate::fill::target::{fill_target_mask, TargetColor};
 use crate::regions::{dilate, flood_fill};
 use crate::Error;
+use rustc_hash::FxHashMap;
 use std::borrow::Cow;
-use std::collections::HashMap;
 
 /// Python の `bucket_fill.TRACK_MAX_TRIES`。
 const TRACK_MAX_TRIES: usize = 8;
@@ -370,7 +370,7 @@ pub fn guess_target_categories(
     };
     let shifts = shift_candidates(before, rgba, previous, size, rect)?;
     let mut votes: Vec<(i32, f64)> = Vec::new();
-    let mut counts: HashMap<i32, usize> = HashMap::new();
+    let mut counts: FxHashMap<i32, usize> = FxHashMap::default();
     for (dy, dx) in shifts {
         let mut total = 0;
         let mut last = None;

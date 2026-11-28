@@ -1,6 +1,6 @@
 //! コマ間のずれと、領域周辺の色の一致を求める。
 use crate::{regions::dilate, Error};
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 pub(crate) mod fft;
 mod fill_region;
@@ -600,7 +600,7 @@ fn color_runs(
     colors: &mut [Colors],
     before: bool,
 ) {
-    let indices: HashMap<_, _> = colors
+    let indices: FxHashMap<_, _> = colors
         .iter()
         .enumerate()
         .map(|(i, c)| (c.label, i))
@@ -786,7 +786,7 @@ pub fn estimate_color_shifts(
     if count == 0 || previous.is_empty() || current.is_empty() {
         return Ok(vec![]);
     }
-    let mut frequencies = HashMap::new();
+    let mut frequencies = FxHashMap::default();
     for (pixel, &inside) in previous.chunks_exact(4).zip(region) {
         if inside == 0 {
             *frequencies.entry(rgba(pixel)).or_insert(0) += 1;
@@ -881,7 +881,7 @@ pub fn context_similarity(
         .rect()
         .translate(before_origin)
         .intersect(ts.rect().translate(after_origin));
-    let mut frequencies = HashMap::<u32, (u64, u64)>::new();
+    let mut frequencies = FxHashMap::<u32, (u64, u64)>::default();
     let (mut compared, mut same, mut intersection) = (0_u64, 0_u64, 0_u64);
     for y in shared.y0..shared.y1 {
         for x in shared.x0..shared.x1 {

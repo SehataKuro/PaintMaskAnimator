@@ -220,10 +220,12 @@ fn encode(
         let mut encoder = png::Encoder::new(&mut data, width, height);
         encoder.set_color(ColorType::Rgba);
         encoder.set_depth(BitDepth::Eight);
-        // 4見本・7回中央値: 合計1,023,553 bytes（Qt 1,033,200）。
-        // 線30.786ms/塗26.848ms/ノイズ43.767ms/4K線91.152ms。
-        // 全見本でQt以下。Level6〜9 / Upの候補では容量合計が最小。
-        encoder.set_deflate_compression(png::DeflateCompression::Level(7));
+        // 圧縮は flate2 の zlib-rs（pma-core の Cargo.toml）・Level 6・Up。
+        // 4見本（線・塗 1920x1080、点のノイズを足した塗、4K の線）・7回中央値で、
+        // 以前の miniz_oxide・Level 7 と比べて合計 +1.1%（1,406,775 bytes、前 1,390,887）、
+        // 時間は 11.6/10.8/52.8/28.5ms（前 19.2/18.7/196.6/54.1ms）。線・塗・4K の線は
+        // Qt 6（64,926/82,883/147,811 bytes）より小さい。zlib-rs の Level 7 は同じ大きさで遅い。
+        encoder.set_deflate_compression(png::DeflateCompression::Level(6));
         encoder.set_filter(png::Filter::Up);
         encoder.set_pixel_dims(dots_per_meter.map(|(xppu, yppu)| png::PixelDimensions {
             xppu,

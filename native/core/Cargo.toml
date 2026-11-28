@@ -6,18 +6,30 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 
+[features]
+default = []
+# 多くのコマ・絵への同じ計算（書き出し・すべてのコマへの操作・使用色・保存）を rayon で
+# 並列にする（`par`）。アプリと pma-io で有効にし、wasm では切る（1つずつ同じ結果を返す）。
+parallel = ["dep:rayon"]
+
 [dependencies]
-# PNG のデコード（段階3）。純 Rust（fdeflate・miniz_oxide）だけを使う。
+# PNG のデコード（段階3）とエンコード。純 Rust だけを使う（展開は fdeflate、圧縮は下の flate2）。
 png = "0.18.1"
 # .pman（ZIP）の読み取り（段階3-3）。deflate だけ。圧縮の実装は png と同じ
-# flate2 の純 Rust バックエンド（miniz_oxide）で、C ライブラリは入らない。
+# flate2（下の zlib-rs）で、C ライブラリは入らない。
 zip = { version = "9.6.1", default-features = false, features = ["deflate-flate2"] }
 # project.json の解釈（段階3-4）。値の型（serde_json::Value）として使う。純 Rust。
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # 追跡の相関（段階4-4b）。実数 FFT。純 Rust（rustfft）で C ライブラリは入らない。
 realfft = "3.5.1"
-# PSD の ZIP 圧縮チャンネル。zip と同じ純 Rust の miniz_oxide を使う。
-flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+# 圧縮の実装（PNG の符号化・.pman の project.json・PSD の ZIP 圧縮チャンネル）。png と zip も
+# 同じ flate2 を使うので、ここで zlib-rs（純 Rust の zlib）を選ぶとそちらにも効く。
+# miniz_oxide より PNG の符号化がおよそ2倍速い（測った数は project/png.rs）。C ライブラリは入らない。
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 # 画像の読み込み（JPEG）。純 Rust（SIMD は CPU の機能を実行時に選ぶ）で C ライブラリは入らない。
 kamadak-exif = "0.6.2"
 zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
+# 画素の色を数える・引く表（FxHashMap・FxHashSet）。並びに頼らない所だけで使う。
+rustc-hash = "2.1"
+# 並列の計算（機能 parallel のときだけ）。純 Rust。
+rayon = { version = "1.12", optional = true }

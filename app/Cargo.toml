@@ -19,8 +19,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # ファイルを開く・保存する窓（Apache-2.0 OR MIT。中で使う rfd は MIT）。
 tauri-plugin-dialog = "2.8"
-# 計算とデータ（Python・Qt に依存しない中身）。
-pma-core = { path = "../native/core" }
+# 計算とデータ（Python・Qt に依存しない中身）。parallel：すべてのコマへの操作・書き出し・
+# 使用色・保存を CPU の数だけ同時に計算する（rayon）。
+pma-core = { path = "../native/core", features = ["parallel"] }
 # 使用色パネル（colors.rs）：PMAG・置換色のファイルを選ぶ窓。
 rfd = "0.17"
 # 書き出しのファイル操作（連番・カットフォルダー・影素材・PSD、export.rs）。

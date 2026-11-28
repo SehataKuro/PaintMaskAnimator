@@ -29,6 +29,8 @@ pub mod map_colors;
 pub mod mask_transform;
 pub mod palette;
 pub mod palette_labels;
+/// 多くのコマ・絵への同じ計算の並列化（機能 `parallel`。無ければ1つずつ）。
+pub mod par;
 pub mod project;
 /// Qt 版で保存したワークスペースのパネル配置（dock_state）を読む。
 pub mod qt_dock_state;

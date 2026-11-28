@@ -24,9 +24,10 @@ use pma_core::reference_scan::Progress;
 use pma_core::tools::{bucket, scope};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 
 fn err(e: impl ToString) -> String {
@@ -181,7 +182,8 @@ enum Scoped {
 
 /// `cells` の絵へ `op` を別のスレッドでかけ、すべて済んでから Undo 1回（`label`）で書く。
 /// セルごとの変換（変えるときだけ新しい絵を返す）。
-type CellOp<'a> = dyn FnMut(scope::Cell, &RgbaImage) -> Result<Option<RgbaImage>, String> + 'a;
+/// 絵ごとに同時に計算する（pma-core の `par`）ので、`Fn + Sync`。
+type CellOp<'a> = dyn Fn(scope::Cell, &RgbaImage) -> Result<Option<RgbaImage>, String> + Sync + 'a;
 
 /// `op` は絵と番号を受け取り、変えるときだけ新しい絵を返す。
 fn run_over(
@@ -191,10 +193,11 @@ fn run_over(
     revision: (u64, u64),
     cells: &[scope::Cell],
     label: &'static str,
-    op: &mut CellOp<'_>,
+    op: &CellOp<'_>,
 ) -> Result<Scoped, String> {
-    let mut computed: HashMap<scope::Cell, RgbaImage> = HashMap::new();
-    let mut failure: Option<String> = None;
+    let computed: Mutex<HashMap<scope::Cell, RgbaImage>> = Mutex::new(HashMap::new());
+    // 失敗はセルの順で先のものを知らせる（同時に計算するので、起きた順ではない）。
+    let failures: Mutex<BTreeMap<scope::Cell, String>> = Mutex::new(BTreeMap::new());
     let mut working = doc.clone();
     let emitter = app.clone();
     let mut report = |done: usize, total: usize| {
@@ -209,27 +212,29 @@ fn run_over(
             cancel: Some(cancel),
         },
         |cell, image| {
-            if failure.is_some() {
+            if !failures.lock().unwrap().is_empty() {
                 return Ok(None);
             }
             match op(cell, image) {
                 Ok(Some(out)) => {
-                    computed.insert(cell, out);
+                    computed.lock().unwrap().insert(cell, out);
                 }
                 Ok(None) => {}
-                Err(e) => failure = Some(e),
+                Err(e) => {
+                    failures.lock().unwrap().insert(cell, e);
+                }
             }
             Ok(None)
         },
     )
     .map_err(err)?;
-    if let Some(e) = failure {
+    if let Some((_, e)) = failures.into_inner().unwrap().pop_first() {
         return Err(e);
     }
     if outcome.cancelled {
         return Ok(Scoped::Cancelled);
     }
-    if computed.is_empty() {
+    if computed.lock().unwrap().is_empty() {
         return Ok(Scoped::Done(0));
     }
     let cells = cells.to_vec();
@@ -241,7 +246,11 @@ fn run_over(
         s.edit_with(Some(label), |doc, _| {
             let outcome =
                 scope::apply_over_cells(doc, &cells, &mut Progress::default(), |cell, _| {
-                    Ok(computed.remove(&cell).map(|image| (image, 0)))
+                    Ok(computed
+                        .lock()
+                        .unwrap()
+                        .remove(&cell)
+                        .map(|image| (image, 0)))
                 })
                 .map_err(err)?;
             changed = outcome.changed_cells;
@@ -377,7 +386,7 @@ pub fn layer_binarize_run(
             revision,
             &cells,
             "2値化",
-            &mut |_, image| {
+            &|_, image| {
                 let premul =
                     import_image::to_premultiplied(image.width(), image.height(), image.rgba())
                         .map_err(err)?;
@@ -515,7 +524,7 @@ pub fn layer_reconvert_run(app: AppHandle, request: ImageRequest) -> Result<(), 
             revision,
             &cells,
             "再変換",
-            &mut |cell, _| {
+            &|cell, _| {
                 let Some(number) = number_of(cell) else {
                     return Ok(None);
                 };
