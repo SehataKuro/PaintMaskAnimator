@@ -16,7 +16,7 @@ from PySide6.QtGui import QColor, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 import pma_native as native  # noqa: E402
-from compact_compare import assert_same, qt_neon_only  # noqa: E402
+from compact_compare import assert_rgba_close, assert_same, qt_neon_only  # noqa: E402
 from image_edit_helpers import edit_qimage  # noqa: E402
 from paintmaskanimator import config, cut_folder as cf, imaging  # noqa: E402
 from paintmaskanimator import project_io  # noqa: E402
@@ -156,10 +156,18 @@ def test_cut_folder_export_matches(window, tmp_path, image_format, write_timeshe
         rust_file = rust_folder / relative
         if python_file.is_dir():
             continue
+        rust_bytes, python_bytes = rust_file.read_bytes(), python_file.read_bytes()
+        # x86 の Qt は半透明の画素の戻しの丸めが違う（compact_compare を参照）。
         if python_file.suffix == ".png":
-            assert_same(_pixels(QImage(str(rust_file))), _pixels(QImage(str(python_file))), relative)
+            assert_rgba_close(
+                _pixels(QImage(str(rust_file))), _pixels(QImage(str(python_file))), relative)
+        elif python_file.suffix == ".tga":
+            # 見出し（大きさ・ビット数・向き・ID）は同じ。その後ろは非圧縮の BGRA の画素。
+            start = 18 + python_bytes[0]
+            assert_same(rust_bytes[:start], python_bytes[:start], f"{relative} の見出し")
+            assert_rgba_close(rust_bytes[start:], python_bytes[start:], relative)
         else:
-            assert rust_file.read_bytes() == python_file.read_bytes(), relative
+            assert_same(rust_bytes, python_bytes, relative)
 
 
 @pytest.mark.parametrize("fmt", ["xdts", "tdts"])

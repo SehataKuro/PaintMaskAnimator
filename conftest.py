@@ -340,3 +340,34 @@ def _tidy_up_leftover_main_windows():
         reference for reference in _known_windows
         if (window := reference()) is not None and isValid(window)
     ]
+
+
+_LONG = 512
+
+
+def _summarise(left, right):
+    """長いバイト列・並びの違いを短く言う（difflib の差分を作らせない）。"""
+    if len(left) != len(right):
+        return [f"長さ {len(left)} != {len(right)}"]
+    first = next(i for i, (a, b) in enumerate(zip(left, right)) if a != b)
+    count = sum(1 for a, b in zip(left, right) if a != b)
+    return [f"長さ {len(left)}、違う所 {count} 個（最初は [{first}] {left[first]!r} != {right[first]!r}）"]
+
+
+def pytest_assertrepr_compare(config, op, left, right):
+    """大きなデータの ``==`` が違うときは、短い報告だけにする。
+
+    pytest は違う並びの差分を difflib で作る。画像の数 MB のバイト列だとそれに何時間も
+    かかり、CI がどのテストで落ちたかも残さずに止まって見える（2026-11-29 の x86 の CI）。
+    """
+    if op != "==":
+        return None
+    kinds = (bytes, bytearray, list, tuple)
+    if not (isinstance(left, kinds) and isinstance(right, kinds)):
+        return None
+    if max(len(left), len(right)) <= _LONG:
+        return None
+    try:
+        return [f"{type(left).__name__} == {type(right).__name__} が違う"] + _summarise(left, right)
+    except Exception:  # 要素どうしの比べ方が特殊なもの（numpy の配列など）は pytest に任せる
+        return None

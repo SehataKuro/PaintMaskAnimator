@@ -148,6 +148,8 @@ jobs:
           - os: macos-latest
             python-version: "3.11"
     runs-on: ${{ matrix.os }}
+    # 固まったテストで 6 時間（GitHub の既定）待たないように。ふだんは 15 分ほど。
+    timeout-minutes: 45
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONIOENCODING: utf-8
@@ -166,6 +168,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONIOENCODING: utf-8

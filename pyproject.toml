@@ -56,6 +56,8 @@ testpaths = ["tests"]
 # A test stuck on a modal dialog or event loop otherwise hangs with no output;
 # this dumps every thread's stack so the culprit is visible.
 faulthandler_timeout = 120
+# 120 秒を超えたテストは、止まった場所を書き出して終わる（CI が 6 時間止まらないように）。
+faulthandler_exit_on_timeout = true
 markers = [
     "e2e: 実イベントでUIを操作するエンドツーエンドのシナリオテスト",
 ]
