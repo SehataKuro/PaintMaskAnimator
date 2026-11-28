@@ -21,7 +21,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from compact_compare import assert_same
+from compact_compare import assert_rgba_close, assert_tree_close
 from paintmaskanimator import constants
 from paintmaskanimator.clip_animation import ClipImportError, _CelRenderer, read_clip_animation
 from paintmaskanimator.main_window import MainWindow
@@ -174,7 +174,7 @@ def test_cel_compositing_matches_python(qapp, seed):
     result = _render_both(state["rows"], state["rasters"], cel, width, height)
     if result is not None:
         expected, actual = result
-        assert_same(actual, expected, f"seed {seed}")
+        assert_rgba_close(actual, expected, f"seed {seed}")
 
 
 def test_missing_render_raster_reports_the_same_message(qapp):
@@ -392,7 +392,8 @@ def _compare_read(expected, actual):
         assert keys == [(key.frame, key.tag) for key in layer.keys]
         assert [tag for tag, _ in cels] == list(layer.cell_images)
         for tag, image in cels:
-            assert_same(image.rgba_bytes(), PmaImage(layer.cell_images[tag])._image.rgba_bytes(), tag)
+            assert_rgba_close(
+                image.rgba_bytes(), PmaImage(layer.cell_images[tag])._image.rgba_bytes(), tag)
 
 
 @pytest.mark.parametrize("seed", range(24))
@@ -488,7 +489,7 @@ def test_clip_import_document_matches_qt(window, tmp_path, seed):
     assert window.importer.clip_animation(path, confirm_replace=False)
     message = window.statusBar().currentMessage()
     document, kept, archived = core.clip_animation_document(str(path), True, replaced)
-    assert _graph(document) == _graph(window.canvas._document._live()["core"])
+    assert_tree_close(_graph(document), _graph(window.canvas._document._live()["core"]))
     if kept:
         assert f" {kept}セルを色塗り前の初期状態として保持しました。" in message
     else:
@@ -500,7 +501,7 @@ def test_clip_import_document_matches_qt(window, tmp_path, seed):
     # 読み込んだ文書を置き換える（保持のコマの旧入力の空の絵は前の文書の大きさ）。
     assert window.importer.clip_animation(path, confirm_replace=False)
     document, _, _ = core.clip_animation_document(str(path), True, (width, height))
-    assert _graph(document) == _graph(window.canvas._document._live()["core"])
+    assert_tree_close(_graph(document), _graph(window.canvas._document._live()["core"]))
 
 
 def test_clip_line_art_initial_state_matches_qt(window, tmp_path):
@@ -523,7 +524,7 @@ def test_clip_line_art_initial_state_matches_qt(window, tmp_path):
     assert window.initial_state.import_clip_line_art(line_art) > 0
     count, missing = core.clip_line_art(rust, str(line_art))
     assert (count, missing) == (3, 1)
-    assert _graph(rust) == _graph(window.canvas._document._live()["core"])
+    assert_tree_close(_graph(rust), _graph(window.canvas._document._live()["core"]))
 
 
 def test_clip_line_art_rejects_duplicate_folders_and_other_sizes(window, tmp_path):

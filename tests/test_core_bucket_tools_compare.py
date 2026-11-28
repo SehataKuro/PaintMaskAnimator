@@ -21,6 +21,7 @@ from PySide6.QtCore import QPoint, QPointF
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication
 
+from compact_compare import rgba_close
 from paintmaskanimator import bucket_fill, constants, imaging
 from paintmaskanimator.document import create_drawing
 from paintmaskanimator.document_live import _live_of
@@ -141,13 +142,13 @@ def _selection(window):
 
 
 def _assert_same(expected, actual):
-    """文書のグラフ（位置の内容の印など）と全画像の画素が同じ。"""
+    """文書のグラフ（位置の内容の印など）と全画像の画素が同じ（x86 の半透明の丸めの差は許す）。"""
     expected_graph, expected_images = expected.to_graph()
     actual_graph, actual_images = actual.to_graph()
     assert json.loads(actual_graph) == json.loads(expected_graph)
     assert len(actual_images) == len(expected_images)
     for index, (a, e) in enumerate(zip(actual_images, expected_images)):
-        if a.rgba_bytes() != e.rgba_bytes():
+        if not rgba_close(a.rgba_bytes(), e.rgba_bytes()):
             got = np.frombuffer(a.rgba_bytes(), np.uint8).reshape(a.height, a.width, 4)
             want = np.frombuffer(e.rgba_bytes(), np.uint8).reshape(e.height, e.width, 4)
             ys, xs = np.nonzero(np.any(got != want, axis=2))
