@@ -197,7 +197,7 @@ mod tests {
     use super::*;
 
     fn png(path: &Path) {
-        let data = pma_core::export::png_bytes(1, 1, &[1, 2, 3, 255]).unwrap();
+        let data = pma_core::export::png_bytes(1, 1, &[1, 2, 3, 255], Default::default()).unwrap();
         std::fs::write(path, data).unwrap();
     }
 

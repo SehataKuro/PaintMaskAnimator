@@ -38,6 +38,13 @@ const EXTRA_EN = {
   サードパーティコンポーネント: "Third-party components",
   "ほか Rust の crate（MIT・Apache-2.0・MPL-2.0 など）。一覧とライセンス全文は、配布物に同梱の THIRD_PARTY_LICENSES.md（macOS はアプリの Contents/Resources、Windows はインストール先のフォルダー）を参照してください。":
     "and other Rust crates (MIT, Apache-2.0, MPL-2.0 and others). For the full list and licence texts, see THIRD_PARTY_LICENSES.md in the distribution (on macOS in the app's Contents/Resources, on Windows in the install folder).",
+  // 環境設定：書き出しの色の印。
+  書き出しの色: "Export colour",
+  "書き出す画像に sRGB のカラープロファイルを埋め込む": "Embed an sRGB colour profile in exported images",
+  "一般的な商業アニメの制作では、セルにカラープロファイルを入れないのが普通です。入れると、受け取った側のソフトの設定によっては色の値が変わることがあります。必要なときだけオンにしてください。":
+    "In typical commercial anime production, cels carry no colour profile. With a profile, the receiving software may change the colour values, depending on its settings. Turn this on only when you need it.",
+  "オンにすると、PNG と PSD の書き出しに sRGB の印が付きます。画素の値は変わりません。TGA はカラープロファイルを入れられないので、印は付きません。":
+    "When on, exported PNG and PSD files are tagged as sRGB. Pixel values do not change. TGA cannot hold a colour profile, so TGA files stay untagged.",
 };
 
 export function tr(text, values) {

@@ -45,6 +45,8 @@ pub const LAYOUT_PAPERS: &str = "layout_papers";
 pub const LAYOUT_PAPER_LAST: &str = "layout_paper_last";
 pub const PRESSURE_PRESETS: &str = "pressure_presets";
 pub const PRESSURE_ACTIVE: &str = "pressure_active_preset";
+/// Tauri の版で足した設定：書き出す画像に sRGB のカラープロファイルを埋め込む（既定はしない）。
+pub const EXPORT_SRGB_PROFILE: &str = "export_embed_srgb_profile";
 /// Qt 版から写した印（写した元のファイル）。
 pub const MIGRATED_FROM: &str = "migrated_from_qt";
 
@@ -213,6 +215,15 @@ impl Prefs {
         }
     }
 
+    /// 書き出しの色の印（環境設定がオンなら sRGB、既定は印なし）。
+    pub fn export_color_tag(&self) -> pma_core::export::ColorTag {
+        if self.flag(EXPORT_SRGB_PROFILE, false) {
+            pma_core::export::ColorTag::Srgb
+        } else {
+            pma_core::export::ColorTag::Untagged
+        }
+    }
+
     pub fn tool_hold_ms(&self) -> i64 {
         self.clamped(TOOL_HOLD_MS, DEFAULT_TOOL_HOLD_MS, TOOL_HOLD_MS_RANGE)
     }
@@ -327,6 +338,7 @@ impl Prefs {
                 "brush",
             ),
             keep_initial_state_on_cut_folder: self.flag(KEEP_INITIAL_STATE, false),
+            export_embed_srgb_profile: self.flag(EXPORT_SRGB_PROFILE, false),
             autosave_enabled: self.autosave_enabled(),
             autosave_interval_minutes: self.autosave_interval_minutes(),
             check_updates_automatically: self.flag(AUTO_UPDATE_CHECK, true),
@@ -402,7 +414,8 @@ impl Prefs {
             | KEEP_INITIAL_STATE
             | AUTO_UPDATE_CHECK
             | TOOL_HOLD_ENABLED
-            | BACKGROUND_CHECKER_ENABLED => Value::Bool(value.as_bool().ok_or_else(bad)?),
+            | BACKGROUND_CHECKER_ENABLED
+            | EXPORT_SRGB_PROFILE => Value::Bool(value.as_bool().ok_or_else(bad)?),
             AUTOSAVE_INTERVAL | UNDO_STEPS | UNDO_MEMORY | TOOL_HOLD_MS => {
                 json!(python_int(&value).ok_or_else(bad)?)
             }
@@ -481,6 +494,7 @@ pub struct Resolved {
     pub time_display_mode: String,
     pub background_color_tool: String,
     pub keep_initial_state_on_cut_folder: bool,
+    pub export_embed_srgb_profile: bool,
     pub autosave_enabled: bool,
     pub autosave_interval_minutes: i64,
     pub check_updates_automatically: bool,
@@ -612,6 +626,20 @@ mod tests {
         assert_eq!(r.background_checker_color, "#ffffff");
         assert_eq!(r.map_color_palette[0], "#e6194b");
         assert_eq!(r.display_shrink_mode, "nearest");
+        assert!(!r.export_embed_srgb_profile);
+        assert_eq!(p.export_color_tag(), pma_core::export::ColorTag::Untagged);
+    }
+
+    #[test]
+    fn export_srgb_profile_switch() {
+        let mut p = Prefs::in_memory(json!({}));
+        p.set_checked(EXPORT_SRGB_PROFILE, json!(true)).unwrap();
+        assert_eq!(p.get(EXPORT_SRGB_PROFILE), Some(&json!(true)));
+        assert!(p.resolved().export_embed_srgb_profile);
+        assert_eq!(p.export_color_tag(), pma_core::export::ColorTag::Srgb);
+        assert!(p.set_checked(EXPORT_SRGB_PROFILE, json!("yes")).is_err());
+        p.set_checked(EXPORT_SRGB_PROFILE, json!(false)).unwrap();
+        assert_eq!(p.export_color_tag(), pma_core::export::ColorTag::Untagged);
     }
 
     #[test]

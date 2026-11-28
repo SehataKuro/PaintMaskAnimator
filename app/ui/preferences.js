@@ -100,6 +100,9 @@ export async function preferencesDialog(ctx, section = "general") {
       hint(tr("描画ツール以外で背景色のショートカット（E）を押したときに使います。")),
       [tr("初期状態"), check(tr("カットフォルダー・連番画像の読み込みは常に色塗り前の初期状態として保存する"), prefs.keep_initial_state_on_cut_folder, (v) => set("keep_initial_state_on_cut_folder", v))],
       hint(tr("初期状態として保存すると自動色塗りの精度が上がります。外すと、読み込みのたびに保存するか尋ねます。")),
+      [tr("書き出しの色"), check(tr("書き出す画像に sRGB のカラープロファイルを埋め込む"), prefs.export_embed_srgb_profile, (v) => set("export_embed_srgb_profile", v))],
+      hint(tr("一般的な商業アニメの制作では、セルにカラープロファイルを入れないのが普通です。入れると、受け取った側のソフトの設定によっては色の値が変わることがあります。必要なときだけオンにしてください。")),
+      hint(tr("オンにすると、PNG と PSD の書き出しに sRGB の印が付きます。画素の値は変わりません。TGA はカラープロファイルを入れられないので、印は付きません。")),
       [tr("自動保存"), check(tr("自動保存する"), prefs.autosave_enabled, async (v) => {
         await set("autosave_enabled", v);
         enable(interval, v);
