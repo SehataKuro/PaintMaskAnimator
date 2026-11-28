@@ -15,6 +15,7 @@ import pytest
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from compact_compare import qt_neon_only
 from paintmaskanimator import config, constants, timesheet_file
 from paintmaskanimator.main_window import MainWindow
 from pma_native import pma_native as core
@@ -99,6 +100,7 @@ def _random_folder(root, rng):
 
 
 @pytest.mark.parametrize("seed", range(16))
+@qt_neon_only
 def test_cut_folder_document_matches_qt(window, tmp_path, seed):
     rng = random.Random(3100 + seed)
     root = tmp_path / f"cut{seed}"

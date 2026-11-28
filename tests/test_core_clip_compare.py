@@ -21,7 +21,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from compact_compare import assert_rgba_close, assert_tree_close
+from compact_compare import assert_rgba_close, assert_tree_close, qt_neon_only
 from paintmaskanimator import constants
 from paintmaskanimator.clip_animation import ClipImportError, _CelRenderer, read_clip_animation
 from paintmaskanimator.main_window import MainWindow
@@ -471,6 +471,7 @@ def window(qapp, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("seed", range(16))
+@qt_neon_only
 def test_clip_import_document_matches_qt(window, tmp_path, seed):
     rng = random.Random(2000 + seed)
     width, height = rng.randint(1, 7), rng.randint(1, 4)

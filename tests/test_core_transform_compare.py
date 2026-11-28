@@ -19,6 +19,7 @@ from PySide6.QtGui import QImage, QPainter, QTransform  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import pma_native  # noqa: E402
+from compact_compare import qt_neon_only  # noqa: E402
 from paintmaskanimator import imaging  # noqa: E402
 from paintmaskanimator.canvas import PaintCanvas  # noqa: E402
 from paintmaskanimator.pma_image import as_qimage  # noqa: E402
@@ -81,6 +82,7 @@ def _matrix_values(t: QTransform):
     return [t.m11(), t.m12(), t.m13(), t.m21(), t.m22(), t.m23(), t.m31(), t.m32(), t.m33()]
 
 
+@qt_neon_only
 def test_painter_draw_image_matches_qpainter(app):
     rng = random.Random(7)
     for case in range(400):

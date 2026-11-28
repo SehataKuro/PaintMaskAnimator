@@ -18,6 +18,7 @@ import pytest
 from PySide6.QtCore import QRect
 from PySide6.QtWidgets import QApplication
 
+from compact_compare import qt_neon_only
 from paintmaskanimator import replacement_sets
 from paintmaskanimator.color_chart import (
     assign_chart_tag,
@@ -162,6 +163,7 @@ def test_remap_inside_mask_only():
 # ---- 色相・彩度・明度 ----------------------------------------------------------
 
 
+@qt_neon_only
 def test_hsv_shift_matches_qcolor(qapp):
     rng = np.random.default_rng(3)
     rgbs = [tuple(int(v) for v in rng.integers(0, 256, 3)) for _ in range(3000)]

@@ -27,6 +27,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox  # noqa: E4
 import pma_native as native  # noqa: E402
 from pma_native.pma_native import import_composite_psd, import_read_psd  # noqa: E402
 from image_edit_helpers import edit_qimage  # noqa: E402
+from compact_compare import qt_neon_only  # noqa: E402
 from paintmaskanimator import config, constants, imaging, movie_slate  # noqa: E402
 from paintmaskanimator.constants import OUTSIDE_MARGIN  # noqa: E402
 from paintmaskanimator.document_live import _live_of  # noqa: E402
@@ -221,6 +222,7 @@ def _assert_psd_round_trip(window):
     return psd
 
 
+@qt_neon_only
 def test_psd_round_trip(window):
     _build(window)
     psd = _assert_psd_round_trip(window)
@@ -228,6 +230,7 @@ def test_psd_round_trip(window):
 
 
 @pytest.mark.parametrize("hidden, opacity", [(0, 0.3), (1, 0.0), (None, 1.0)])
+@qt_neon_only
 def test_psd_hidden_layer_and_opacity_variants(window, hidden, opacity):
     _build(window)
     layers = window.canvas.frames[0].layers
@@ -245,6 +248,7 @@ def test_psd_without_keys(window, monkeypatch, tmp_path, messages):
     assert native.export_psd_bytes(_core(window)) is None
 
 
+@qt_neon_only
 def test_psd_names_qt_cannot_encode(window, monkeypatch, tmp_path, messages):
     """日本語の名前：Qt 版（psd-tools）は書けない。Rust 版は Unicode の名前で書く。"""
     _build(window, names=("線画", "B", "C"))

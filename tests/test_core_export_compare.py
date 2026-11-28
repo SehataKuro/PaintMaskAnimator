@@ -16,7 +16,7 @@ from PySide6.QtGui import QColor, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 import pma_native as native  # noqa: E402
-from compact_compare import assert_same  # noqa: E402
+from compact_compare import assert_same, qt_neon_only  # noqa: E402
 from image_edit_helpers import edit_qimage  # noqa: E402
 from paintmaskanimator import config, cut_folder as cf, imaging  # noqa: E402
 from paintmaskanimator import project_io  # noqa: E402
@@ -231,6 +231,7 @@ def _write_image(path, rgba, fmt):
     # zune-jpeg と Qt（libjpeg-turbo）は色差の補間が違い、画素が最大 ±11 ずれる。
     pytest.param("jpg", marks=pytest.mark.xfail(strict=True, reason="JPEG の展開が libjpeg と違う")),
 ])
+@qt_neon_only
 def test_image_import_matches(window, tmp_path, fmt):
     canvas = window.canvas
     rng = np.random.default_rng(11)

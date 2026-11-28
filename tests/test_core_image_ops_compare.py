@@ -18,6 +18,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import pma_native  # noqa: E402
+from compact_compare import qt_neon_only  # noqa: E402
 from paintmaskanimator import hsv_adjust_dialog, imaging  # noqa: E402
 from paintmaskanimator import main_window_line_ops as line_ops_module  # noqa: E402
 from paintmaskanimator.main_window_line_ops import LineOpsController  # noqa: E402
@@ -182,6 +183,7 @@ def _python_dust(rgba, mode, size, selected, monkeypatch):
 
 
 @pytest.mark.parametrize("mode", ["despeckle", "fill_holes", "line_noise"])
+@qt_neon_only
 def test_dust_matches_python(app, monkeypatch, mode):
     rng = random.Random(hash(mode) & 0xFFFF)
     for case in range(220):
@@ -337,6 +339,7 @@ def _selection(rng, rgba):
     return selection, (selection.astype(np.uint8).tobytes(), (width, height))
 
 
+@qt_neon_only
 def test_palette_replacements_match_python(app):
     rng = random.Random(22)
     for case in range(300):
@@ -366,6 +369,7 @@ def test_palette_replacements_match_python(app):
         _assert_edit(result, rgba, runner.stored if changed else None, counted.get("pixels", 0))
 
 
+@qt_neon_only
 def test_hsv_shift_matches_qcolor(app):
     rng = random.Random(23)
     for _ in range(40000):

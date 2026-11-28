@@ -13,6 +13,7 @@ aarch64（NEON）の道と丸めが違う。Rust は NEON の道に合わせた�
 import platform
 
 import numpy as np
+import pytest
 
 QT_NEON = platform.machine().lower() in ("arm64", "aarch64")
 # x86 の Qt で、半透明の画素の RGB に許すずれ。
@@ -71,3 +72,11 @@ def assert_tree_close(actual, expected, path="文書"):
         assert_rgba_close(actual, expected, path)
     elif actual != expected:
         raise AssertionError(f"{path}: {actual!r} != {expected!r}")
+
+
+# x86 では、ずれが半透明の画素の RGB に収まらない比べ合わせを飛ばす。
+qt_neon_only = pytest.mark.skipif(
+    not QT_NEON,
+    reason="x86 の Qt は FMA の有無・SSE の丸め・標本の位置が aarch64 と違い、"
+    "不透明の画素や位置までずれる。Rust は CPU で変わらない aarch64 の結果に合わせた",
+)
