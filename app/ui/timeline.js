@@ -25,8 +25,9 @@ const HANDLE_HIT = 6;
 const CHEVRON_WIDTH = 18;
 const MARKER_WIDTH = 50;
 
-// theme.py の dark の色。
-const C = {
+// theme.py の色。テーマの変数（theme.css）から読み、テーマが変わったら読み直す（pma-theme）。
+// 読めないとき（テーマを付ける前）は dark の色。
+const DARK = {
   window: "#22252b",
   surface: "#2b2f37",
   surfaceAlt: "#31363f",
@@ -46,8 +47,38 @@ const C = {
   uncreated: "#292d34",
   tween: "#4a2747",
   tweenText: "#f0a8e8",
-  genga: "rgb(230,120,20)",
 };
+const VARS = {
+  window: "--window",
+  surface: "--surface",
+  surfaceAlt: "--surface-alt",
+  border: "--border",
+  text: "--text",
+  muted: "--text-muted",
+  accent: "--accent",
+  selection: "--selection",
+  warning: "--warning",
+  error: "--error",
+  key: "--tl-key",
+  keyText: "--tl-key-text",
+  hold: "--tl-hold",
+  sheetKey: "--tl-sheet-key",
+  sheetKeyText: "--tl-sheet-key-text",
+  sheetHold: "--tl-sheet-hold",
+  uncreated: "--tl-uncreated",
+  tween: "--tl-tween",
+  tweenText: "--tl-tween-text",
+};
+function readPalette() {
+  const style = getComputedStyle(document.documentElement);
+  const c = { genga: "rgb(230,120,20)" };
+  for (const [key, name] of Object.entries(VARS)) {
+    const value = style.getPropertyValue(name).trim();
+    c[key] = /^#[0-9a-f]{6}$/i.test(value) ? value : DARK[key];
+  }
+  return c;
+}
+let C = readPalette();
 
 const FONT = '-apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif';
 const IS_MAC = /Mac/.test(navigator.platform);
@@ -349,6 +380,11 @@ export function createTimelinePanel({ invoke }) {
   }
 
   // ---- 描画 ----
+  window.addEventListener("pma-theme", () => {
+    C = readPalette();
+    requestDraw();
+  });
+
   function requestDraw() {
     if (drawQueued) return;
     drawQueued = true;

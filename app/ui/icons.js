@@ -64,8 +64,27 @@ export const PATHS = {
   "error": "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"m9 9 6 6M15 9l-6 6\"/>",
 };
 
-/// アイコンの SVG の文字列。color は線の色、accent は差し色。
-export function iconSvg(name, color = "currentColor", accent = "#4d8bff") {
+/// 今のアクセントカラー（shell.js が <html> に付ける --accent）。Qt の icons.py も
+/// テーマのアクセントで差し色を塗る。
+function currentAccent() {
+  const value = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+  return /^#[0-9a-f]{6}$/i.test(value) ? value : "#4d8bff";
+}
+
+/// アイコンの SVG の文字列。color は線の色、accent は差し色（省くと今のアクセントカラー）。
+export function iconSvg(name, color = "currentColor", accent = currentAccent()) {
   const body = (PATHS[name] ?? "").replaceAll("currentColor", color).replaceAll("ACCENT", accent);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" ${STROKE.replaceAll("currentColor", color)}>${body}</svg>`;
+}
+
+// setIcon で付けたアイコンは、テーマ・アクセントが変わったら塗り直す。
+const tracked = new Map();
+window.addEventListener("pma-theme", () => {
+  for (const [node, name] of tracked) node.innerHTML = iconSvg(name);
+});
+
+/// node にアイコンを入れ、テーマが変わったら塗り直す（ずっと残るボタン用）。
+export function setIcon(node, name) {
+  node.innerHTML = iconSvg(name);
+  tracked.set(node, name);
 }

@@ -8,7 +8,7 @@
 //
 // メニューの項目（a_silhouette・a_preview_map・a_exposure_toggle・a_channel_*）は shell.js が
 // `pma-action` の事件で出すので、ここで preventDefault して受ける。
-import { iconSvg } from "./icons.js";
+import { setIcon } from "./icons.js";
 import { setTip } from "./tooltip.js";
 import { message, toast } from "./dialogs.js";
 import { showMenu } from "./color_state.js";
@@ -81,7 +81,7 @@ function iconButton(icon, tip, { checkable = false } = {}) {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "cv-icon";
-  b.innerHTML = iconSvg(icon);
+  setIcon(b, icon);
   b.tabIndex = -1; // Qt の NoFocus（キーはキャンバスへ）
   if (checkable) b.setAttribute("aria-pressed", "false");
   setTip(b, tip);

@@ -20,6 +20,29 @@ const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const FIRST_CHECK_DELAY_MS = 4000;
 const RECHECK_HOURS = 6;
 
+// theme.DEFAULT_ACCENT。OS のアクセントカラーが読めないときに使う。
+const DEFAULT_ACCENT = "#2f6fed";
+
+function hexRgb(hex) {
+  const n = parseInt(String(hex).replace("#", "").slice(0, 6), 16) || 0;
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/// theme._mix：a を ratio、b を 1 - ratio の割合で混ぜる。
+export function mixHex(a, b, ratio) {
+  const ca = hexRgb(a);
+  const cb = hexRgb(b);
+  return `#${ca.map((v, i) => Math.round(v * ratio + cb[i] * (1 - ratio)).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/// theme._contrast_text：背景の上で読みやすい黒か白。
+export function contrastText(background) {
+  const lin = (c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = hexRgb(background);
+  const level = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  return 1.05 / (level + 0.05) >= (level + 0.05) / 0.05 ? "#ffffff" : "#000000";
+}
+
 // タイムラインの操作は、タイムラインのパネルのボタンを押して行う（パネルが自分の表示を合わせる）。
 const TIMELINE_BUTTONS = {
   a_tl_add_exposure: "コマを伸ばす",
@@ -58,11 +81,20 @@ export async function initShell({ invoke, listen, hooks, startup }) {
     const root = document.documentElement;
     root.dataset.theme = name;
     root.dataset.platform = info.platform;
-    if (prefs.accent && prefs.accent !== "system") root.style.setProperty("--accent", prefs.accent);
-    else root.style.removeProperty("--accent");
+    // theme._build_palette：アクセントから、上の字・押した色・選んだ所の色を作る。
+    // 「システムに合わせる」は OS のアクセントカラー（読めなければ Qt と同じ既定の青）。
+    for (const key of ["--accent", "--accent-text", "--accent-hover", "--selection"]) root.style.removeProperty(key);
+    const accent = prefs.accent && prefs.accent !== "system" ? prefs.accent : info.system_accent || DEFAULT_ACCENT;
+    const style = getComputedStyle(root);
+    root.style.setProperty("--accent", accent);
+    root.style.setProperty("--accent-text", contrastText(accent));
+    root.style.setProperty("--accent-hover", mixHex(accent, style.getPropertyValue("--window").trim(), 0.82));
+    root.style.setProperty("--selection", mixHex(accent, style.getPropertyValue("--surface").trim(), 0.28));
     setLayoutTheme(name);
     const dock = document.getElementById("dock");
     if (dock) dock.className = `dockview-theme-${name}`;
+    // 絵で描く部品（タイムライン・アイコン）は、この知らせで色を読み直して描き直す。
+    window.dispatchEvent(new CustomEvent("pma-theme"));
   }
   dark?.addEventListener?.("change", applyTheme);
   applyTheme();

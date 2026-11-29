@@ -2,20 +2,38 @@
    shell.js が <html data-theme="light|dark" data-platform="macos|…"> と --accent を付ける。
    ここで決めた色は、外枠の窓（環境設定・ショートカット・ヒストリーなど）と、地の部分に使う。 */
 
+/* 色の名前は Qt の theme.PALETTES と同じ。--accent・--accent-text・--accent-hover・--selection は
+   shell.js がアクセントカラーから計算して <html> に直接付ける（theme._build_palette）。
+   ここの値は、それが付く前の既定。--text-soft・--text-disabled・--border-strong は Web 版で足した
+   中間の色。タイムラインの升目の色（--tl-*）は timeline.js が読んで描く。 */
 :root, :root[data-theme="dark"] {
   --window: #22252b;
   --surface: #2b2f37;
   --surface-alt: #31363f;
   --border: #3c424c;
+  --border-strong: #5a616c;
   --text: #e6e9ee;
+  --text-soft: #c9ced6;
   --text-muted: #9aa2ad;
+  --text-disabled: #6b727c;
   --accent: #4d8bff;
   --accent-text: #ffffff;
+  --accent-hover: #3f79e6;
   --hover: #3a404a;
   --selection: #33507f;
   --statusbar: #1d2025;
+  --success: #4cc47c;
   --warning: #e0a63a;
   --error: #ff6b6b;
+  --tl-key: #16445a;
+  --tl-key-text: #8ed8f5;
+  --tl-hold: #213c49;
+  --tl-sheet-key: #594514;
+  --tl-sheet-key-text: #ffd86a;
+  --tl-sheet-hold: #463b21;
+  --tl-uncreated: #292d34;
+  --tl-tween: #4a2747;
+  --tl-tween-text: #f0a8e8;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -23,14 +41,28 @@
   --surface: #ffffff;
   --surface-alt: #eceef1;
   --border: #d3d7de;
+  --border-strong: #aab0b9;
   --text: #1f2329;
+  --text-soft: #3d434b;
   --text-muted: #6b7280;
+  --text-disabled: #a3a9b1;
   --accent: #2f6fed;
+  --accent-hover: #245ad0;
   --hover: #e4e8ef;
   --selection: #cfe0ff;
   --statusbar: #ffffff;
+  --success: #1a8a4a;
   --warning: #b8730a;
   --error: #c62828;
+  --tl-key: #bfe7f4;
+  --tl-key-text: #0d6694;
+  --tl-hold: #d9f0f7;
+  --tl-sheet-key: #ffe08a;
+  --tl-sheet-key-text: #795300;
+  --tl-sheet-hold: #fff1b8;
+  --tl-uncreated: #f5f5f5;
+  --tl-tween: #f1dcef;
+  --tl-tween-text: #8a2f84;
   color-scheme: light;
 }
 :root[data-platform="macos"][data-theme="light"] {
@@ -53,27 +85,14 @@
   --hover: #3a3a3c;
   --statusbar: #1e1e1e;
 }
+/* チェック・ラジオ・スライダーなど OS の部品も、アクセントカラーで塗る。 */
+:root { accent-color: var(--accent); }
 
 html, body { background: var(--window); color: var(--text); }
 footer { background: var(--statusbar); color: var(--text-muted); border-top: 1px solid var(--border); }
 button { background: var(--surface-alt); color: var(--text); border-color: var(--border); }
 button:hover:not(:disabled) { background: var(--hover); }
 button:disabled { color: var(--text-muted); opacity: 0.6; }
-
-/* 明るいテーマのときのタイムラインの部品（キャンバスの中の色はタイムラインが描く）。 */
-:root[data-theme="light"] .tl-panel { background: var(--window); color: var(--text); }
-:root[data-theme="light"] .tl-toolbar { background: var(--surface); border-bottom-color: var(--border); }
-:root[data-theme="light"] .tl-btn,
-:root[data-theme="light"] .tl-fps { background: var(--surface-alt); color: var(--text); border-color: var(--border); }
-:root[data-theme="light"] .tl-btn:hover:not(:disabled) { background: var(--hover); border-color: var(--accent); }
-:root[data-theme="light"] .tl-btn.active { background: var(--selection); border-color: var(--accent); }
-:root[data-theme="light"] .tl-label,
-:root[data-theme="light"] .tl-hint,
-:root[data-theme="light"] .tl-corner-label { color: var(--text-muted); }
-:root[data-theme="light"] .tl-menu,
-:root[data-theme="light"] .tl-dialog,
-:root[data-theme="light"] .tl-status { background: var(--surface); color: var(--text); border-color: var(--border); }
-:root[data-theme="light"] .tl-menu-item:hover:not(.disabled) { background: var(--selection); }
 
 /* ---- 窓（モーダル） ---- */
 .sh-overlay {

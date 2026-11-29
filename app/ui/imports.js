@@ -363,7 +363,7 @@ async function reduceDialog(inspect, frames, { allowWithoutReduction = true, sco
   const markDirty = () => {
     dirty = true;
     status.textContent = tr("設定未反映");
-    status.style.color = "#a15a00";
+    status.style.color = "var(--warning)";
     status.style.fontWeight = "bold";
   };
   const tone = toneCurveEditor((points, finished) => {
@@ -552,7 +552,7 @@ async function reduceDialog(inspect, frames, { allowWithoutReduction = true, sco
       lastForm = settings;
       dirty = false;
       status.textContent = tr("プレビュー反映済み");
-      status.style.color = "#28744a";
+      status.style.color = "var(--success)";
       status.style.fontWeight = "bold";
     } catch (e) {
       markDirty();

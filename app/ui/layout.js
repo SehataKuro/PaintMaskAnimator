@@ -82,6 +82,7 @@ export function createLayout(host, panels) {
     popoutCount++;
     const label = `popout-${popoutCount}`;
     popoutLabels.set(e.group, label);
+    syncPopoutTheme(e.group);
     const names = e.group.panels.map((p) => p.title).join("・");
     invoke("shape_window", { label, width: 360, height: 420, title: `${names} — PaintMaskAnimator` });
   });
@@ -241,9 +242,26 @@ export function onLayoutChange(callback) {
   api.onDidLayoutFromJSON?.(callback);
 }
 
-/// テーマ（"light" / "dark"）。
+/// テーマ（"light" / "dark"）。shell.js が <html> に付けたテーマとアクセントの色を、
+/// 別の窓のパネルにも写す。
 export function setLayoutTheme(name) {
   api.updateOptions({ theme: name === "dark" ? DV.themeDark : DV.themeLight });
+  for (const group of popoutLabels.keys()) syncPopoutTheme(group);
+}
+
+/// 別の窓の <html> は popout.html のままで、テーマの印も色も付かない。本体と同じにする。
+function syncPopoutTheme(group, tries = 20) {
+  const doc = group.element?.ownerDocument;
+  if (!doc || doc === document) {
+    // dockview が窓を開いて中身を移し終えるまで少し待つ。
+    if (tries > 0) setTimeout(() => syncPopoutTheme(group, tries - 1), 50);
+    return;
+  }
+  const from = document.documentElement;
+  const to = doc.documentElement;
+  to.dataset.theme = from.dataset.theme ?? "";
+  to.dataset.platform = from.dataset.platform ?? "";
+  to.style.cssText = from.style.cssText;
 }
 
 /// パネルの題名を訳す。

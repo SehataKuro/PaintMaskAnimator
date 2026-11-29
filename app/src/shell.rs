@@ -166,6 +166,30 @@ pub struct ShellInfo {
     pub languages: Vec<(&'static str, &'static str)>,
     /// 確かめ用：起動したら順に選ぶメニューの項目（`PMA_SHELL_DEMO`、カンマ区切り）。
     pub demo: Option<String>,
+    /// OS のアクセントカラー（`#rrggbb`）。アクセントを「システムに合わせる」ときに使う
+    /// （theme.system_accent）。読めない OS では無い（画面は Qt と同じ既定の青を使う）。
+    pub system_accent: Option<String>,
+}
+
+/// theme.system_accent：macOS のアクセントカラー（システム設定の「アクセントカラー」）。
+#[cfg(target_os = "macos")]
+fn system_accent() -> Option<String> {
+    use objc2_app_kit::{NSColor, NSColorSpace};
+    let color =
+        NSColor::controlAccentColor().colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())?;
+    let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Some(format!(
+        "#{:02x}{:02x}{:02x}",
+        byte(color.redComponent()),
+        byte(color.greenComponent()),
+        byte(color.blueComponent())
+    ))
+}
+
+/// Windows・Linux はまだ読まない（「システムに合わせる」は既定の青）。
+#[cfg(not(target_os = "macos"))]
+fn system_accent() -> Option<String> {
+    None
 }
 
 /// 起動のとき：OS の言語（navigator.languages）で使う言語を決め、メニューを組む。
@@ -191,6 +215,7 @@ pub fn shell_init(
             demo: std::env::var("PMA_SHELL_DEMO")
                 .ok()
                 .filter(|v| !v.is_empty()),
+            system_accent: system_accent(),
         }
     };
     refresh_menu(&app);
