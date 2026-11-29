@@ -665,7 +665,7 @@ pub fn shell_quit(app: AppHandle) {
 #[tauri::command]
 pub fn set_title(app: AppHandle, title: String) -> Result<(), String> {
     let window = app.get_webview_window("main").ok_or("窓が無い")?;
-    window.set_title(&title).map_err(|e| e.to_string())
+    window.set_title(&title).map_err(crate::i18n::err)
 }
 
 /// ブラウザでページを開く（リリースノート・インストーラ・ソースコード）。この作品の GitHub と
@@ -688,7 +688,7 @@ pub fn open_url(url: String) -> Result<(), String> {
         .spawn();
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let result = std::process::Command::new("xdg-open").arg(&url).spawn();
-    result.map(|_| ()).map_err(|e| e.to_string())
+    result.map(|_| ()).map_err(crate::i18n::err)
 }
 
 #[cfg(test)]

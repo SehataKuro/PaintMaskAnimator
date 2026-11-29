@@ -495,9 +495,9 @@ impl ToolState {
 
     /// 設定の一部を JSON で受け取り、今の設定に重ねる。
     pub fn apply_patch(&mut self, patch: &Value) -> Result<(), String> {
-        let mut current = serde_json::to_value(&self.settings).map_err(|e| e.to_string())?;
+        let mut current = serde_json::to_value(&self.settings).map_err(crate::i18n::err)?;
         merge(&mut current, patch);
-        let mut next: Settings = serde_json::from_value(current).map_err(|e| e.to_string())?;
+        let mut next: Settings = serde_json::from_value(current).map_err(crate::i18n::err)?;
         next.normalize();
         self.settings = next;
         Ok(())
@@ -636,12 +636,12 @@ impl ToolState {
         );
         obj.insert("tool_settings".into(), json(s));
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(dir).map_err(crate::i18n::err)?;
         }
-        let text = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
+        let text = serde_json::to_string_pretty(&root).map_err(crate::i18n::err)?;
         let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+        std::fs::write(&tmp, text).map_err(crate::i18n::err)?;
+        std::fs::rename(&tmp, path).map_err(crate::i18n::err)
     }
 }
 
@@ -907,7 +907,7 @@ fn active_image(s: &Session) -> Result<(RgbaImage, usize, usize), String> {
         .ok_or_else(|| i18n::t("作品を開いていません"))?;
     let doc = &p.document;
     let (frame, layer) = crate::session::current_index(doc);
-    let layers = compose::frame_layers(doc, frame).map_err(|e| e.to_string())?;
+    let layers = compose::frame_layers(doc, frame).map_err(crate::i18n::err)?;
     let (w, h) = doc.size();
     let image = match layers
         .get(layer)
@@ -915,7 +915,7 @@ fn active_image(s: &Session) -> Result<(RgbaImage, usize, usize), String> {
         .and_then(|l| l.image)
     {
         Some(image) => image.clone(),
-        None => RgbaImage::blank(w, h).map_err(|e| e.to_string())?,
+        None => RgbaImage::blank(w, h).map_err(crate::i18n::err)?,
     };
     Ok((image, frame, layer))
 }
@@ -930,7 +930,7 @@ fn reference_image(s: &Session, layer_image: &RgbaImage) -> Result<RgbaImage, St
     let (frame, layer) = crate::session::current_index(doc);
     match s.tools.settings.bucket_reference.as_str() {
         "initial" => {
-            let layers = compose::frame_layers(doc, frame).map_err(|e| e.to_string())?;
+            let layers = compose::frame_layers(doc, frame).map_err(crate::i18n::err)?;
             let initial = layers
                 .get(layer)
                 .and_then(|l| l.as_ref())
@@ -946,9 +946,9 @@ fn reference_image(s: &Session, layer_image: &RgbaImage) -> Result<RgbaImage, St
                 &DisplayOptions::default(),
                 Background::Transparent,
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
             RgbaImage::from_rgba(image.width(), image.height(), &image.to_straight_bytes())
-                .map_err(|e| e.to_string())
+                .map_err(crate::i18n::err)
         }
         _ => Ok(layer_image.clone()),
     }
@@ -990,7 +990,7 @@ fn write_active(
     };
     s.edit_with(Some(&label), |doc, _| {
         doc.write_drawing_patch_with_content(frame, layer, rect, &pixels, true)
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
         Ok(((), true))
     })?;
     s.touch_pixels();
@@ -1010,7 +1010,7 @@ fn commit_overlay(
     let Some(rect) = active.bounds() else {
         return Ok(None);
     };
-    let base = image.copy_rgba_rect(rect).map_err(|e| e.to_string())?;
+    let base = image.copy_rgba_rect(rect).map_err(crate::i18n::err)?;
     let mut overlay = Vec::with_capacity(rect.width * rect.height);
     for y in rect.y..rect.y + rect.height {
         for x in rect.x..rect.x + rect.width {
@@ -1096,7 +1096,7 @@ pub fn lasso_fill(s: &mut Session, points: &[[f64; 2]]) -> Result<Option<Rect>, 
         let mut eligible = fill_target_mask(rgba, w, h, target);
         if enclosed {
             // 内部の穴は投げ縄の外側まで含む元の参照画像で判断する。
-            let holes = enclosed_by(&eligible, w, h).map_err(|e| e.to_string())?;
+            let holes = enclosed_by(&eligible, w, h).map_err(crate::i18n::err)?;
             for (e, hole) in eligible.iter_mut().zip(holes) {
                 *e |= hole;
             }
@@ -1265,7 +1265,7 @@ fn commit_drawn(s: &mut Session, drawn: &Drawn) -> Result<Option<Rect>, String> 
     let selection = tool_selection(s, (image.width(), image.height()));
     let result =
         line_tool::paint_overlay(&image, &drawn.overlay, &drawn.palette, selection.as_ref())
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
     match result.undo {
         Some(undo) => write_active(s, frame, layer, undo.rect, undo.after),
         None => Ok(None),
@@ -1351,10 +1351,10 @@ pub fn delete_selection_contents(s: &mut Session) -> Result<Option<Rect>, String
         return Ok(None);
     }
     let (mut image, frame, layer) = active_image(s)?;
-    let Some(edit) = delete_selection(&mut image, &selection).map_err(|e| e.to_string())? else {
+    let Some(edit) = delete_selection(&mut image, &selection).map_err(crate::i18n::err)? else {
         return Ok(None);
     };
-    let pixels = image.copy_rgba_rect(edit.rect).map_err(|e| e.to_string())?;
+    let pixels = image.copy_rgba_rect(edit.rect).map_err(crate::i18n::err)?;
     write_active(s, frame, layer, edit.rect, pixels)
 }
 
@@ -1369,7 +1369,7 @@ pub fn selection_clip(s: &Session) -> Result<Option<RgbaImage>, String> {
     let (image, _, _) = active_image(s)?;
     let selection = s.tools.selection.selection();
     Ok(pma_core::selection::copy_selection(&image, selection)
-        .map_err(|e| e.to_string())?
+        .map_err(crate::i18n::err)?
         .map(|(_, clip)| clip))
 }
 
@@ -1395,11 +1395,11 @@ pub fn paste_image(s: &mut Session, clip: &RgbaImage) -> Result<Option<Rect>, St
     let (mut image, frame, layer) = active_image(s)?;
     let selection = s.tools.selection.selection().cloned();
     let Some(edit) = pma_core::selection::paste(&mut image, clip, selection.as_ref(), (0, 0))
-        .map_err(|e| e.to_string())?
+        .map_err(crate::i18n::err)?
     else {
         return Ok(None);
     };
-    let pixels = image.copy_rgba_rect(edit.rect).map_err(|e| e.to_string())?;
+    let pixels = image.copy_rgba_rect(edit.rect).map_err(crate::i18n::err)?;
     write_active(s, frame, layer, edit.rect, pixels)
 }
 
@@ -1412,11 +1412,21 @@ pub(crate) fn set_clipboard_image(width: usize, height: usize, rgba: &[u8]) -> R
             height,
             bytes: std::borrow::Cow::Borrowed(rgba),
         })
-        .map_err(|e| i18n::tf("クリップボードへ書けませんでした：{e}", &[("e", &e)]))
+        .map_err(|e| {
+            i18n::tf(
+                "クリップボードへ書けませんでした：{e}",
+                &[("e", &crate::i18n::err(&e))],
+            )
+        })
 }
 
 fn clipboard() -> Result<arboard::Clipboard, String> {
-    arboard::Clipboard::new().map_err(|e| i18n::tf("クリップボードを使えません：{e}", &[("e", &e)]))
+    arboard::Clipboard::new().map_err(|e| {
+        i18n::tf(
+            "クリップボードを使えません：{e}",
+            &[("e", &crate::i18n::err(&e))],
+        )
+    })
 }
 
 /// 切り取り・コピー・貼り付け（`kind`：cut / copy / paste）。変えた範囲を返す。
@@ -1558,8 +1568,7 @@ pub fn same_image_replacement(s: &mut Session) -> Result<Option<String>, String>
     };
     const NO_IMAGE: &str = "選択レイヤーの現在位置に画像がありません。";
     let source_key = key(source).ok_or_else(|| i18n::t(NO_IMAGE))?;
-    let source_image =
-        bucket::position_image(doc, source_key, source).map_err(|e| e.to_string())?;
+    let source_image = bucket::position_image(doc, source_key, source).map_err(crate::i18n::err)?;
     let candidates: Vec<(usize, usize)> = (source + 1..doc.track_order().len())
         .filter_map(|layer| key(layer).map(|k| (layer, k)))
         .collect();
@@ -1569,7 +1578,7 @@ pub fn same_image_replacement(s: &mut Session) -> Result<Option<String>, String>
         ));
     }
     for (layer, key_frame) in candidates {
-        let target = bucket::position_image(doc, key_frame, layer).map_err(|e| e.to_string())?;
+        let target = bucket::position_image(doc, key_frame, layer).map_err(crate::i18n::err)?;
         let Some(mapping) = aligned_replacement_mapping(&source_image, &target) else {
             continue;
         };
@@ -1626,7 +1635,7 @@ pub fn main_line_repaint(s: &mut Session) -> Result<Option<String>, String> {
     s.edit_with(Some("全体編集"), |doc, _| {
         let done = doc
             .main_line_repaint(layer, &selected)
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
         Ok(((), done.is_some()))
     })?;
     Ok(Some(i18n::t(
@@ -1694,7 +1703,7 @@ pub fn select_auto(s: &mut Session, x: f64, y: f64, mode: &str) -> Result<bool, 
             s.tools
                 .selection
                 .combine(&region, mode)
-                .map_err(|e| e.to_string())?;
+                .map_err(crate::i18n::err)?;
             Ok(true)
         }
     }
@@ -1774,7 +1783,7 @@ pub fn sample_color(s: &Session, x: f64, y: f64, source: &str) -> Result<Option<
     }
     let (px, py) = (x as usize, y as usize);
     let (frame, active) = crate::session::current_index(doc);
-    let layers = compose::frame_layers(doc, frame).map_err(|e| e.to_string())?;
+    let layers = compose::frame_layers(doc, frame).map_err(crate::i18n::err)?;
     let pixel = |image: &RgbaImage| -> Option<[u8; 4]> {
         if px >= image.width() || py >= image.height() {
             return None;

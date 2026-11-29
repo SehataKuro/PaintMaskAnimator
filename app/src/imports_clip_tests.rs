@@ -52,14 +52,14 @@ fn a_fresh_document_needs_no_confirmation_but_edits_do() {
     let mut s = Session::empty(16, 9);
     assert!(!needs_confirmation(&s));
     s.edit_with(None, |doc, _| {
-        doc.create_blank_key(0, 0).map_err(|e| e.to_string())?;
+        doc.create_blank_key(0, 0).map_err(crate::i18n::err)?;
         Ok(((), true))
     })
     .unwrap();
     assert!(needs_confirmation(&s));
     let mut s = Session::empty(16, 9);
     s.edit_with(None, |doc, _| {
-        doc.add_track().map_err(|e| e.to_string())?;
+        doc.add_track().map_err(crate::i18n::err)?;
         Ok(((), true))
     })
     .unwrap();

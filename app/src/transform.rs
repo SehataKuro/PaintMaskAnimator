@@ -194,7 +194,7 @@ pub(crate) fn begin_plain(s: &mut Session, mode: &str) -> Result<Outcome, String
         .ok_or_else(|| i18n::t("作品を開いていません"))?;
     let doc = &p.document;
     let (frame, layer) = current_index(doc);
-    let layers = pma_core::compose::frame_layers(doc, frame).map_err(|e| e.to_string())?;
+    let layers = pma_core::compose::frame_layers(doc, frame).map_err(crate::i18n::err)?;
     let (w, h) = doc.size();
     let image = match layers
         .get(layer)
@@ -202,14 +202,14 @@ pub(crate) fn begin_plain(s: &mut Session, mode: &str) -> Result<Outcome, String
         .and_then(|l| l.image)
     {
         Some(image) => image.clone(),
-        None => pma_core::image::RgbaImage::blank(w, h).map_err(|e| e.to_string())?,
+        None => pma_core::image::RgbaImage::blank(w, h).map_err(crate::i18n::err)?,
     };
     let options = options(s);
     // 実線の太さは、使用色を選んでいれば出す（Qt の set_transform_line_colors_available）。
     let line_colors = options.line_colors.len();
     let selection = s.tools.selection.selection().cloned();
     let Some(begun) = TransformSession::begin(&image, selection.as_ref(), mode, options)
-        .map_err(|e| e.to_string())?
+        .map_err(crate::i18n::err)?
     else {
         return Err(i18n::t("選択範囲から変形対象を作成できませんでした。"));
     };
@@ -219,17 +219,14 @@ pub(crate) fn begin_plain(s: &mut Session, mode: &str) -> Result<Outcome, String
     let quality_requested = s.tools.settings.transform_quality;
     // 選択の中を消した絵を置く（履歴には積まない）。
     let rect = begun.edit.rect;
-    let pixels = begun
-        .layer
-        .copy_rgba_rect(rect)
-        .map_err(|e| e.to_string())?;
+    let pixels = begun.layer.copy_rgba_rect(rect).map_err(crate::i18n::err)?;
     let p = s
         .project
         .as_mut()
         .ok_or_else(|| i18n::t("作品を開いていません"))?;
     p.document
         .write_drawing_patch_with_content(frame, layer, rect, &pixels, true)
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::i18n::err)?;
     let quality = begun.session.quality();
     s.tools.transform = Some(ActiveTransform {
         session: begun.session,
@@ -321,7 +318,7 @@ fn frames_with_content(doc: &Document, layer: usize) -> Result<usize, String> {
     let mut count = 0;
     for frame in 0..doc.frame_order().len() {
         if !scope::scope_cells(doc, frame, layer, false)
-            .map_err(|e| e.to_string())?
+            .map_err(crate::i18n::err)?
             .is_empty()
         {
             count += 1;
@@ -371,13 +368,13 @@ pub fn commit(s: &mut Session) -> Result<Option<Rect>, String> {
         drawing_label(doc, frame, layer)
     };
     let rect = if all_frames {
-        let cells = scope::scope_cells(doc, frame, layer, true).map_err(|e| e.to_string())?;
+        let cells = scope::scope_cells(doc, frame, layer, true).map_err(crate::i18n::err)?;
         s.edit_with(Some(&label), |doc, _| {
             let outcome =
                 scope::apply_over_cells(doc, &cells, &mut Progress::default(), |_, image| {
                     session.apply_to(image).map(|image| Some((image, 1)))
                 })
-                .map_err(|e| e.to_string())?;
+                .map_err(crate::i18n::err)?;
             Ok(((), outcome.changed_cells > 0))
         })?;
         let (w, h) = doc_size(s);
@@ -388,14 +385,14 @@ pub fn commit(s: &mut Session) -> Result<Option<Rect>, String> {
             height: h,
         })
     } else {
-        let committed = session.commit().map_err(|e| e.to_string())?;
+        let committed = session.commit().map_err(crate::i18n::err)?;
         let undo = committed.undo;
         if undo.rect.width == 0 || undo.rect.height == 0 {
             None
         } else {
             s.edit_with(Some(&label), |doc, _| {
                 doc.write_drawing_patch_with_content(frame, layer, undo.rect, &undo.after, true)
-                    .map_err(|e| e.to_string())?;
+                    .map_err(crate::i18n::err)?;
                 Ok(((), true))
             })?;
             Some(undo.rect)
@@ -482,7 +479,7 @@ pub fn preview(s: &Session) -> Result<Vec<u8>, String> {
     let Some(t) = &s.tools.transform else {
         return Ok(out);
     };
-    let rendered = t.session.preview().map_err(|e| e.to_string())?;
+    let rendered = t.session.preview().map_err(crate::i18n::err)?;
     let w = rendered.window;
     if w.width == 0 || w.height == 0 {
         return Ok(out);
@@ -521,7 +518,7 @@ fn held_block(
         return Ok(None);
     }
     let has_content = !scope::scope_cells(doc, start, layer, false)
-        .map_err(|e| e.to_string())?
+        .map_err(crate::i18n::err)?
         .is_empty();
     Ok(has_content.then_some((start, length)))
 }
@@ -696,7 +693,7 @@ pub fn edit(s: &mut Session, layer: usize, column: usize) -> Result<Option<Outco
     };
     p.document
         .reopen_tween(column, layer, length, original)
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::i18n::err)?;
     s.touch_structure();
     let mode = if spec.get("mode").and_then(|v| v.as_str()) == Some("mesh") {
         let grid = |key: &str| {
@@ -802,7 +799,7 @@ pub fn commit_tween(s: &mut Session) -> Result<String, String> {
     let images = t
         .session
         .tween_images(&pending.start, pending.exposure, pending.reverse)
-        .map_err(|e| e.to_string())?
+        .map_err(crate::i18n::err)?
         .ok_or_else(not_ready)?;
     let Some(active) = s.tools.transform.take() else {
         return Err(not_ready());
@@ -843,10 +840,10 @@ pub fn commit_tween(s: &mut Session) -> Result<String, String> {
             Some(numbers) => numbers,
             None => doc
                 .tween_numbers(layer, exposure - 1)
-                .map_err(|e| e.to_string())?,
+                .map_err(crate::i18n::err)?,
         };
         doc.install_tween(key, layer, &images, spec, &numbers)
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
         // 確定のあとは通常生成なら最後のコマ、逆生成ならキーへ移る（publish_tween_commit）。
         ui.set_frame(doc, cursor, layer)?;
         Ok(((), true))

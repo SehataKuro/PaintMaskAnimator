@@ -17,7 +17,7 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, State};
 
 fn err(e: impl ToString) -> String {
-    e.to_string()
+    crate::i18n::msg(&e.to_string())
 }
 
 // ---------------------------------------------------------------------------

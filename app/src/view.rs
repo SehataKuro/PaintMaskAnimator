@@ -420,7 +420,7 @@ pub fn prefs_changed(app: &tauri::AppHandle, key: &str) {
 /// 各レイヤーを縮めてから重ねる（pma-core の `display_frame`）。オニオンを重ねているときは
 /// オニオンを含めた表示の画像をまとめて縮める（オニオンは Qt でも縮小のしかたを使わない）。
 pub fn shrunk(s: &mut Session, width: usize, height: usize) -> Result<RgbaImage, String> {
-    let err = |e: pma_core::Error| e.to_string();
+    let err = |e: pma_core::Error| crate::i18n::err(e);
     let (dw, dh) = (s.display.width(), s.display.height());
     let (width, height) = (width.clamp(1, dw.max(1)), height.clamp(1, dh.max(1)));
     let background = background_of(s);
@@ -500,7 +500,7 @@ fn canvas_png(app: &tauri::AppHandle) -> Result<Vec<u8>, String> {
             s.view.display_options(&s.colors.display),
         )
     };
-    pma_core::export::frame_png(&document, frame, &options, tag).map_err(|e| e.to_string())
+    pma_core::export::frame_png(&document, frame, &options, tag).map_err(crate::i18n::err)
 }
 
 /// `folder` に置く、年月日時分秒（14桁、画面が今の時刻から作る）の .png のパス
@@ -578,7 +578,7 @@ pub async fn view_save_snapshot(
     let stamp: String = stamp.chars().filter(char::is_ascii_digit).collect();
     let path = snapshot_path(&folder, &stamp);
     let written =
-        canvas_png(&app).and_then(|png| std::fs::write(&path, png).map_err(|e| e.to_string()));
+        canvas_png(&app).and_then(|png| std::fs::write(&path, png).map_err(crate::i18n::err));
     Ok(match written {
         Ok(()) => Snapshot {
             name: path.file_name().map(|n| n.to_string_lossy().into_owned()),
@@ -613,7 +613,7 @@ pub async fn view_copy_canvas(app: tauri::AppHandle) -> Result<(), String> {
         )
     };
     let image = compose::composite(&document, frame, &options, Background::White)
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::i18n::err)?;
     let rgba = pma_core::export::thumbnail::qt_unpremultiply(&image);
     crate::tools::set_clipboard_image(image.width(), image.height(), &rgba)
 }

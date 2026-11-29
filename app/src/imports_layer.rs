@@ -32,7 +32,7 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 
 fn err(e: impl ToString) -> String {
-    e.to_string()
+    crate::i18n::msg(&e.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -84,7 +84,7 @@ pub fn import_cut_folder(app: AppHandle, path: String) -> Result<(), String> {
                         CUT_TITLE.into(),
                         tf(
                             "読み込めませんでした。現在のドキュメントは変更されていません。\n\n{exc}",
-                            &[("exc", &e)],
+                            &[("exc", &crate::i18n::err(&e))],
                         ),
                     )),
                     ..ImportEvent::default()
@@ -157,7 +157,7 @@ pub fn import_cut_folder_apply(app: AppHandle) -> Result<CutApplied, String> {
     crate::with_session(&app, "open", |s| replace_with_cut_folder(s, &read, &name)).map_err(|e| {
         tf(
             "読み込み結果を反映できませんでした。現在のドキュメントは元の状態へ戻しました。\n\n{exc}",
-            &[("exc", &e)],
+            &[("exc", &crate::i18n::err(&e))],
         )
     })
 }
@@ -175,8 +175,12 @@ pub fn import_cut_folder_discard(state: State<ImportsShared>) {
 /// タイムシートのファイルを文字列で読む（UTF-8、先頭の BOM は外す）。
 #[tauri::command]
 pub fn import_read_timesheet(path: String) -> Result<String, String> {
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| tf("読み込めませんでした。\n\n{exc}", &[("exc", &e)]))?;
+    let text = std::fs::read_to_string(&path).map_err(|e| {
+        tf(
+            "読み込めませんでした。\n\n{exc}",
+            &[("exc", &crate::i18n::err(&e))],
+        )
+    })?;
     Ok(text.trim_start_matches('\u{feff}').to_string())
 }
 
@@ -366,7 +370,7 @@ pub fn layer_binarize_inspect(app: AppHandle) -> Result<Option<LayerInspection>,
         inspect_layer(&s).map_err(|e| {
             tf(
                 "2値化の準備中にエラーが発生しました。\n{exc}",
-                &[("exc", &e)],
+                &[("exc", &crate::i18n::err(&e))],
             )
         })?
     };

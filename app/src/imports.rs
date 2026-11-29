@@ -88,7 +88,7 @@ pub(crate) fn file_name(path: &str) -> String {
 /// `_read_image_file` の失敗の文言（形式と理由）。
 fn read_error(path: &str, error: ReadError) -> String {
     match error {
-        ReadError::TooLarge { .. } => error.to_string(),
+        ReadError::TooLarge { .. } => crate::i18n::err(&error),
         ReadError::Decode(reason) => {
             let suffix = Path::new(path)
                 .extension()
@@ -100,7 +100,8 @@ fn read_error(path: &str, error: ReadError) -> String {
 }
 
 pub(crate) fn read_file(path: &str) -> Result<Vec<u8>, String> {
-    std::fs::read(path).map_err(|e| tf("形式: {suffix}\n", &[("suffix", &"")]) + &e.to_string())
+    std::fs::read(path)
+        .map_err(|e| tf("形式: {suffix}\n", &[("suffix", &"")]) + &crate::i18n::err(&e))
 }
 
 pub(crate) fn read_premul(path: &str) -> Result<PremulImage, String> {
@@ -172,7 +173,7 @@ pub async fn import_pick(
                 return Ok(None);
             };
             let mut paths: Vec<String> = std::fs::read_dir(&folder)
-                .map_err(|e| e.to_string())?
+                .map_err(crate::i18n::err)?
                 .filter_map(|e| e.ok())
                 .map(|e| e.path())
                 .filter(|p| p.is_file())
@@ -274,13 +275,13 @@ pub async fn import_inspect(app: AppHandle, paths: Vec<String>) -> Result<Inspec
     let material = material(&app);
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let first =
-            read_straight(&first_path).map_err(|e| format!("{}\n{e}", file_name(&first_path)))?;
+        let first = read_straight(&first_path)
+            .map_err(|e| format!("{}\n{}", file_name(&first_path), crate::i18n::err(&e)))?;
         let (w, h) = (first.width, first.height);
         let check = |e: pma_core::Error| {
             tf(
                 "1枚目の色と透明度を確認できませんでした。\n{exc}",
-                &[("exc", &e)],
+                &[("exc", &crate::i18n::err(&e))],
             )
         };
         let color_count = color_stats::opaque_rgb_color_count(&first.rgba, w, h).map_err(check)?;
@@ -314,7 +315,7 @@ pub async fn import_inspect(app: AppHandle, paths: Vec<String>) -> Result<Inspec
         })
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(crate::i18n::err)?
 }
 
 /// 2値化の窓で決めた設定（`_color_reduction_settings` の dict の窓の側）。
@@ -452,7 +453,7 @@ pub async fn import_reduce_preview(app: AppHandle, form: ReduceForm) -> Result<R
         let error = |e: pma_core::Error| {
             tf(
                 "2値化プレビューの生成中にエラーが発生しました。\n\n{exc}",
-                &[("exc", &e)],
+                &[("exc", &crate::i18n::err(&e))],
             )
         };
         let tone = |image: &Straight| -> Result<Straight, String> {
@@ -542,7 +543,7 @@ pub async fn import_reduce_preview(app: AppHandle, form: ReduceForm) -> Result<R
         )))
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(crate::i18n::err)?
 }
 
 // ---------------------------------------------------------------------------
@@ -656,7 +657,7 @@ pub fn import_scan_antialias(app: AppHandle, paths: Vec<String>) -> Result<(), S
                         pixels: count,
                     }),
                     Err(e) => {
-                        error = Some(format!("{}\n{e}", file_name(path)));
+                        error = Some(format!("{}\n{}", file_name(path), crate::i18n::err(&e)));
                         break 'batches;
                     }
                 }
@@ -777,12 +778,15 @@ fn run_images(
         if request.single {
             tf(
                 "{Path} を読み込めませんでした。\n\n{error}",
-                &[("Path", &file_name(&request.paths[0])), ("error", &error)],
+                &[
+                    ("Path", &file_name(&request.paths[0])),
+                    ("error", &crate::i18n::err(&error)),
+                ],
             )
         } else {
             tf(
                 "画像を読み込めませんでした。\n\n{error}",
-                &[("error", &error)],
+                &[("error", &crate::i18n::err(&error))],
             )
         }
     };
@@ -826,9 +830,11 @@ fn run_images(
             );
         }
         let converted = pma_core::par::try_map(&paths[batch], |path| {
-            let image = read_premul(path).map_err(|e| format!("{}\n{e}", file_name(path)))?;
+            let image = read_premul(path)
+                .map_err(|e| format!("{}\n{}", file_name(path), crate::i18n::err(&e)))?;
             let jpeg = import_image::is_jpeg_path(path);
-            convert_with(&image, jpeg, conversion).map_err(|e| format!("{}\n{e}", file_name(path)))
+            convert_with(&image, jpeg, conversion)
+                .map_err(|e| format!("{}\n{}", file_name(path), crate::i18n::err(&e)))
         });
         match converted {
             Ok(images) => decoded.extend(images),
@@ -871,7 +877,7 @@ fn run_images(
                     );
                     let placed = import_image::place_centered(width, height, image)
                         .and_then(|p| import_image::to_document_image(&p))
-                        .map_err(|e| e.to_string())?;
+                        .map_err(crate::i18n::err)?;
                     images.push(placed);
                 }
                 let mut track = ImportedTrack::new(
@@ -967,7 +973,7 @@ fn apply_tracks(
         let max_h = sizes.iter().map(|s| s.1).fold(height, usize::max);
         let mut expanded = None;
         if (max_w, max_h) != (width, height) {
-            doc.resize_canvas(max_w, max_h).map_err(|e| e.to_string())?;
+            doc.resize_canvas(max_w, max_h).map_err(crate::i18n::err)?;
             expanded = Some(tf(
                 "画像に合わせてキャンバスを {width} × {height}px に拡張しました。",
                 &[("width", &max_w), ("height", &max_h)],
@@ -978,7 +984,7 @@ fn apply_tracks(
         let first = doc.track_order().len();
         let count = tracks.len();
         doc.import_image_tracks(start, tracks)
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
         ui.set_mode(doc, mode)?;
         Ok((
             Applied {
@@ -1033,7 +1039,7 @@ pub struct LineArt {
 
 /// 文書の絵とカットフォルダーのセル画像を合わせる。失敗は Qt の文言。
 pub fn match_line_art(doc: &Document, root: &Path) -> Result<LineArt, String> {
-    let contents = pma_io::scan_cut_folder(root).map_err(|e| e.to_string())?;
+    let contents = pma_io::scan_cut_folder(root).map_err(crate::i18n::err)?;
     let (width, height) = doc.size();
     let mut loaded: std::collections::HashMap<String, RgbaImage> = Default::default();
     let mut images = Vec::new();
@@ -1051,7 +1057,7 @@ pub fn match_line_art(doc: &Document, root: &Path) -> Result<LineArt, String> {
             let image = pma_io::read_image_file(&path).map_err(|error| {
                 tf(
                     "{name} を読み込めません。\n{error}",
-                    &[("name", &name), ("error", &error)],
+                    &[("name", &name), ("error", &crate::i18n::err(&error))],
                 )
             })?;
             if (image.width(), image.height()) != (width, height) {
@@ -1066,7 +1072,7 @@ pub fn match_line_art(doc: &Document, root: &Path) -> Result<LineArt, String> {
                     ],
                 ));
             }
-            let image = import_image::to_document_image(&image).map_err(|e| e.to_string())?;
+            let image = import_image::to_document_image(&image).map_err(crate::i18n::err)?;
             loaded.insert(relative.clone(), image);
         }
         images.push((target.layer, target.number, loaded[relative].clone()));
@@ -1080,7 +1086,7 @@ pub fn apply_line_art(s: &mut Session, art: LineArt) -> Result<String, String> {
     let count = s.edit_with(Some(INITIAL_LABEL), |doc, _ui| {
         let count = doc
             .set_line_art_initial_images(art.images)
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
         Ok((count, true))
     })?;
     Ok(tf(
@@ -1210,9 +1216,9 @@ pub fn insert_layout_paper(s: &mut Session, path: &Path) -> Result<(), String> {
         let (width, height) = doc.size();
         let placed = import_image::place_centered(width, height, &image)
             .and_then(|p| import_image::to_document_image(&p))
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
         doc.insert_layout_paper(t("レイアウト用紙"), placed)
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
         Ok(((), true))
     })
 }

@@ -149,18 +149,18 @@ impl Prefs {
             return Ok(());
         };
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(dir).map_err(crate::i18n::err)?;
         }
         let text = serde_json::to_string_pretty(&Value::Object(self.data.clone()))
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
         let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+        std::fs::write(&tmp, text).map_err(crate::i18n::err)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
         }
-        std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+        std::fs::rename(&tmp, path).map_err(crate::i18n::err)
     }
 
     fn flag(&self, key: &str, default: bool) -> bool {
@@ -526,7 +526,7 @@ pub fn config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     use tauri::Manager;
     match std::env::var_os("PMA_CONFIG_DIR").filter(|v| !v.is_empty()) {
         Some(dir) => Ok(PathBuf::from(dir)),
-        None => app.path().app_config_dir().map_err(|e| e.to_string()),
+        None => app.path().app_config_dir().map_err(crate::i18n::err),
     }
 }
 

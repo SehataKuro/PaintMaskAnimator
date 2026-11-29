@@ -77,7 +77,7 @@ pub fn begin(s: &mut Session, colors: &[[u8; 3]]) -> Result<Begun, String> {
         return Err("info:現在位置には調整できるキーフレームがありません。".into());
     };
     let has_content = pma_core::compose::frame_layers(&p.document, key_frame)
-        .map_err(|e| e.to_string())?
+        .map_err(crate::i18n::err)?
         .get(layer)
         .and_then(|l| l.as_ref())
         .is_some_and(|l| l.image.is_some());

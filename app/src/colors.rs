@@ -878,7 +878,7 @@ impl Session {
         let mut found = None;
         for frame in 0..frames {
             let layers =
-                pma_core::compose::frame_layers(&p.document, frame).map_err(|e| e.to_string())?;
+                pma_core::compose::frame_layers(&p.document, frame).map_err(crate::i18n::err)?;
             let Some(Some(image)) = layers.get(layer).map(|l| l.as_ref().and_then(|l| l.image))
             else {
                 continue;
@@ -900,7 +900,7 @@ impl Session {
         };
         p.document
             .set_selection_index(frame, layer)
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
         self.timeline.select_current(&p.document);
         self.touch_structure();
         self.recompose()?;
@@ -945,7 +945,7 @@ impl Session {
                     ],
                     false,
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(crate::i18n::err)?;
             let changed = !changes.is_empty();
             Ok((changed, changed))
         })?;
@@ -1010,7 +1010,7 @@ impl Session {
         // 履歴は使用色パネルの状態を添えて、ここで積む。
         let result = self.edit_with(None, |doc, _| {
             let result = pixels::remap_layer(doc, layer, &mapping, mask.as_deref())
-                .map_err(|e| e.to_string())?;
+                .map_err(crate::i18n::err)?;
             let changed = result.pixels > 0;
             Ok((result, changed))
         })?;
@@ -1337,12 +1337,18 @@ fn chart_summary(chart: &Chart) -> String {
 
 /// 「保存できませんでした。」の知らせ。
 fn save_error(e: impl std::fmt::Display) -> String {
-    tf("保存できませんでした。\n\n{error}", &[("error", &e)])
+    tf(
+        "保存できませんでした。\n\n{error}",
+        &[("error", &crate::i18n::err(e))],
+    )
 }
 
 /// 「読み込めませんでした。」の知らせ。
 fn load_error(e: impl std::fmt::Display) -> String {
-    tf("読み込めませんでした。\n\n{exc}", &[("exc", &e)])
+    tf(
+        "読み込めませんでした。\n\n{exc}",
+        &[("exc", &crate::i18n::err(e))],
+    )
 }
 
 fn file_name(path: &std::path::Path) -> String {

@@ -169,7 +169,7 @@ fn state_name(state: TargetState) -> &'static str {
 pub fn export_target_state(path: String) -> Result<&'static str, String> {
     pma_io::target_state(Path::new(&path))
         .map(state_name)
-        .map_err(|e| e.to_string())
+        .map_err(crate::i18n::err)
 }
 
 // ---------------------------------------------------------------------------
@@ -194,8 +194,8 @@ pub fn export_frame(app: tauri::AppHandle, format: String, path: String) -> Resu
         "tga" => export::frame_tga(&data, frame, &options),
         _ => export::frame_png(&data, frame, &options, tag),
     }
-    .map_err(|e| e.to_string())?;
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())
+    .map_err(crate::i18n::err)?;
+    std::fs::write(&path, bytes).map_err(crate::i18n::err)
 }
 
 /// 今のシートを XDTS で書く（`xdts_dialog`。シートの名前は PaintMaskAnimator）。
@@ -209,8 +209,8 @@ pub fn export_xdts(app: tauri::AppHandle, path: String) -> Result<(), String> {
         &Default::default(),
         snap.range_end,
     )
-    .map_err(|e| e.to_string())?;
-    pma_io::write_timesheet(Path::new(&path), &text).map_err(|e| e.to_string())
+    .map_err(crate::i18n::err)?;
+    pma_io::write_timesheet(Path::new(&path), &text).map_err(crate::i18n::err)
 }
 
 /// 選択レイヤーのタイムリマップのキーフレームデータ（`after_effects_text`）。
@@ -219,7 +219,7 @@ pub fn export_xdts(app: tauri::AppHandle, path: String) -> Result<(), String> {
 pub fn export_time_remap(app: tauri::AppHandle) -> Result<String, String> {
     let snap = snapshot(&app)?;
     let (_, layer) = crate::session::current_index(&snap.document);
-    let states = sheet::sheet_numbers(&snap.document, layer).map_err(|e| e.to_string())?;
+    let states = sheet::sheet_numbers(&snap.document, layer).map_err(crate::i18n::err)?;
     time_remap::after_effects_text(&states, snap.fps as f64)
         .ok_or_else(|| "書き出せるセルがありません。絵番号の付いたセルが要ります。".to_string())
 }
@@ -241,14 +241,14 @@ pub fn export_copy_text(text: String) -> Result<(), String> {
     let mut child = command
         .stdin(Stdio::piped())
         .spawn()
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::i18n::err)?;
     child
         .stdin
         .take()
         .ok_or_else(|| t("クリップボードへ書けませんでした"))?
         .write_all(text.as_bytes())
-        .map_err(|e| e.to_string())?;
-    let status = child.wait().map_err(|e| e.to_string())?;
+        .map_err(crate::i18n::err)?;
+    let status = child.wait().map_err(crate::i18n::err)?;
     if status.success() {
         Ok(())
     } else {
@@ -321,7 +321,7 @@ pub fn export_info(app: tauri::AppHandle) -> Result<Info, String> {
 
 fn parse_layout(layout: &Value) -> Result<CutFolderLayout, String> {
     let parsed = json::parse(&layout.to_string())
-        .map_err(|e| e.to_string())?
+        .map_err(crate::i18n::err)?
         .value;
     CutFolderLayout::from_json(&parsed)
 }
@@ -604,7 +604,7 @@ fn write_error(error: pma_io::WriteError) -> String {
     match error {
         pma_io::WriteError::Cancelled => String::new(),
         pma_io::WriteError::FileInTheWay(_) => "file_in_the_way".into(),
-        other => other.to_string(),
+        other => crate::i18n::err(other),
     }
 }
 
@@ -637,7 +637,7 @@ pub fn export_key_sequence_target(path: String) -> Result<SequenceTarget, String
         .parent()
         .map(|p| p.join(&folder_name))
         .unwrap_or_else(|| PathBuf::from(&folder_name));
-    let state = pma_io::target_state(&destination).map_err(|e| e.to_string())?;
+    let state = pma_io::target_state(&destination).map_err(crate::i18n::err)?;
     Ok(SequenceTarget {
         destination: destination.display().to_string(),
         folder_name,
@@ -898,7 +898,7 @@ fn encode_mp4(
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     hide_console(&mut command);
-    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    let mut child = command.spawn().map_err(crate::i18n::err)?;
     let mut stderr = child.stderr.take();
     let log = std::thread::spawn(move || {
         let mut text = String::new();
@@ -925,7 +925,7 @@ fn encode_mp4(
                 let plain = match movie::movie_frame(document, frame, &options) {
                     Ok(p) => p,
                     Err(e) => {
-                        failure = Some(e.to_string());
+                        failure = Some(crate::i18n::err(&e));
                         break;
                     }
                 };
@@ -948,7 +948,7 @@ fn encode_mp4(
         let _ = child.kill();
     }
     reporter.report("encode", 0, 1);
-    let status = child.wait().map_err(|e| e.to_string())?;
+    let status = child.wait().map_err(crate::i18n::err)?;
     let text = log.join().unwrap_or_default();
     if cancelled {
         let _ = std::fs::remove_file(path);
