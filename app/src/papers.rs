@@ -30,7 +30,7 @@ pub struct Paper {
 
 fn papers_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = prefs::config_dir(app)?.join("layout_papers");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(crate::i18n::err)?;
     Ok(dir)
 }
 

@@ -339,7 +339,7 @@ fn onion_layer(s: &mut Session, stale_ok: bool) -> Result<Option<PremulImage>, S
             return Ok(image.clone());
         }
     }
-    let err = |e: pma_core::Error| e.to_string();
+    let err = |e: pma_core::Error| crate::i18n::err(e);
     let options = DisplayOptions::default();
     let (w, h) = doc.size();
     let draws = onion_draws(doc, frame, &options, &settings).map_err(err)?;
@@ -410,7 +410,7 @@ pub fn apply(s: &mut Session, rect: Option<Rect>) -> Result<(), String> {
         width: w,
         height: h,
     });
-    let mut pixels = s.display.copy_rgba_rect(rect).map_err(|e| e.to_string())?;
+    let mut pixels = s.display.copy_rgba_rect(rect).map_err(crate::i18n::err)?;
     let src = layer.pixels();
     for row in 0..rect.height {
         for column in 0..rect.width {
@@ -431,7 +431,7 @@ pub fn apply(s: &mut Session, rect: Option<Rect>) -> Result<(), String> {
     }
     s.display
         .write_rgba(rect, &pixels)
-        .map_err(|e| e.to_string())
+        .map_err(crate::i18n::err)
 }
 
 // ---------------------------------------------------------------------------
@@ -476,9 +476,9 @@ fn merge(base: &mut Value, patch: &Value) {
 /// 設定の一部を変える（`patch` は [`OnionView`] の一部）。`enabled` は表示の ON／OFF。
 pub fn set(s: &mut Session, patch: &Value) -> Result<OnionView, String> {
     let mut current =
-        serde_json::to_value(s.tools.onion.view(s.timeline.onion)).map_err(|e| e.to_string())?;
+        serde_json::to_value(s.tools.onion.view(s.timeline.onion)).map_err(crate::i18n::err)?;
     merge(&mut current, patch);
-    let next: OnionView = serde_json::from_value(current).map_err(|e| e.to_string())?;
+    let next: OnionView = serde_json::from_value(current).map_err(crate::i18n::err)?;
     s.tools.onion.apply_view(&next);
     s.timeline.onion = next.enabled;
     Ok(s.tools.onion.view(s.timeline.onion))
@@ -626,7 +626,7 @@ pub fn pick(s: &mut Session, x: f64, y: f64) -> Result<String, String> {
         s.timeline.onion,
         &s.tools.onion.settings,
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(crate::i18n::err)?;
     let Some((frame, layer)) = found else {
         return Ok(i18n::t(
             "オニオン：クリックした所に前後のコマの絵がありません。",
@@ -638,7 +638,7 @@ pub fn pick(s: &mut Session, x: f64, y: f64) -> Result<String, String> {
         .ok_or_else(|| i18n::t("作品を開いていません"))?;
     p.document
         .set_selection_index(frame, layer)
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::i18n::err)?;
     s.timeline
         .select_current(&s.project.as_ref().unwrap().document);
     s.recompose()?;

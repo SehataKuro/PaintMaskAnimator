@@ -164,7 +164,7 @@ pub fn apply(
         .map_err(|e| TextView::from(e.as_str()))?;
     let changed = s
         .edit_with(Some("全体編集"), |doc, _| {
-            let changes = paste::apply_plan(doc, &planned, current).map_err(|e| e.to_string())?;
+            let changes = paste::apply_plan(doc, &planned, current).map_err(crate::i18n::err)?;
             let changed = !changes.is_empty();
             Ok((changed, changed))
         })

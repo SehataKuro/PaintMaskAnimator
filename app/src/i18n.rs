@@ -76,6 +76,158 @@ pub fn tf(text: &str, values: &[(&str, &dyn std::fmt::Display)]) -> String {
     fill(t(text), values)
 }
 
+/// よそで作られた文（`native/` のコアが返すエラー・知らせなど）を今の言語へ訳す。
+///
+/// コアは Qt 版と共有で、日本語の文を作って返す（Qt 版も表にある文だけ訳していた）。
+/// ここでは表の鍵とそのまま同じならその訳を、`{name}` を含む鍵（「不正な PNG: {message}」
+/// など）なら形で照らし合わせ、差し込まれた部分もさらに訳して埋める。複数行は行ごとに訳す。
+/// 合う鍵が無ければそのまま返す（OS のエラーの文・パスなど）。
+pub fn msg(text: &str) -> String {
+    if language() != "en" {
+        return text.to_string();
+    }
+    translate_message(english(), patterns(), text, 0)
+}
+
+/// [`msg`] の、エラーを受け取る形（`.map_err(i18n::err)`）。
+pub fn err(error: impl std::fmt::Display) -> String {
+    msg(&error.to_string())
+}
+
+/// `{name}` を含む鍵を、照らし合わせる形にしたもの。
+struct Pattern {
+    /// 差し込みの前後の文字（`literals.len() == names.len() + 1`）。
+    literals: Vec<String>,
+    names: Vec<String>,
+    /// 訳（`{name}` を含む）。
+    english: String,
+}
+
+impl Pattern {
+    fn parse(key: &str, english: &str) -> Option<Pattern> {
+        let mut literals = vec![String::new()];
+        let mut names = Vec::new();
+        let mut rest = key;
+        while let Some(open) = rest.find('{') {
+            let after = &rest[open + 1..];
+            let close = after.find('}');
+            let name = close.map(|c| &after[..c]).filter(|n| {
+                !n.is_empty()
+                    && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    && !n.starts_with(|c: char| c.is_ascii_digit())
+            });
+            if let (Some(name), Some(close)) = (name, close) {
+                literals.last_mut()?.push_str(&rest[..open]);
+                names.push(name.to_string());
+                literals.push(String::new());
+                rest = &after[close + 1..];
+            } else {
+                literals.last_mut()?.push_str(&rest[..=open]);
+                rest = after;
+            }
+        }
+        literals.last_mut()?.push_str(rest);
+        // 差し込みが無い鍵は、そのままの照らし合わせで足りる。差し込みが隣り合う鍵と、
+        // 文字が少なすぎる鍵（「{a}{b}」「{x}」など）は、どこで切るか決まらないので使わない。
+        if names.is_empty() {
+            return None;
+        }
+        let fixed: usize = literals.iter().map(|l| l.chars().count()).sum();
+        let adjacent = literals[1..literals.len() - 1].iter().any(String::is_empty);
+        if adjacent || fixed < 2 {
+            return None;
+        }
+        Some(Pattern {
+            literals,
+            names,
+            english: english.to_string(),
+        })
+    }
+
+    /// 改行を含む鍵か。
+    fn multiline(&self) -> bool {
+        self.literals.iter().any(|l| l.contains('\n'))
+    }
+
+    /// `text` がこの形なら、差し込まれた部分（名前と値）を返す。
+    fn capture<'a>(&self, text: &'a str) -> Option<Vec<(&str, &'a str)>> {
+        let first = &self.literals[0];
+        let last = &self.literals[self.literals.len() - 1];
+        let mut rest = text.strip_prefix(first.as_str())?;
+        rest = rest.strip_suffix(last.as_str())?;
+        let mut values = Vec::with_capacity(self.names.len());
+        for (index, name) in self.names.iter().enumerate() {
+            let value = if index + 1 < self.names.len() {
+                let next = &self.literals[index + 1];
+                let at = rest.find(next.as_str())?;
+                let value = &rest[..at];
+                rest = &rest[at + next.len()..];
+                value
+            } else {
+                rest
+            };
+            if value.is_empty() {
+                return None;
+            }
+            values.push((name.as_str(), value));
+        }
+        Some(values)
+    }
+}
+
+/// 表の `{name}` を含む鍵。決まった文字の多い（はっきりした）形から先に試す。
+fn patterns() -> &'static [Pattern] {
+    static PATTERNS: OnceLock<Vec<Pattern>> = OnceLock::new();
+    PATTERNS.get_or_init(|| {
+        let mut list: Vec<Pattern> = english()
+            .iter()
+            .filter_map(|(key, english)| Pattern::parse(key, english))
+            .collect();
+        list.sort_by_key(|p| {
+            std::cmp::Reverse(p.literals.iter().map(|l| l.chars().count()).sum::<usize>())
+        });
+        list
+    })
+}
+
+fn translate_message(
+    table: &BTreeMap<String, String>,
+    patterns: &[Pattern],
+    text: &str,
+    depth: usize,
+) -> String {
+    if let Some(found) = table.get(text) {
+        return found.clone();
+    }
+    if depth >= 4 {
+        return text.to_string();
+    }
+    // 複数行の文は、まず改行を含む鍵（「{name} を読み込めません。\n{error}」など）の形で全体を
+    // 照らし合わせ、合わなければ行ごとに訳す。1 行の鍵は 1 行の文にだけ当てる。
+    let multiline = text.contains('\n');
+    for pattern in patterns {
+        if pattern.multiline() != multiline {
+            continue;
+        }
+        if let Some(values) = pattern.capture(text) {
+            let mut out = pattern.english.clone();
+            for (name, value) in values {
+                let value = translate_message(table, patterns, value, depth + 1);
+                out = out.replace(&format!("{{{name}}}"), &value);
+            }
+            return out;
+        }
+    }
+    if multiline {
+        return text
+            .split('\n')
+            .map(|line| translate_message(table, patterns, line, depth + 1))
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    text.to_string()
+}
+
 /// 訳した文の `{name}` を埋める。
 fn fill(mut out: String, values: &[(&str, &dyn std::fmt::Display)]) -> String {
     for (name, value) in values {
@@ -289,5 +441,93 @@ mod tests {
         let table = parse_ts(ts);
         assert_eq!(table.get("a&b\u{3000}").map(String::as_str), Some("x<y"));
         assert!(!table.contains_key("z"));
+    }
+
+    #[test]
+    fn i18n_translates_built_messages_by_shape() {
+        let table: BTreeMap<String, String> = [
+            ("不正な PNG: {message}", "Invalid PNG: {message}"),
+            ("IHDR がありません", "IHDR is missing"),
+            ("{name} を読めません", "Cannot read {name}"),
+            (
+                "{width}×{height} は大きすぎます",
+                "{width}×{height} is too large",
+            ),
+            ("{a}{b}", "never"),
+            (
+                "{name} を読めません。\n{error}",
+                "Cannot read {name}.\n{error}",
+            ),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let mut patterns: Vec<Pattern> = table
+            .iter()
+            .filter_map(|(k, v)| Pattern::parse(k, v))
+            .collect();
+        patterns.sort_by_key(|p| {
+            std::cmp::Reverse(p.literals.iter().map(|l| l.chars().count()).sum::<usize>())
+        });
+        let t = |text: &str| translate_message(&table, &patterns, text, 0);
+        // 差し込まれた部分も訳す。
+        assert_eq!(
+            t("不正な PNG: IHDR がありません"),
+            "Invalid PNG: IHDR is missing"
+        );
+        // 表に無い部分（パス・数）はそのまま。
+        assert_eq!(t("a.png を読めません"), "Cannot read a.png");
+        assert_eq!(t("9000×9000 は大きすぎます"), "9000×9000 is too large");
+        // 行ごとに訳す。
+        assert_eq!(t("a.png\nIHDR がありません"), "a.png\nIHDR is missing");
+        // 改行を含む鍵は全体で当て、差し込みの中の行も訳す。
+        assert_eq!(
+            t("a.png を読めません。\nIHDR がありません"),
+            "Cannot read a.png.\nIHDR is missing"
+        );
+        // 合わなければそのまま。隣り合う差し込みの鍵は使わない。
+        assert_eq!(t("No such file"), "No such file");
+        assert!(Pattern::parse("{a}{b}", "x").is_none());
+        assert!(Pattern::parse("{x}", "x").is_none());
+        // `{` が差し込みでなければ文字として扱う。
+        let p = Pattern::parse("{ 開き {n} 件", "{ open {n}").unwrap();
+        assert_eq!(p.capture("{ 開き 3 件"), Some(vec![("n", "3")]));
+    }
+
+    /// コアが返す本物のエラーが、英語の表で日本語を残さず訳せる。
+    #[test]
+    fn i18n_translates_real_core_errors() {
+        let japanese = |s: &str| {
+            s.chars()
+                .any(|c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{4e00}'..='\u{9fff}'))
+        };
+        let english = |text: &str| translate_message(super::english(), patterns(), text, 0);
+        let broken: &[&[u8]] = &[b"PK\x03\x04garbage-not-a-zip", b"", b"not a zip at all"];
+        for bytes in broken {
+            let Err(error) = pma_core::project::archive::open_project(bytes) else {
+                panic!("壊れた .pman が開けてしまった");
+            };
+            let ja = error.message();
+            let en = english(&ja);
+            assert!(japanese(&ja), "{ja}");
+            assert!(!japanese(&en), "{ja} → {en}");
+        }
+        let png = b"\x89PNG\r\n\x1a\nXXXXXXXXXXXXXXXXXXXX";
+        let tga = [0u8; 10];
+        let errors = [
+            pma_core::project::png::decode_png(png, 1 << 30)
+                .err()
+                .map(|e| e.to_string()),
+            pma_core::import::image::decode_image(png)
+                .err()
+                .map(|e| e.to_string()),
+            pma_core::import::tga::decode_tga(&tga)
+                .err()
+                .map(|e| e.to_string()),
+        ];
+        for ja in errors.into_iter().flatten() {
+            let en = english(&ja);
+            assert!(!japanese(&en), "{ja} → {en}");
+        }
     }
 }

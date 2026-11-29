@@ -130,8 +130,8 @@ fn pen_selftest_step(app: tauri::AppHandle, n: usize, mouse: bool) -> Result<boo
             pen_selftest::step(&handle, n)
         });
     })
-    .map_err(|e| e.to_string())?;
-    match rx.recv().map_err(|e| e.to_string())? {
+    .map_err(crate::i18n::err)?;
+    match rx.recv().map_err(crate::i18n::err)? {
         Some(true) => Ok(true),
         Some(false) => Err("事件を窓へ渡せなかった".into()),
         None => Ok(false),
@@ -260,15 +260,15 @@ fn shape_window(
     let window = app.get_webview_window(&label).ok_or("窓が無い")?;
     window
         .set_size(tauri::LogicalSize::new(width, height))
-        .map_err(|e| e.to_string())?;
-    window.set_title(&title).map_err(|e| e.to_string())
+        .map_err(crate::i18n::err)?;
+    window.set_title(&title).map_err(crate::i18n::err)
 }
 
 /// 別の窓を閉じる（dockview がパネルをもとの場所に戻す）。
 #[tauri::command]
 fn close_window(app: tauri::AppHandle, label: String) -> Result<(), String> {
     let window = app.get_webview_window(&label).ok_or("窓が無い")?;
-    window.close().map_err(|e| e.to_string())
+    window.close().map_err(crate::i18n::err)
 }
 
 /// 画面からの報告を標準出力へ出す（自己確認の結果）。

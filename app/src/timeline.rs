@@ -471,19 +471,19 @@ impl TimelineUi {
             Mode::Sheet => {
                 if column >= doc.frame_order().len() {
                     doc.ensure_frame_count(column + 1)
-                        .map_err(|e| e.to_string())?;
+                        .map_err(crate::i18n::err)?;
                 }
                 doc.set_selection_index(column, layer)
-                    .map_err(|e| e.to_string())?;
+                    .map_err(crate::i18n::err)?;
             }
             Mode::Sequence => {
                 if let Some(frame) = doc.sequence_number_column(layer, column as i64 + 1) {
                     doc.set_selection_index(frame, layer)
-                        .map_err(|e| e.to_string())?;
+                        .map_err(crate::i18n::err)?;
                 } else {
                     let (current, _) = current_index(doc);
                     doc.set_selection_index(current, layer)
-                        .map_err(|e| e.to_string())?;
+                        .map_err(crate::i18n::err)?;
                 }
             }
         }
@@ -551,7 +551,7 @@ impl TimelineUi {
             (Mode::Sheet, "previous") => Some(current.saturating_sub(1)),
             (Mode::Sheet, "next") => {
                 // Python の next_frame は advance_frame（最後なら1コマ延ばす）。
-                doc.advance_frame().map_err(|e| e.to_string())?;
+                doc.advance_frame().map_err(crate::i18n::err)?;
                 None
             }
             (Mode::Sheet, "previous_key") => doc.previous_key_column(active, current),
@@ -562,7 +562,7 @@ impl TimelineUi {
         };
         if let Some(target) = target {
             doc.set_selection_index(target, active)
-                .map_err(|e| e.to_string())?;
+                .map_err(crate::i18n::err)?;
         }
         self.select_current(doc);
         Ok(())
@@ -573,7 +573,7 @@ impl TimelineUi {
     pub fn set_mode(&mut self, doc: &mut Document, mode: Mode) -> Result<bool, String> {
         let mut placed = false;
         if self.mode == Mode::Sequence && mode == Mode::Sheet && doc.has_pending_positions() {
-            doc.place_pending_entries().map_err(|e| e.to_string())?;
+            doc.place_pending_entries().map_err(crate::i18n::err)?;
             placed = true;
         }
         if mode != self.mode {
@@ -857,7 +857,7 @@ impl Edit {
 }
 
 fn number(value: i64) -> Result<CellNumber, String> {
-    CellNumber::new(value).map_err(|e| e.to_string())
+    CellNumber::new(value).map_err(crate::i18n::err)
 }
 
 /// 文書の命令の失敗を、画面に出す文に。
@@ -1231,7 +1231,7 @@ impl TimelineUi {
                 let mut edited = doc.clone();
                 edited
                     .ensure_frame_count(column + 1)
-                    .map_err(|e| e.to_string())?;
+                    .map_err(crate::i18n::err)?;
                 edited
                     .recall_sheet_number(column, layer, number(n)?)
                     .map_err(failed("番号を呼び出せませんでした。"))?;
@@ -1254,7 +1254,7 @@ impl TimelineUi {
             Edit::SelectLayer { layer } => {
                 let (current, _) = current_index(doc);
                 doc.set_selection_index(current, layer)
-                    .map_err(|e| e.to_string())?;
+                    .map_err(crate::i18n::err)?;
                 self.select_current(doc);
                 Ok(nothing())
             }
@@ -1362,7 +1362,7 @@ impl TimelineUi {
             }
             Edit::SetVisible { layer, visible } => {
                 doc.set_track_properties(&[layer], &[TrackProperty::Visible(visible)], false)
-                    .map_err(|e| e.to_string())?;
+                    .map_err(crate::i18n::err)?;
                 Ok(done())
             }
             Edit::SetOpacity { layer, opacity } => {
@@ -1371,7 +1371,7 @@ impl TimelineUi {
                     &[TrackProperty::Opacity(opacity.clamp(0.0, 1.0))],
                     false,
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(crate::i18n::err)?;
                 Ok(done())
             }
             Edit::ToggleDraft { layers } => {
@@ -1388,7 +1388,7 @@ impl TimelineUi {
                         .is_some_and(|t| t.settings.is_draft)
                 });
                 doc.set_track_properties(&layers, &[TrackProperty::IsDraft(state)], false)
-                    .map_err(|e| e.to_string())?;
+                    .map_err(crate::i18n::err)?;
                 Ok(said(i18n::t(if state {
                     "下書きレイヤーモードを有効化しました。"
                 } else {
@@ -1701,7 +1701,7 @@ pub fn document_from_rows(
         "width": size.0, "height": size.1, "current_frame": 0, "active_layer": 0,
         "tracks": tracks, "frames": frames,
     });
-    Document::from_graph(&graph, &images).map_err(|e| e.to_string())
+    Document::from_graph(&graph, &images).map_err(crate::i18n::err)
 }
 
 fn sample_image((width, height): (usize, usize), layer: usize, number: i64) -> RgbaImage {
@@ -1787,10 +1787,10 @@ pub fn sample_document(frames: usize, size: (usize, usize)) -> Result<Document, 
     let a_layer = 2;
     for column in [0, 9] {
         doc.toggle_genga(column, a_layer)
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
     }
     doc.set_selection_index(0, a_layer)
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::i18n::err)?;
     Ok(doc)
 }
 

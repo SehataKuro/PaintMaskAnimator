@@ -30,7 +30,7 @@ fn progress(app: &AppHandle, value: usize, total: usize, label: String) {
             phase: "progress",
             value,
             total,
-            label,
+            label: crate::i18n::msg(&label),
             ..ImportEvent::default()
         },
     );
@@ -82,7 +82,7 @@ pub fn import_clip(app: AppHandle, path: String) -> Result<(), String> {
                     CLIP_TITLE.into(),
                     tf(
                         "読み込めませんでした。現在のドキュメントは変更されていません。\n\n{exc}",
-                        &[("exc", &e)],
+                        &[("exc", &crate::i18n::err(&e))],
                     ),
                 )),
                 ..ImportEvent::default()
@@ -235,7 +235,7 @@ pub fn replace_document(
         &parsed.layers,
         replaced,
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(crate::i18n::err)?;
     let fps = display_fps(parsed.fps);
     let metadata = replaced_metadata(s, parsed, fps, clip);
     s.open_document(built.document)?;
@@ -259,7 +259,7 @@ pub fn import_clip_apply(app: AppHandle) -> Result<String, String> {
     crate::with_session(&app, "open", |s| replace_with_clip(s, &parsed)).map_err(|e| {
         tf(
             "読み込み結果を反映できませんでした。現在のドキュメントは元の状態へ戻しました。\n\n{exc}",
-            &[("exc", &e)],
+            &[("exc", &crate::i18n::err(&e))],
         )
     })
 }
@@ -287,7 +287,7 @@ pub fn import_clip_initial_state(app: AppHandle, path: String) -> Result<(), Str
                 !cancel.load(Ordering::Relaxed)
             },
         ) {
-            Err(e) => fail(e.to_string()),
+            Err(e) => fail(crate::i18n::err(&e)),
             Ok(None) => ImportEvent {
                 cancelled: true,
                 ..ImportEvent::default()

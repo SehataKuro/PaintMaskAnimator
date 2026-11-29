@@ -171,10 +171,10 @@ pub fn workspace_set_window(app: tauri::AppHandle, geometry: [i32; 4]) -> Result
     }
     window
         .set_size(tauri::LogicalSize::new(w.max(200.0), h.max(150.0)))
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::i18n::err)?;
     window
         .set_position(tauri::LogicalPosition::new(x, y))
-        .map_err(|e| e.to_string())
+        .map_err(crate::i18n::err)
 }
 
 #[cfg(test)]

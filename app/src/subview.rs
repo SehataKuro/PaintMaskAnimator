@@ -80,15 +80,15 @@ pub fn listing(path: &Path) -> Result<Listing, String> {
 
 /// 画像を (幅, 高さ, ストレート RGBA) で読む（Qt の `_read_image`）。
 pub fn read_image(path: &Path) -> Result<(usize, usize, Vec<u8>), String> {
-    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    let data = std::fs::read(path).map_err(crate::i18n::err)?;
     let is_psd = path
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("psd"));
     if is_psd {
-        return psd::composite_psd(&data).map_err(|e| e.to_string());
+        return psd::composite_psd(&data).map_err(crate::i18n::err);
     }
-    let (w, h, rgba) = image::decode_image(&data).map_err(|e| e.to_string())?;
+    let (w, h, rgba) = image::decode_image(&data).map_err(crate::i18n::err)?;
     if matches!(image::image_kind(&data), image::ImageKind::Jpeg) {
         return Ok(orientation::apply_orientation(
             orientation::jpeg_orientation(&data),
@@ -129,7 +129,7 @@ pub async fn subview_pick(app: tauri::AppHandle) -> Option<String> {
 pub async fn subview_image(path: String) -> Result<Response, String> {
     let (w, h, rgba) = tauri::async_runtime::spawn_blocking(move || read_image(Path::new(&path)))
         .await
-        .map_err(|e| e.to_string())??;
+        .map_err(crate::i18n::err)??;
     let mut out = Vec::with_capacity(8 + rgba.len());
     out.extend_from_slice(&(w as u32).to_le_bytes());
     out.extend_from_slice(&(h as u32).to_le_bytes());

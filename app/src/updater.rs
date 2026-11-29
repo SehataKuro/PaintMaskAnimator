@@ -104,8 +104,8 @@ fn listed_in_latest(agent: &ureq::Agent, url: &str) -> Result<bool, String> {
         .into_with_config()
         .limit(8 << 20)
         .read_to_string()
-        .map_err(|e| e.to_string())?;
-    let release: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        .map_err(crate::i18n::err)?;
+    let release: serde_json::Value = serde_json::from_str(&text).map_err(crate::i18n::err)?;
     Ok(release["assets"].as_array().is_some_and(|assets| {
         assets
             .iter()
@@ -159,7 +159,7 @@ fn download(
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(0);
     let part = dest.with_extension("part");
-    let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+    let mut out = std::fs::File::create(&part).map_err(crate::i18n::err)?;
     let mut reader = response
         .into_body()
         .into_with_config()
@@ -192,7 +192,7 @@ fn download(
         let _ = std::fs::remove_file(&part);
         return Err(i18n::t("ダウンロードが途中で終わりました。"));
     }
-    std::fs::rename(&part, dest).map_err(|e| e.to_string())
+    std::fs::rename(&part, dest).map_err(crate::i18n::err)
 }
 
 /// `update-download` の事件の中身。
@@ -294,7 +294,7 @@ pub fn update_launch() -> Result<(), String> {
     };
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let result = std::process::Command::new("xdg-open").arg(&path).spawn();
-    result.map(|_| ()).map_err(|e| e.to_string())
+    result.map(|_| ()).map_err(crate::i18n::err)
 }
 
 #[cfg(test)]

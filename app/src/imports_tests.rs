@@ -121,7 +121,7 @@ fn line_art_folder_sets_initial_images_by_layer_name_and_number() {
     };
     s.edit_with(None, |doc, _| {
         doc.import_image_tracks(0, vec![ImportedTrack::new("A", vec![blank(1), blank(2)])])
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
         Ok(((), true))
     })
     .unwrap();

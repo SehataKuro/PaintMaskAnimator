@@ -125,7 +125,7 @@ impl Feedback {
 }
 
 fn err(e: impl ToString) -> String {
-    e.to_string()
+    crate::i18n::msg(&e.to_string())
 }
 
 /// `{pixels:,}`：3桁ごとのカンマ。
@@ -1244,7 +1244,12 @@ fn finish_auto_paint(
 ) -> JobEvent {
     let done = |m: String| JobEvent::done("auto_paint", Some(m), None);
     let (writes, notes, rounds, used) = match outcome {
-        Err(e) => return done(tf("自動で塗れませんでした：{e}", &[("e", &e)])),
+        Err(e) => {
+            return done(tf(
+                "自動で塗れませんでした：{e}",
+                &[("e", &crate::i18n::err(&e))],
+            ))
+        }
         Ok(LayerOutcome::TooFewCells) => return done(t("塗れるセルが2つ以上ありません。")),
         Ok(LayerOutcome::Cancelled) => return done(t("自動で塗るのを中止しました。")),
         Ok(LayerOutcome::Done {
@@ -1355,7 +1360,10 @@ pub fn reference_check_start(app: &tauri::AppHandle) -> Result<(), String> {
         let event = match outcome {
             Err(e) => JobEvent::done(
                 "reference_check",
-                Some(tf("チェックできませんでした：{e}", &[("e", &e)])),
+                Some(tf(
+                    "チェックできませんでした：{e}",
+                    &[("e", &crate::i18n::err(&e))],
+                )),
                 None,
             ),
             Ok(CheckOutcome::NoReference) => {

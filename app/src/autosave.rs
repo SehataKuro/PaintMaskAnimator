@@ -60,13 +60,13 @@ pub fn write(
 ) -> Result<(), String> {
     let options = SaveOptions::new(zip_time_now());
     let bytes = archive::save_project(document, metadata, &options, Some(cache))
-        .map_err(|e| e.message())?;
+        .map_err(|e| crate::i18n::msg(&e.message()))?;
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(dir).map_err(crate::i18n::err)?;
     }
     let tmp = path.with_extension("pmap.tmp");
-    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    std::fs::write(&tmp, bytes).map_err(crate::i18n::err)?;
+    std::fs::rename(&tmp, path).map_err(crate::i18n::err)
 }
 
 /// 自動保存の時計を始める。`settings` は（する, 分）を返す。

@@ -196,7 +196,7 @@ impl Session {
     /// 新しい文書にする（Qt の「新規作成」＝ replace_doc(w, h)）。履歴も空にする。
     /// 【アプリの外枠：shell.rs】
     pub fn new_document(&mut self, width: usize, height: usize) -> Result<(), String> {
-        let document = Document::new_blank(width, height).map_err(|e| e.to_string())?;
+        let document = Document::new_blank(width, height).map_err(crate::i18n::err)?;
         let metadata = crate::project_meta::new_metadata(width, height);
         // タイムラインの表示は install（TimelineUi::reset）でシートに戻る。
         self.install(Project {
@@ -227,14 +227,18 @@ impl Session {
     }
 
     pub fn open(&mut self, path: &Path) -> Result<(), String> {
-        let bytes = std::fs::read(path)
-            .map_err(|e| i18n::tf("ファイルを読めませんでした：{e}", &[("e", &e)]))?;
+        let bytes = std::fs::read(path).map_err(|e| {
+            i18n::tf(
+                "ファイルを読めませんでした：{e}",
+                &[("e", &crate::i18n::err(&e))],
+            )
+        })?;
         let OpenedProject {
             document,
             metadata,
             png_cache,
             ..
-        } = archive::open_project(&bytes).map_err(|e| e.message())?;
+        } = archive::open_project(&bytes).map_err(|e| crate::i18n::msg(&e.message()))?;
         self.install(Project {
             document,
             metadata,
@@ -344,13 +348,13 @@ impl Session {
             &options,
             Some(&mut project.png_cache),
         )
-        .map_err(|e| e.message())?;
+        .map_err(|e| crate::i18n::msg(&e.message()))?;
         // 途中で失敗しても元のファイルを壊さないよう、隣に書いてから置き換える。
         let tmp = path.with_extension("pman.tmp");
         std::fs::write(&tmp, &bytes)
-            .map_err(|e| i18n::tf("保存できませんでした：{e}", &[("e", &e)]))?;
+            .map_err(|e| i18n::tf("保存できませんでした：{e}", &[("e", &crate::i18n::err(&e))]))?;
         std::fs::rename(&tmp, &path)
-            .map_err(|e| i18n::tf("保存できませんでした：{e}", &[("e", &e)]))?;
+            .map_err(|e| i18n::tf("保存できませんでした：{e}", &[("e", &crate::i18n::err(&e))]))?;
         project.path = Some(path.clone());
         Ok(path)
     }
@@ -394,7 +398,7 @@ impl Session {
         let layer = p.document.track_index(track).unwrap_or(0);
         p.document
             .set_selection_index(frame.min(count - 1), layer)
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
         // タイムラインの選択も今のコマに合わせる（Qt の select_current）。
         self.timeline.select_current(&p.document);
         self.recompose()
@@ -592,7 +596,7 @@ impl Session {
         // 【キャンバスの見え方：view.rs】初期状態を見せるときは初期画像も見るので、重なりで引かない。
         let shared = !self.view.show_initial_state;
         let key: Vec<Option<u64>> = compose::frame_layers(doc, frame)
-            .map_err(|e| e.to_string())?
+            .map_err(crate::i18n::err)?
             .iter()
             .map(|layer| {
                 layer
@@ -614,9 +618,9 @@ impl Session {
                     &self.tools.settings,
                     None,
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(crate::i18n::err)?;
                 let (w, h) = (image.width(), image.height());
-                RgbaImage::from_rgba(w, h, &image.to_straight_bytes()).map_err(|e| e.to_string())?
+                RgbaImage::from_rgba(w, h, &image.to_straight_bytes()).map_err(crate::i18n::err)?
             }
         };
         self.cache.insert(frame, key, image.clone());
@@ -646,7 +650,7 @@ impl Session {
         let (frame_id, track_id) = doc.selection();
         let frame = doc.frame_index(frame_id).unwrap_or(0);
         let layer = doc.track_index(track_id).unwrap_or(0);
-        let layers = compose::frame_layers(doc, frame).map_err(|e| e.to_string())?;
+        let layers = compose::frame_layers(doc, frame).map_err(crate::i18n::err)?;
         let (w, h) = doc.size();
         let base = match layers
             .get(layer)
@@ -654,7 +658,7 @@ impl Session {
             .and_then(|l| l.image)
         {
             Some(image) => image.clone(),
-            None => RgbaImage::blank(w, h).map_err(|e| e.to_string())?,
+            None => RgbaImage::blank(w, h).map_err(crate::i18n::err)?,
         };
         // ツール（tools.rs）：筆圧・手ぶれ補正・マスク色・透明部分の保護・選択範囲。
         let settings: BrushSettings = self.tools.brush_settings(tool, doc, layer, (w, h));
@@ -662,7 +666,7 @@ impl Session {
         // 描いているあいだは表示をその場で書き換えるので、控えた合成は使えなくなる。
         self.cache.clear();
         let (stroke, rects) =
-            BrushStroke::begin(&base, settings, point.sample()).map_err(|e| e.to_string())?;
+            BrushStroke::begin(&base, settings, point.sample()).map_err(crate::i18n::err)?;
         // Qt と同じ履歴の名前（tools.rs）。
         let label = crate::tools::drawing_label(doc, frame, layer);
         self.active = Some(ActiveStroke {
@@ -686,7 +690,7 @@ impl Session {
                 active
                     .stroke
                     .move_to(point.sample())
-                    .map_err(|e| e.to_string())?,
+                    .map_err(crate::i18n::err)?,
             );
         }
         if let Some(last) = points.last() {
@@ -694,7 +698,7 @@ impl Session {
                 active
                     .stroke
                     .advance_time(last.time)
-                    .map_err(|e| e.to_string())?,
+                    .map_err(crate::i18n::err)?,
             );
         }
         self.apply_stroke_rects(&rects)
@@ -708,7 +712,7 @@ impl Session {
         let result = active
             .stroke
             .finish(release.map(|p| p.sample()))
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
         let ActiveStroke {
             before,
             frame,
@@ -730,10 +734,10 @@ impl Session {
         let pixels = result
             .image
             .copy_rgba_rect(undo.rect)
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
         p.document
             .write_drawing_patch_with_content(frame, layer, undo.rect, &pixels, true)
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
         p.undo.record(&label, &before);
         self.touch_pixels();
         self.recompose_rect(undo.rect)?;
@@ -757,10 +761,10 @@ impl Session {
                 .stroke
                 .image()
                 .copy_rgba_rect(rect)
-                .map_err(|e| e.to_string())?;
+                .map_err(crate::i18n::err)?;
             p.document
                 .write_drawing_patch_with_content(active.frame, active.layer, rect, &pixels, true)
-                .map_err(|e| e.to_string())?;
+                .map_err(crate::i18n::err)?;
             dirty = Some(union(dirty, rect));
         }
         if let Some(rect) = dirty {
@@ -788,10 +792,10 @@ impl Session {
             &self.tools.settings,
             Some(rect),
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::i18n::err)?;
         self.display
             .write_rgba(rect, &image.to_straight_bytes())
-            .map_err(|e| e.to_string())?;
+            .map_err(crate::i18n::err)?;
         // 【オニオン：onion.rs】
         crate::onion::apply(self, Some(rect))
     }
@@ -1086,7 +1090,7 @@ mod tests {
         s.open(&dir.join("basic-bank-sheet.pman")).unwrap();
         let layers = s.summary().layers;
         s.edit("レイヤーを追加", |doc| {
-            doc.add_track().map(|_| ()).map_err(|e| e.to_string())
+            doc.add_track().map(|_| ()).map_err(crate::i18n::err)
         })
         .unwrap();
         assert_eq!(s.summary().layers, layers + 1);
@@ -1097,7 +1101,7 @@ mod tests {
         assert!(s.redo().unwrap());
         assert_eq!(s.summary().layers, layers + 1);
         let err = s.edit("失敗", |doc| {
-            doc.add_track().map_err(|e| e.to_string())?;
+            doc.add_track().map_err(crate::i18n::err)?;
             Err::<(), _>("わざと".to_string())
         });
         assert!(err.is_err());
