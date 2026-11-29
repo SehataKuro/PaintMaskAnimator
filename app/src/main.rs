@@ -564,6 +564,7 @@ fn main() {
             edit_ops::edit_tidy_apply,
             tools::edit_clipboard,
             // 【アプリの外枠】（shell.rs）。
+            i18n::i18n_init,
             shell::shell_init,
             shell::shell_menu_state,
             shell::shell_set_update,

@@ -203,6 +203,7 @@ pub fn shell_init(
     let info = {
         let mut sh = shell.lock().unwrap();
         sh.language = i18n::resolve(&sh.prefs.language(), &languages);
+        i18n::set_language(&sh.language);
         ShellInfo {
             language: sh.language.clone(),
             catalogue: i18n::catalogue_json(&sh.language),

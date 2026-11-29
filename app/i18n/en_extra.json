@@ -1,0 +1,16 @@
+{
+  "PaintMaskAnimator を終了": "Quit PaintMaskAnimator",
+  "いいえ": "No",
+  "この機能はまだ移していません：{name}": "Not ported yet: {name}",
+  "はい": "Yes",
+  "ほか Rust の crate（MIT・Apache-2.0・MPL-2.0 など）。一覧とライセンス全文は、配布物に同梱の THIRD_PARTY_LICENSES.md（macOS はアプリの Contents/Resources、Windows はインストール先のフォルダー）を参照してください。": "and other Rust crates (MIT, Apache-2.0, MPL-2.0 and others). For the full list and licence texts, see THIRD_PARTY_LICENSES.md in the distribution (on macOS in the app's Contents/Resources, on Windows in the install folder).",
+  "オンにすると、PNG と PSD の書き出しに sRGB の印が付きます。画素の値は変わりません。TGA はカラープロファイルを入れられないので、印は付きません。": "When on, exported PNG and PSD files are tagged as sRGB. Pixel values do not change. TGA cannot hold a colour profile, so TGA files stay untagged.",
+  "サードパーティコンポーネント": "Third-party components",
+  "ソースコード: ": "Source code: ",
+  "ライセンス全文: ": "Full license: ",
+  "一般的な商業アニメの制作では、セルにカラープロファイルを入れないのが普通です。入れると、受け取った側のソフトの設定によっては色の値が変わることがあります。必要なときだけオンにしてください。": "In typical commercial anime production, cels carry no colour profile. With a profile, the receiving software may change the colour values, depending on its settings. Turn this on only when you need it.",
+  "書き出しの色": "Export colour",
+  "書き出す画像に sRGB のカラープロファイルを埋め込む": "Embed an sRGB colour profile in exported images",
+  "本ソフトウェアは Apache License 2.0 のもとで配布されています。商用・非商用を問わず、自由に利用・改変・再配布できます。": "This software is distributed under the Apache License 2.0. You may use, modify and redistribute it freely, commercially or not.",
+  "本ソフトウェアは「現状有姿」で提供され、明示黙示を問わずいかなる保証もありません。詳細はライセンス全文を参照してください。": "This software is provided \"as is\", without warranty of any kind, express or implied. See the full license text for details."
+}
