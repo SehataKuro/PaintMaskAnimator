@@ -7,24 +7,25 @@ import { iconSvg } from "./icons.js";
 import { setTip, hideTip } from "./tooltip.js";
 import { PressureEditor } from "./pressure.js";
 import { displayKey } from "./shortcuts.js";
+import { tr } from "./i18n.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 /// ツールの名前（Qt の tool_label）。ライン（U）はアイコンを持たない。
 export const TOOL_LABELS = {
-  brush: "ブラシ",
-  line: "ライン",
-  shape: "図形",
-  bucket: "バケツ",
-  lasso_fill: "投げ縄塗り",
-  lasso: "投げ縄選択",
-  replace_color: "色置換",
-  skewer_fill: "串刺し塗り",
-  rect_select: "長方形選択",
-  auto_select: "自動選択",
-  eyedropper: "スポイト",
-  dust: "ゴミ取り",
+  brush: tr("ブラシ"),
+  line: tr("ライン"),
+  shape: tr("図形"),
+  bucket: tr("バケツ"),
+  lasso_fill: tr("投げ縄塗り"),
+  lasso: tr("投げ縄選択"),
+  replace_color: tr("色置換"),
+  skewer_fill: tr("串刺し塗り"),
+  rect_select: tr("長方形選択"),
+  auto_select: tr("自動選択"),
+  eyedropper: tr("スポイト"),
+  dust: tr("ゴミ取り"),
 };
 
 export const toolLabel = (id) => TOOL_LABELS[id] ?? id;
@@ -64,7 +65,7 @@ export function holdKeys() {
 /// ショートカットを添えた名前（issue #102）。キーが無ければ名前だけ。
 export function toolLabelWithKey(id) {
   const key = keysOf(`tool:${id}`)?.[0];
-  return key ? `${toolLabel(id)}（${displayKey(key)}）` : toolLabel(id);
+  return key ? tr("{tool}（{key}）", { tool: toolLabel(id), key: displayKey(key) }) : toolLabel(id);
 }
 
 /// ツールの状態の控え。
@@ -277,8 +278,8 @@ export function openToolPreferences() {
   const hold = el("input", { type: "checkbox", checked: s.tool_hold_enabled });
   const holdMs = el("input", { type: "number", min: 0, max: 3000, step: 50, value: s.tool_hold_ms, disabled: !s.tool_hold_enabled });
   const bgTool = el("select", {},
-    el("option", { value: "brush", text: "ブラシ" }),
-    el("option", { value: "bucket", text: "バケツ" }));
+    el("option", { value: "brush", text: tr("ブラシ") }),
+    el("option", { value: "bucket", text: tr("バケツ") }));
   bgTool.value = s.background_color_tool;
   const apply = (patch) => toolStore.set(patch);
   // すぐに反映して保存する（#109）。
@@ -292,24 +293,24 @@ export function openToolPreferences() {
   const hint = (text) => el("div", { class: "pma-hint", text });
   const field = (title, ...widgets) => el("div", { class: "pma-pref-row" }, el("div", { class: "pma-pref-title", text: title }), el("div", { class: "pma-pref-body" }, ...widgets));
   const content = el("div", { class: "pma-prefs" },
-    field("背景色選択時の描画ツール", bgTool),
-    hint("描画ツール以外で背景色のショートカット（E）を押したときに使います。"),
-    field("ツールのアイコン", el("label", {}, groups, "ツールのアイコンをまとめる")),
-    hint("バケツ・投げ縄塗り・串刺し塗りと、投げ縄選択・長方形選択・自動選択を、それぞれ1つのアイコンに重ねます。もう一度押すか長押しで切り替えます。"),
-    field("ツールの一時切り替え", el("label", {}, hold, "ツールのキーを長押ししたら、離したときに元のツールへ戻す")),
-    field("", el("label", {}, holdMs, " ms 以上押したら")),
-    hint("ツールのキー（P・G など）を押すとすぐ切り替わり、この長さ以上押してから離すと元のツールへ戻ります。0 ms にすると押している間だけ切り替わり、離せば必ず元のツールに戻ります（完全な一時切り替え）。短く押して切り替えたままにしたいときは 300〜500 ms ほどにします。"),
-    el("div", { class: "pma-pref-section", text: "筆圧" }),
+    field(tr("背景色選択時の描画ツール"), bgTool),
+    hint(tr("描画ツール以外で背景色のショートカット（E）を押したときに使います。")),
+    field(tr("ツールのアイコン"), el("label", {}, groups, tr("ツールのアイコンをまとめる"))),
+    hint(tr("バケツ・投げ縄塗り・串刺し塗りと、投げ縄選択・長方形選択・自動選択を、それぞれ1つのアイコンに重ねます。もう一度押すか長押しで切り替えます。")),
+    field(tr("ツールの一時切り替え"), el("label", {}, hold, tr("ツールのキーを長押ししたら、離したときに元のツールへ戻す"))),
+    field("", el("label", {}, holdMs, tr(" ms 以上押したら"))),
+    hint(tr("ツールのキー（P・G など）を押すとすぐ切り替わり、この長さ以上押してから離すと元のツールへ戻ります。0 ms にすると押している間だけ切り替わり、離せば必ず元のツールに戻ります（完全な一時切り替え）。短く押して切り替えたままにしたいときは 300〜500 ms ほどにします。")),
+    el("div", { class: "pma-pref-section", text: tr("筆圧") }),
     pressurePresetsEditor(),
   );
-  openDialog("環境設定", content, [{ label: "閉じる", primary: true }]);
+  openDialog(tr("環境設定"), content, [{ label: tr("閉じる"), primary: true }]);
 }
 
 /// 筆圧のプリセットの編集（Qt の _build_pressure_page）。
 function pressurePresetsEditor() {
   const combo = el("select");
   const editor = new PressureEditor();
-  const remove = el("button", { type: "button", text: "削除" });
+  const remove = el("button", { type: "button", text: tr("削除") });
   const presets = () => toolStore.settings.pressure_presets;
   const active = () => toolStore.settings.pressure_active_preset;
   const reload = () => {
@@ -331,26 +332,26 @@ function pressurePresetsEditor() {
     for (let i = 2; ; i++) if (!names.has(`${base} ${i}`)) return `${base} ${i}`;
   };
   const add = el("button", {
-    type: "button", text: "追加", tip: "今のプリセットを元に、新しいプリセットを作ります。",
+    type: "button", text: tr("追加"), tip: tr("今のプリセットを元に、新しいプリセットを作ります。"),
     onclick: () => {
-      const name = unique("新しいプリセット");
+      const name = unique(tr("新しいプリセット"));
       save([...presets(), { name, ...editor.settings() }], name);
     },
   });
   const rename = el("button", {
-    type: "button", text: "名前を変更…",
+    type: "button", text: tr("名前を変更…"),
     onclick: () => {
       const old = active();
       const input = el("input", { type: "text", value: old });
-      openDialog("名前を変更", el("div", {}, el("div", { class: "tl-dialog-note", text: "プリセットの名前" }), input), [
-        { label: "キャンセル" },
+      openDialog(tr("名前を変更"), el("div", {}, el("div", { class: "tl-dialog-note", text: tr("プリセットの名前") }), input), [
+        { label: tr("キャンセル") },
         {
           label: "OK", primary: true,
           action: () => {
             const name = input.value.trim();
             if (name === old) return true;
             if (!name || presets().some((p) => p.name === name)) {
-              input.setCustomValidity("その名前は使えません。空欄か、ほかのプリセットと同じ名前です。");
+              input.setCustomValidity(tr("その名前は使えません。空欄か、ほかのプリセットと同じ名前です。"));
               input.reportValidity();
               return false;
             }
@@ -368,9 +369,9 @@ function pressurePresetsEditor() {
   });
   reload();
   return el("div", { class: "pma-pressure-page" },
-    el("div", { text: "使うプリセット" }),
+    el("div", { text: tr("使うプリセット") }),
     el("div", { class: "pma-row" }, combo, add, rename, remove),
-    el("div", { class: "pma-hint", text: "ブラシが「全体の設定を使う」のとき、ここで選んだプリセットで描きます。ブラシだけの設定は、ツールプロパティの 筆圧… で切り替えます。" }),
+    el("div", { class: "pma-hint", text: tr("ブラシが「全体の設定を使う」のとき、ここで選んだプリセットで描きます。ブラシだけの設定は、ツールプロパティの 筆圧… で切り替えます。") }),
     editor.element);
 }
 
@@ -390,9 +391,9 @@ export function createToolsPanel() {
   panel.addEventListener("pointerenter", () => refreshShortcuts());
 
   // 描画色（メインが左上・サブが右下、下に背景色の帯）。
-  const main = el("button", { type: "button", class: "pma-swatch-main", tip: "クリック：メイン色に切替" });
-  const sub = el("button", { type: "button", class: "pma-swatch-sub", tip: "クリック：サブ色に切替" });
-  const bg = el("button", { type: "button", class: "pma-swatch-bg", tip: "クリック：背景色で描画／右クリック：背景色を変更" });
+  const main = el("button", { type: "button", class: "pma-swatch-main", tip: tr("クリック：メイン色に切替") });
+  const sub = el("button", { type: "button", class: "pma-swatch-sub", tip: tr("クリック：サブ色に切替") });
+  const bg = el("button", { type: "button", class: "pma-swatch-bg", tip: tr("クリック：背景色で描画／右クリック：背景色を変更") });
   swatch.append(sub, main, bg);
   main.addEventListener("click", () => toolStore.set({ color_mode: "main" }));
   sub.addEventListener("click", () => toolStore.set({ color_mode: "sub" }));
@@ -414,7 +415,7 @@ export function createToolsPanel() {
   panel.addEventListener("contextmenu", (e) => {
     if (e.target === bg) return;
     e.preventDefault();
-    openMenu(e.clientX, e.clientY, [{ label: "ツールの設定…", action: openToolPreferences }]);
+    openMenu(e.clientX, e.clientY, [{ label: tr("ツールの設定…"), action: openToolPreferences }]);
   });
 
   let dragTools = null;
@@ -440,7 +441,7 @@ export function createToolsPanel() {
   function tipFor(item) {
     if (!item.group) return toolLabelWithKey(item.shown);
     const names = item.members.map((m) => toolLabelWithKey(m)).join("、");
-    return `${toolLabelWithKey(item.shown)}\n（もう一度押すか長押しで切り替え：${names}）`;
+    return tr("{tool}\n（もう一度押すか長押しで切り替え：{names}）", { tool: toolLabelWithKey(item.shown), names });
   }
 
   function showGroupMenu(item, button) {

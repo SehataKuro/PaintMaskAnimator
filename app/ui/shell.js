@@ -415,7 +415,7 @@ export async function initShell({ invoke, listen, hooks, startup }) {
   // ---- 操作 ----
   function clickTimeline(title) {
     const panel = hooks.timelinePanel?.();
-    const button = panel && [...panel.querySelectorAll("button")].find((b) => b.title.startsWith(title));
+    const button = panel && [...panel.querySelectorAll("button")].find((b) => (b.dataset.tip ?? b.title).startsWith(title));
     if (!button || button.disabled) return false;
     button.click();
     return true;

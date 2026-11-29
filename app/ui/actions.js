@@ -21,8 +21,8 @@ export function createActionsPanel() {
     panel.appendChild(el("button", {
       type: "button",
       class: "pma-button",
-      text: label,
-      tip,
+      text: tr(label),
+      tip: tr(tip),
       onclick: () => runBuiltinAction(id),
     }));
   }
@@ -32,7 +32,7 @@ export function createActionsPanel() {
 /// 確かめの窓を出してから Rust の action_run を呼ぶ（Qt の各アクションの最初の QMessageBox）。
 /// 知らせはステータスバー、断りは窓で出す（Qt と同じ）。
 export async function runBuiltinAction(id) {
-  const title = BUILTIN.find(([key]) => key === id)?.[1] ?? id;
+  const title = tr(BUILTIN.find(([key]) => key === id)?.[1] ?? id);
   if (id === "main_line_repaint") {
     const ok = await message(
       title,

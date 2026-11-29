@@ -6,6 +6,7 @@
 // 色の多い作品を開いて使う（12色以上）。
 import { adjustHsv, paletteOp, state, drawingOp } from "./color_state.js";
 import { toolStore } from "./tools.js";
+import { tr } from "./i18n.js";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -65,7 +66,7 @@ async function runSteps({ invoke, pause }) {
 
   // 行を押して選ぶ。最後に押した色がフォーカス＝統合先。
   // 一覧は palette-changed のたびに作り直すので、押す直前に行を探し直す。
-  const plainRows = () => colorRows().filter((n) => !n.textContent.startsWith("背景"));
+  const plainRows = () => colorRows().filter((n) => !n.textContent.startsWith(tr("背景 {code}", { code: "" })));
   const pressRow = (i, opts) => {
     const node = plainRows()[i];
     node.scrollIntoView({ block: "nearest" });
@@ -117,7 +118,7 @@ async function runSteps({ invoke, pause }) {
   await until(() => document.querySelector(".cp-dialog"));
   check("置換色のカラーピッカーが開く", document.querySelector(".cp-dialog"));
   await step("picker");
-  [...document.querySelectorAll(".cp-dialog button")].find((b) => b.textContent === "キャンセル")?.click();
+  [...document.querySelectorAll(".cp-dialog button")].find((b) => b.textContent === tr("キャンセル"))?.click();
   await until(() => !document.querySelector(".cp-dialog"));
   await wait(200);
   check("キャンセルで置換色は変わらない", view()?.replacement_count === 1, `${view()?.replacement_count} 組`);
@@ -132,7 +133,7 @@ async function runSteps({ invoke, pause }) {
   await until(() => !view()?.replace_mode);
   [...document.querySelectorAll(".cu-icon-btn")].find((b) => b.textContent === "▦")?.click();
   await until(() => document.querySelector(".cc-window"));
-  [...document.querySelectorAll(".cc-content > button")].find((b) => b.textContent === "現在の親子付けを登録")?.click();
+  [...document.querySelectorAll(".cc-content > button")].find((b) => b.textContent === tr("現在の親子付けを登録"))?.click();
   await until(() => document.querySelectorAll(".cc-tile").length >= 1);
   check("カラーチャートに親子が並ぶ", document.querySelectorAll(".cc-tile .cc-color.child").length === 2);
   await step("chart");
@@ -143,7 +144,7 @@ async function runSteps({ invoke, pause }) {
   await until(() => document.querySelector(".hsv-dialog"));
   check("色相・彩度・明度の窓が開く", document.querySelector(".hsv-dialog"));
   await step("hsv");
-  [...document.querySelectorAll(".hsv-dialog button")].find((b) => b.textContent === "キャンセル")?.click();
+  [...document.querySelectorAll(".hsv-dialog button")].find((b) => b.textContent === tr("キャンセル"))?.click();
   await hsv;
 
   // 描画色：メインを変えるとスライダーとブラシの色が合う。サブ・背景色のモード。

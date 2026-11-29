@@ -7,6 +7,7 @@
 // 形の切り替えは右クリックのメニュー（Qt の _build_color_wheel_menu）。選んだ形はこの端末に
 // 覚える（Qt の config と同じく、作品には入れない）。
 import { clamp, fromHsv, hex, parseHex, sameColor, toHsv } from "./color_math.js";
+import { tr } from "./i18n.js";
 import { activeColor, drawingOp, el, pickColor, showMenu, showMessage, startColors, subscribe } from "./color_state.js";
 
 const MODES_KEY = "pma.colorWheel";
@@ -287,24 +288,24 @@ export function createColorWheelPanel() {
       draw();
     };
     showMenu([
-      { label: `${modes.hue === "RING" ? "● " : "　"}色相リング`, action: set("hue", "RING") },
-      { label: `${modes.hue === "BAR" ? "● " : "　"}色相バー`, action: set("hue", "BAR") },
+      { label: `${modes.hue === "RING" ? "● " : "　"}${tr("色相リング")}`, action: set("hue", "RING") },
+      { label: `${modes.hue === "BAR" ? "● " : "　"}${tr("色相バー")}`, action: set("hue", "BAR") },
       "-",
-      { label: `${modes.mode === "HSV" ? "● " : "　"}HSV（四角）`, action: set("mode", "HSV") },
-      { label: `${modes.mode === "HLS" ? "● " : "　"}HLS（三角）`, action: set("mode", "HLS") },
+      { label: `${modes.mode === "HSV" ? "● " : "　"}${tr("HSV（四角）")}`, action: set("mode", "HSV") },
+      { label: `${modes.mode === "HLS" ? "● " : "　"}${tr("HLS（三角）")}`, action: set("mode", "HLS") },
     ], e.clientX, e.clientY, root.ownerDocument);
   });
-  canvas.title = "外側の色相リングと、内側の四角で彩度と明度を選択します。右クリックで形を切り替えます。";
+  canvas.title = tr("外側の色相リングと、内側の四角で彩度と明度を選択します。右クリックで形を切り替えます。");
 
   // ---- 描画色の欄 ----
-  const mainBtn = el("button", { class: "cw-well main", title: "クリック：メイン色を選択／ダブルクリック：色を設定" });
-  const subBtn = el("button", { class: "cw-well sub", title: "クリック：サブ色を選択／ダブルクリック：色を設定" });
-  const swapBtn = el("button", { class: "cw-corner swap", title: "メイン色とサブ色を切り替え" }, "⇄");
-  const resetBtn = el("button", { class: "cw-corner reset", title: "初期色（黒／白）に戻す" }, el("span", { class: "cw-reset-icon" }));
+  const mainBtn = el("button", { class: "cw-well main", title: tr("クリック：メイン色を選択／ダブルクリック：色を設定") });
+  const subBtn = el("button", { class: "cw-well sub", title: tr("クリック：サブ色を選択／ダブルクリック：色を設定") });
+  const swapBtn = el("button", { class: "cw-corner swap", title: tr("メイン色とサブ色を切り替え") }, "⇄");
+  const resetBtn = el("button", { class: "cw-corner reset", title: tr("初期色（黒／白）に戻す") }, el("span", { class: "cw-reset-icon" }));
   const stack = el("div", { class: "cw-stack" }, subBtn, mainBtn, swapBtn, resetBtn);
   const codeRow = (which, caption) => {
-    const input = el("input", { class: "cw-code", maxlength: 7, title: "カラーコードを入力して Enter で色を変更" });
-    const copy = el("button", { class: "cw-copy", title: "現在のカラーコードをコピー" }, "コピー");
+    const input = el("input", { class: "cw-code", maxlength: 7, title: tr("カラーコードを入力して Enter で色を変更") });
+    const copy = el("button", { class: "cw-copy", title: tr("現在のカラーコードをコピー") }, tr("コピー"));
     const label = el("span", { class: "cw-caption" }, caption);
     const apply = async () => {
       const c = parseHex(input.value);
@@ -325,7 +326,7 @@ export function createColorWheelPanel() {
     copy.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(current?.[which] ?? "");
-        showMessage(`カラーコードをコピーしました：${current?.[which]}`);
+        showMessage(tr("カラーコードをコピーしました：{code}", { code: current?.[which] }));
       } catch {
         input.select();
         document.execCommand("copy");
@@ -333,20 +334,20 @@ export function createColorWheelPanel() {
     });
     return { label, input, copy };
   };
-  const mainRow = codeRow("main", "メイン");
-  const subRow = codeRow("sub", "サブ");
-  const bgBtn = el("button", { class: "cw-bg", title: "クリック：背景色で描画／右クリック：背景色の表示色を変更" });
+  const mainRow = codeRow("main", tr("メイン"));
+  const subRow = codeRow("sub", tr("サブ"));
+  const bgBtn = el("button", { class: "cw-bg", title: tr("クリック：背景色で描画／右クリック：背景色の表示色を変更") });
   const info = el("div", { class: "cw-info" },
     mainRow.label, mainRow.input, mainRow.copy,
     subRow.label, subRow.input, subRow.copy,
-    el("span", { class: "cw-caption" }, "背景色"), bgBtn,
+    el("span", { class: "cw-caption" }, tr("背景色")), bgBtn,
   );
   root.append(el("div", { class: "cw-drawing" }, stack, info));
 
   async function editColor(which) {
     if (!current) return;
     const initial = parseHex(current[which]);
-    const titles = { main: "メイン色", sub: "サブ色", transparent: "背景色の表示色" };
+    const titles = { main: tr("メイン色"), sub: tr("サブ色"), transparent: tr("背景色の表示色") };
     const c = await pickColor(initial, { title: titles[which] });
     if (!c) return;
     if (which === "transparent") await drawingOp({ op: "background", color: c });

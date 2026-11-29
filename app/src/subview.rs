@@ -8,6 +8,7 @@
 //! - 見え方（パス・拡大・回転・ずらし・開いているか）は Qt と同じく config.json の
 //!   `last_paint_session.subview` に置く。
 
+use crate::i18n;
 use std::path::{Path, PathBuf};
 
 use pma_core::import::{image, orientation, psd};
@@ -59,7 +60,7 @@ pub fn listing(path: &Path) -> Result<Listing, String> {
     let (target, mut files) = if path.is_dir() {
         let files = images_in_folder(path);
         let Some(first) = files.first().cloned() else {
-            return Err("画像が見つかりません".into());
+            return Err(i18n::t("画像が見つかりません"));
         };
         (first, files)
     } else {
@@ -111,13 +112,13 @@ pub async fn subview_pick(app: tauri::AppHandle) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
     app.dialog()
         .file()
-        .set_title("サブビュー画像を開く")
-        .add_filter("対応画像", &EXTENSIONS)
+        .set_title(i18n::t("サブビュー画像を開く"))
+        .add_filter(i18n::t("対応画像"), &EXTENSIONS)
         .add_filter("PNG", &["png"])
         .add_filter("JPEG", &["jpg", "jpeg"])
         .add_filter("TGA", &["tga"])
         .add_filter("PSD", &["psd"])
-        .add_filter("すべてのファイル", &["*"])
+        .add_filter(i18n::t("すべてのファイル"), &["*"])
         .blocking_pick_file()
         .and_then(|p| p.into_path().ok())
         .map(|p| p.display().to_string())

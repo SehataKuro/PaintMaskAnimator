@@ -23,10 +23,10 @@ const EXPOSURE_MAX = 10;
 /// チャンネル表示の選択肢（channel_labels）。
 const CHANNELS = [
   ["rgb", "RGB"],
-  ["red", "赤"],
-  ["green", "緑"],
-  ["blue", "青"],
-  ["alpha", "アルファ"],
+  ["red", tr("赤")],
+  ["green", tr("緑")],
+  ["blue", tr("青")],
+  ["alpha", tr("アルファ")],
 ];
 
 /// チャンネルのアイコン（preview_controls.channel_icon：加法混色の3つの丸）。
@@ -287,7 +287,7 @@ export function createCanvasView({ viewer, busy }) {
     exposure.set(info.exposure);
     channel.replaceChildren(channelIcon(info.channel));
     const label = CHANNELS.find(([v]) => v === info.channel)?.[1] ?? "RGB";
-    channel.setAttribute("aria-label", `${tr("チャンネル")}: ${tr(label)}`);
+    channel.setAttribute("aria-label", `${tr("チャンネル")}: ${label}`);
     viewer.setChecker(info.checker);
     viewer.useShrunk = info.shrink_mode === "keep_lines";
     shell?.setChecked?.("a_silhouette", info.silhouette);

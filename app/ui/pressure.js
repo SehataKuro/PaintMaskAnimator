@@ -3,6 +3,7 @@
 // カーブの形は Rust（pma-core の pressure_bezier_at）で計算した値を折れ線で引く
 // （描くときに使う曲線と同じ）。
 import { setTip } from "./tooltip.js";
+import { tr } from "./i18n.js";
 
 const { invoke } = window.__TAURI__.core;
 
@@ -17,7 +18,7 @@ export class PressureCurve {
     this.samples = null;
     this.active = null;
     this.onchange = null;
-    setTip(this.canvas, "左クリック：アンカーポイント追加／ドラッグ：移動／右クリック：中間アンカーポイント削除／曲線：3次ベジエ補間");
+    setTip(this.canvas, tr("左クリック：アンカーポイント追加／ドラッグ：移動／右クリック：中間アンカーポイント削除／曲線：3次ベジエ補間"));
     this.canvas.addEventListener("pointerdown", (e) => this.press(e));
     this.canvas.addEventListener("pointermove", (e) => this.move(e));
     this.canvas.addEventListener("pointerup", () => (this.active = null));
@@ -171,8 +172,8 @@ export class PressureCurve {
     }
     ctx.fillStyle = "rgb(220,220,220)";
     ctx.font = "11px sans-serif";
-    ctx.fillText("出力", 4, g.top + 10);
-    ctx.fillText("入力", g.left + g.width - 24, r.height - 5);
+    ctx.fillText(tr("出力"), 4, g.top + 10);
+    ctx.fillText(tr("入力"), g.left + g.width - 24, r.height - 5);
   }
 }
 
@@ -185,8 +186,8 @@ export class PressureEditor {
     const label = document.createElement("label");
     this.enabled = document.createElement("input");
     this.enabled.type = "checkbox";
-    label.append(this.enabled, "筆圧をブラシサイズに反映");
-    setTip(label, "筆圧はブラシサイズだけに反映されます。描画不透明度・色・アルファ値には一切影響しません。");
+    label.append(this.enabled, tr("筆圧をブラシサイズに反映"));
+    setTip(label, tr("筆圧はブラシサイズだけに反映されます。描画不透明度・色・アルファ値には一切影響しません。"));
     root.appendChild(label);
     const slider = (title, min, max) => {
       const row = document.createElement("div");
@@ -208,10 +209,10 @@ export class PressureEditor {
       root.appendChild(row);
       return { input, value };
     };
-    this.minimum = slider("最小サイズ", 1, 100);
-    this.maximum = slider("最大倍率", 10, 300);
+    this.minimum = slider(tr("最小サイズ"), 1, 100);
+    this.maximum = slider(tr("最大倍率"), 10, 300);
     const curveTitle = document.createElement("div");
-    curveTitle.textContent = "筆圧カーブ";
+    curveTitle.textContent = tr("筆圧カーブ");
     root.appendChild(curveTitle);
     this.curve = new PressureCurve();
     this.curve.onchange = () => this.emit();

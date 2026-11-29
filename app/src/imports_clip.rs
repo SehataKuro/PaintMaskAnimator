@@ -6,6 +6,7 @@
 //! 置き換えの確かめ（保存する／保存せず読み込む）は画面（imports.js）が尋ねてから
 //! `import_clip_apply` を呼ぶ（Qt と同じく、読んでから尋ねる）。
 
+use crate::i18n::{t, tf};
 use crate::imports::{apply_line_art, begin_job, finish, ImportEvent, ImportsShared, LineArt};
 use crate::project_meta;
 use crate::session::{Session, Shared};
@@ -79,8 +80,9 @@ pub fn import_clip(app: AppHandle, path: String) -> Result<(), String> {
             Err(e) => ImportEvent {
                 error: Some((
                     CLIP_TITLE.into(),
-                    format!(
-                        "読み込めませんでした。現在のドキュメントは変更されていません。\n\n{e}"
+                    tf(
+                        "読み込めませんでした。現在のドキュメントは変更されていません。\n\n{exc}",
+                        &[("exc", &e)],
                     ),
                 )),
                 ..ImportEvent::default()
@@ -177,25 +179,39 @@ pub fn replace_with_clip(s: &mut Session, parsed: &ClipAnimation) -> Result<Stri
         Ok((kept, kept > 0))
     })?;
     let archive_note = if archived > 0 {
-        format!(" 未配置セル{archived}枚は連番に保持しました。")
+        tf(
+            " 未配置セル{len}枚は連番に保持しました。",
+            &[("len", &archived)],
+        )
     } else {
         String::new()
     };
     let fps_note = if (parsed.fps - fps as f64).abs() > 1e-6 {
-        format!("（元FPS {}、PMA表示 {fps} fps）", format_g(parsed.fps))
+        tf(
+            "（元FPS {fps:g}、PMA表示 {value} fps）",
+            &[("fps:g", &format_g(parsed.fps)), ("value", &fps)],
+        )
     } else {
         String::new()
     };
     // Qt の keep() は絵のあるキーごとに数える（同じ番号を2度置いても2つ）。
     let initial_note = if kept > 0 {
-        format!(" {content_keys}セルを色塗り前の初期状態として保持しました。")
+        tf(
+            " {count}セルを色塗り前の初期状態として保持しました。",
+            &[("count", &content_keys)],
+        )
     } else {
         String::new()
     };
-    Ok(format!(
-        "CLIP STUDIOから{}フォルダー・{}フレームを読み込みました。{archive_note}{fps_note}{initial_note}",
-        parsed.folder_count(),
-        parsed.frame_count()
+    Ok(tf(
+        "CLIP STUDIOから{count}フォルダー・{count2}フレームを読み込みました。{note}{note2}{note3}",
+        &[
+            ("count", &parsed.folder_count()),
+            ("count2", &parsed.frame_count()),
+            ("note", &archive_note),
+            ("note2", &fps_note),
+            ("note3", &initial_note),
+        ],
     ))
 }
 
@@ -239,10 +255,11 @@ pub fn import_clip_apply(app: AppHandle) -> Result<String, String> {
         .unwrap()
         .clip
         .take()
-        .ok_or("CLIP STUDIOアニメーションを読み込めませんでした。")?;
+        .ok_or_else(|| t("CLIP STUDIOアニメーションを読み込めませんでした。"))?;
     crate::with_session(&app, "open", |s| replace_with_clip(s, &parsed)).map_err(|e| {
-        format!(
-            "読み込み結果を反映できませんでした。現在のドキュメントは元の状態へ戻しました。\n\n{e}"
+        tf(
+            "読み込み結果を反映できませんでした。現在のドキュメントは元の状態へ戻しました。\n\n{exc}",
+            &[("exc", &e)],
         )
     })
 }
@@ -256,8 +273,9 @@ pub fn import_clip_initial_state(app: AppHandle, path: String) -> Result<(), Str
         let fail = |text: String| ImportEvent {
             error: Some((
                 LINE_ART_TITLE.into(),
-                format!(
-                    "線画を読み込めませんでした。現在の絵と初期状態は変更していません。\n\n{text}"
+                tf(
+                    "線画を読み込めませんでした。現在の絵と初期状態は変更していません。\n\n{error}",
+                    &[("error", &text)],
                 ),
             )),
             ..ImportEvent::default()
@@ -275,14 +293,14 @@ pub fn import_clip_initial_state(app: AppHandle, path: String) -> Result<(), Str
                 ..ImportEvent::default()
             },
             Ok(Some(parsed)) => {
-                progress(&app, 0, 0, "線画の初期状態を読み込んでいます…".into());
+                progress(&app, 0, 0, t("線画の初期状態を読み込んでいます…"));
                 let doc = {
                     let session = app.state::<Shared>();
                     let s = session.lock().unwrap();
                     s.project.as_ref().map(|p| p.document.clone())
                 };
                 match doc.map(|doc| doc.match_clip_line_art(&parsed)) {
-                    None => fail("作品を開いていません".into()),
+                    None => fail(t("作品を開いていません")),
                     Some(Err(e)) => fail(e),
                     Some(Ok(_)) if cancel.load(Ordering::Relaxed) => ImportEvent {
                         cancelled: true,
@@ -291,8 +309,7 @@ pub fn import_clip_initial_state(app: AppHandle, path: String) -> Result<(), Str
                     Some(Ok(art)) if art.images.is_empty() => ImportEvent {
                         info: Some((
                             LINE_ART_TITLE.into(),
-                            "一致するセルがありません。読み込み元のレイヤー名とセル番号を確認してください。"
-                                .into(),
+                            t("一致するセルがありません。読み込み元のレイヤー名とセル番号を確認してください。"),
                         )),
                         ..ImportEvent::default()
                     },

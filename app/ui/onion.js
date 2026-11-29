@@ -7,6 +7,7 @@
 //   Esc でドラッグ前に戻す。
 // - Ctrl＋クリック（#60）：オニオンに見えている前後のコマへ編集を移す（canvas_tools.js）。
 import { el, openDialog } from "./dialogs.js";
+import { tr } from "./i18n.js";
 import { notify } from "./tool_properties.js";
 
 const { invoke } = window.__TAURI__.core;
@@ -124,7 +125,7 @@ export async function toggleOnionSettings(viewer) {
     // 【Group C】TU/TB拡大率のスライダー（Qt の OnionScaleSlider。中央が100%、1%刻み、Shiftで3%）。
     const scaleSlider = el("input", {
       type: "range", min: "1", max: "199", step: "1", class: "pma-onion-scale",
-      title: "中央が100%。左で縮小、右で拡大します。通常は1%ずつ、Shiftを押しながら操作すると3%ずつ動きます。",
+      title: tr("中央が100%。左で縮小、右で拡大します。通常は1%ずつ、Shiftを押しながら操作すると3%ずつ動きます。"),
     });
     scaleSlider.addEventListener("keydown", (e) => {
       const keys = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -1, PageUp: 1 };
@@ -143,7 +144,7 @@ export async function toggleOnionSettings(viewer) {
     const dragButton = (axis, label) =>
       el("button", {
         type: "button",
-        title: "押してからキャンバスをドラッグすると、ずらしを合わせます（Esc で戻す）。",
+        title: tr("押してからキャンバスをドラッグすると、ずらしを合わせます（Esc で戻す）。"),
         onclick: async () => {
           const reply = await invoke("onion_interaction", { mode: "shift", direction, axis });
           if (reply.message) notify(reply.message);
@@ -161,7 +162,7 @@ export async function toggleOnionSettings(viewer) {
     const reset = el("button", {
       type: "button",
       onclick: () => invoke("onion_reset", { direction, both: false }),
-    }, "表示をリセット");
+    }, tr("表示をリセット"));
     refreshers.push(() => {
       const s = view[key];
       const focused = document.activeElement;
@@ -181,7 +182,7 @@ export async function toggleOnionSettings(viewer) {
       if (levels.children.length !== s.levels.length) {
         levels.replaceChildren(...s.levels.map((_, i) => {
           const input = num(0, 100);
-          input.title = `現在コマから${i + 1}枚離れたオニオンスキン`;
+          input.title = tr("現在コマから{value}枚離れたオニオンスキン", { value: i + 1 });
           input.addEventListener("change", () => {
             const values = [...levels.children].map((c) => Number(c.value) || 0);
             send({ levels: values });
@@ -193,15 +194,15 @@ export async function toggleOnionSettings(viewer) {
     });
     return el("fieldset", { class: "pma-onion-side" },
       el("legend", {}, title),
-      row("表示枚数", count, el("span", {}, " 枚")),
-      row("全体濃度", opacity, el("span", {}, "%")),
-      row("表示色", color, el("label", {}, colorOn, "表示色を適用")),
-      row("コマ別濃度", levels),
+      row(tr("表示枚数"), count, el("span", {}, tr(" 枚"))),
+      row(tr("全体濃度"), opacity, el("span", {}, "%")),
+      row(tr("表示色"), color, el("label", {}, colorOn, tr("表示色を適用"))),
+      row(tr("コマ別濃度"), levels),
       row("X", shiftX, dragButton("x", "X")),
       row("Y", shiftY, dragButton("y", "Y")),
-      row("X・Yシフト", dragButton("xy", "X・Yシフト")),
-      row("回転", rotation),
-      row("拡大率", scaleSlider, scale, el("span", {}, "%")),
+      row(tr("X・Yシフト"), dragButton("xy", tr("X・Yシフト"))),
+      row(tr("回転"), rotation),
+      row(tr("拡大率"), scaleSlider, scale, el("span", {}, "%")),
       reset,
     );
   }
@@ -217,12 +218,12 @@ export async function toggleOnionSettings(viewer) {
   });
   const position = el("button", {
     type: "button",
-    title: "左：移動　Shift／右：回転",
+    title: tr("左：移動　Shift／右：回転"),
     onclick: async () => {
       const reply = await invoke("onion_interaction", { mode: "canvas" });
       if (reply.message) notify(reply.message);
     },
-  }, "表示位置");
+  }, tr("表示位置"));
   // 【Group C】「キャンバスを中央位置へ」と中央％（Qt の center_canvas_button・center_percent_slider）。
   const centerSlider = el("input", { type: "range", min: "0", max: "100", step: "1" });
   const centerValue = num(0, 100);
@@ -235,7 +236,7 @@ export async function toggleOnionSettings(viewer) {
   });
   const centerButton = el("button", {
     type: "button",
-    title: "中央％で指定した前後間の位置・回転・TU／TB拡大率をキャンバス基準へ取り込みます。キャンバス回転は0°へ戻し、表示用デジタルズームは変更しません。",
+    title: tr("中央％で指定した前後間の位置・回転・TU／TB拡大率をキャンバス基準へ取り込みます。キャンバス回転は0°へ戻し、表示用デジタルズームは変更しません。"),
     onclick: async () => {
       try {
         const reply = await invoke("onion_center", { percent: Number(centerValue.value) || 0, view: viewState(viewer) });
@@ -245,14 +246,14 @@ export async function toggleOnionSettings(viewer) {
         notify(String(e));
       }
     },
-  }, "キャンバスを中央位置へ");
+  }, tr("キャンバスを中央位置へ"));
   refreshers.push(() => {
     const focused = document.activeElement;
     const value = String(Math.round(view.center_percent));
     if (centerSlider !== focused) centerSlider.value = value;
     if (centerValue !== focused) centerValue.value = value;
   });
-  const resetBoth = el("button", { type: "button", onclick: () => invoke("onion_reset", { direction: 0, both: true }) }, "前後の表示をリセット");
+  const resetBoth = el("button", { type: "button", onclick: () => invoke("onion_reset", { direction: 0, both: true }) }, tr("前後の表示をリセット"));
   refreshers.push(() => {
     enabled.checked = view.enabled;
     selectedOnly.checked = view.selected_colors_only;
@@ -260,11 +261,11 @@ export async function toggleOnionSettings(viewer) {
     position.classList.toggle("active", view.interaction === "canvas");
   });
   const body = el("div", { class: "pma-onion" },
-    el("label", { class: "pma-onion-row" }, enabled, "オニオンスキンを表示"),
-    el("div", { class: "pma-onion-sides" }, sideBox("previous", "前のコマ"), sideBox("next", "後のコマ")),
-    el("label", { class: "pma-onion-row" }, selectedOnly, "選択した使用色のみ表示"),
-    row("前後", position, el("span", {}, "回転"), canvasRotation),
-    el("div", { class: "pma-onion-row" }, centerButton, el("span", {}, "中央％"), centerSlider, centerValue, el("span", {}, "%")),
+    el("label", { class: "pma-onion-row" }, enabled, tr("オニオンスキンを表示")),
+    el("div", { class: "pma-onion-sides" }, sideBox("previous", tr("前のコマ")), sideBox("next", tr("後のコマ"))),
+    el("label", { class: "pma-onion-row" }, selectedOnly, tr("選択した使用色のみ表示")),
+    row(tr("前後"), position, el("span", {}, tr("回転")), canvasRotation),
+    el("div", { class: "pma-onion-row" }, centerButton, el("span", {}, tr("中央％")), centerSlider, centerValue, el("span", {}, "%")),
     resetBoth,
   );
   refreshWindow = () => {
@@ -272,11 +273,11 @@ export async function toggleOnionSettings(viewer) {
   };
   refreshWindow();
   const closed = openDialog({
-    title: "オニオンスキン設定",
+    title: tr("オニオンスキン設定"),
     body,
     modal: false,
     className: "pma-onion-window",
-    buttons: [{ label: "設定ブラウザを閉じる", value: null, escape: true }],
+    buttons: [{ label: tr("設定ブラウザを閉じる"), value: null, escape: true }],
     initialFocus: () => enabled,
   });
   windowBox = body.closest(".sh-dialog");

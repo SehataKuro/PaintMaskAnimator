@@ -12,6 +12,7 @@
 //! 再生は Rust の別スレッドがコマを進め、`document-changed` の事件（`playhead` 付き）で
 //! 画面へ知らせる（#107：再生中も再生ヘッドとキャンバスが動く）。
 
+use crate::i18n;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
@@ -557,7 +558,7 @@ impl TimelineUi {
             (Mode::Sheet, "next_key") => doc.next_key_column(active, current),
             (Mode::Sheet, "first") => Some(0),
             (Mode::Sheet, "last") => Some(count - 1),
-            _ => return Err(format!("不明な移動：{to}")),
+            _ => return Err(i18n::tf("不明な移動：{to}", &[("to", &to)])),
         };
         if let Some(target) = target {
             doc.set_selection_index(target, active)
@@ -861,7 +862,7 @@ fn number(value: i64) -> Result<CellNumber, String> {
 
 /// 文書の命令の失敗を、画面に出す文に。
 fn failed(message: &str) -> impl Fn(pma_core::Error) -> String + '_ {
-    move |_| message.to_owned()
+    move |_| i18n::t(message)
 }
 
 /// Qt の DocUndo（push_doc_undo）の名前。
@@ -910,7 +911,7 @@ impl TimelineUi {
             Mode::Sheet => Ok(column),
             Mode::Sequence => doc
                 .sequence_number_column(layer, column as i64 + 1)
-                .ok_or_else(|| "シートに置いていない番号です。".into()),
+                .ok_or_else(|| i18n::t("シートに置いていない番号です。")),
         }
     }
 
@@ -925,7 +926,7 @@ impl TimelineUi {
             } => {
                 if mode == Mode::Sequence {
                     if layer != to_layer {
-                        return Err("連番画像は同じレイヤー内で入れ替えてください。".into());
+                        return Err(i18n::t("連番画像は同じレイヤー内で入れ替えてください。"));
                     }
                     doc.move_sequence_image(
                         layer,
@@ -948,11 +949,11 @@ impl TimelineUi {
                 to_column,
             } => {
                 if layer != to_layer {
-                    return Err("複製は同じレイヤー内で行ってください。".into());
+                    return Err(i18n::t("複製は同じレイヤー内で行ってください。"));
                 }
                 match doc.timeline_block_at(column, layer) {
                     Some((false, _, _)) => {}
-                    _ => return Err("絵のあるセルを選んでください。".into()),
+                    _ => return Err(i18n::t("絵のあるセルを選んでください。")),
                 }
                 doc.copy_sheet_cell(column, to_column, layer)
                     .map_err(failed("セルを複製できませんでした。"))?;
@@ -967,7 +968,7 @@ impl TimelineUi {
             } => {
                 if mode == Mode::Sequence {
                     if anchor_layer != to_layer {
-                        return Err("連番画像は同じレイヤー内で入れ替えてください。".into());
+                        return Err(i18n::t("連番画像は同じレイヤー内で入れ替えてください。"));
                     }
                     return self.apply_inner(
                         doc,
@@ -987,7 +988,7 @@ impl TimelineUi {
                 let cells: Vec<_> = self.selection.iter().copied().collect();
                 let moves = doc
                     .prepare_sheet_moves(&cells, layer_delta, column_delta)
-                    .ok_or("移動先がタイムライン範囲外です。")?;
+                    .ok_or_else(|| i18n::t("移動先がタイムライン範囲外です。"))?;
                 if moves.is_empty() {
                     return Ok(nothing());
                 }
@@ -1030,7 +1031,7 @@ impl TimelineUi {
             Edit::ExtendExposure { layer, column } => {
                 let (_, key, exposure) = doc
                     .timeline_block_at(column, layer)
-                    .ok_or("伸ばせるセルがありません。")?;
+                    .ok_or_else(|| i18n::t("伸ばせるセルがありません。"))?;
                 self.apply_inner(
                     doc,
                     Edit::ResizeExposure {
@@ -1060,7 +1061,7 @@ impl TimelineUi {
                 let (current, active) = current_index(doc);
                 match mode {
                     Mode::Sequence => {
-                        let column = column.ok_or("消せる番号がありません。")?;
+                        let column = column.ok_or_else(|| i18n::t("消せる番号がありません。"))?;
                         doc.delete_sequence_entry(active, number(column as i64 + 1)?)
                             .map_err(failed("番号を消せませんでした。"))?;
                     }
@@ -1076,7 +1077,7 @@ impl TimelineUi {
                 let frame = self.frame_of(doc, layer, column)?;
                 let (_, start, length) = doc
                     .timeline_block_at(frame, layer)
-                    .ok_or("消せるセルがありません。")?;
+                    .ok_or_else(|| i18n::t("消せるセルがありません。"))?;
                 doc.clear_sheet_span(layer, start..start + length)
                     .map_err(failed("セルを消せませんでした。"))?;
                 Ok(done())
@@ -1085,12 +1086,12 @@ impl TimelineUi {
                 let frame = self.frame_of(doc, layer, column)?;
                 let (_, start, length) = doc
                     .timeline_block_at(frame, layer)
-                    .ok_or("コピーできるセルがありません。")?;
+                    .ok_or_else(|| i18n::t("コピーできるセルがありません。"))?;
                 let key = position(doc, start, layer).map(|p| p.reference);
                 let (Some(Reference::Number(n)), Some(cell)) =
                     (key, doc.position_cell(start, layer))
                 else {
-                    return Err("番号のある絵を選んでください。".into());
+                    return Err(i18n::t("番号のある絵を選んでください。"));
                 };
                 self.clipboard = Some(Clip {
                     cell: cell.clone(),
@@ -1098,26 +1099,26 @@ impl TimelineUi {
                     length,
                 });
                 Ok(Applied {
-                    message: Some("セルをコピーしました。".into()),
+                    message: Some(i18n::t("セルをコピーしました。")),
                     changed: false,
                 })
             }
             Edit::CutClip { layer, column } => {
                 self.apply_inner(doc, Edit::CopyClip { layer, column })?;
                 self.apply_inner(doc, Edit::ClearCell { layer, column })?;
-                Ok(said("セルを切り取りました。".into()))
+                Ok(said(i18n::t("セルを切り取りました。")))
             }
             Edit::PasteClip { layer, column } => {
                 let clip = self
                     .clipboard
                     .clone()
-                    .ok_or("貼り付けられるセルがありません。")?;
+                    .ok_or_else(|| i18n::t("貼り付けられるセルがありません。"))?;
                 if column >= doc.frame_order().len() {
-                    return Err("貼り付けられる位置ではありません。".into());
+                    return Err(i18n::t("貼り付けられる位置ではありません。"));
                 }
                 doc.paste_sheet_cell((column, layer), clip.number, &clip.cell, clip.length)
                     .map_err(failed("セルを貼り付けられませんでした。"))?;
-                Ok(said("セルを貼り付けました。".into()))
+                Ok(said(i18n::t("セルを貼り付けました。")))
             }
             Edit::NewCell { layer, column } => {
                 doc.new_sheet_cell(column, layer)
@@ -1129,33 +1130,33 @@ impl TimelineUi {
                 let (state, _) = doc
                     .toggle_genga(frame, layer)
                     .map_err(failed("絵のあるセルを選んでください。"))?;
-                Ok(said(
-                    if state {
-                        "原画の印を付けました。"
-                    } else {
-                        "原画の印を外しました。"
-                    }
-                    .into(),
-                ))
+                Ok(said(i18n::t(if state {
+                    "原画の印を付けました。"
+                } else {
+                    "原画の印を外しました。"
+                })))
             }
             Edit::Inbetween {
                 layer,
                 column,
                 count,
             } => {
-                let columns = doc.inbetween_columns(column, layer, count).map_err(|e| match e {
-                    InbetweenError::NotGenga => "原画の印のあるセルを選んでください。".into(),
-                    InbetweenError::NoNextGenga => {
-                        "この原画のあとに、次の原画がありません。".into()
-                    }
-                    InbetweenError::Occupied => "原画と次の原画のあいだに、もうセルがあります。\
-                                                 中割りは原画どうしが隣り合っているときに入れられます。"
-                        .into(),
-                    InbetweenError::TooMany { span } => format!(
-                        "原画のあいだが{span}コマなので、中割りは{}枚まで入れられます。",
-                        span.saturating_sub(1)
-                    ),
-                })?;
+                let columns = doc
+                    .inbetween_columns(column, layer, count)
+                    .map_err(|e| match e {
+                        InbetweenError::NotGenga => i18n::t("原画の印のあるセルを選んでください。"),
+                        InbetweenError::NoNextGenga => {
+                            i18n::t("この原画のあとに、次の原画がありません。")
+                        }
+                        InbetweenError::Occupied => i18n::t(
+                            "原画と次の原画のあいだに、もうセルがあります。\
+                         中割りは原画どうしが隣り合っているときに入れられます。",
+                        ),
+                        InbetweenError::TooMany { span } => i18n::tf(
+                            "原画のあいだが{span}コマなので、中割りは{limit}枚まで入れられます。",
+                            &[("span", &span), ("limit", &span.saturating_sub(1))],
+                        ),
+                    })?;
                 let mut edited = doc.clone();
                 for &blank in &columns {
                     edited
@@ -1163,34 +1164,39 @@ impl TimelineUi {
                         .map_err(failed("中割りを入れられませんでした。"))?;
                 }
                 *doc = edited;
-                Ok(said(format!(
-                    "原画のあいだに中割りを{}枚入れました（○に描くと番号が付きます）。",
-                    columns.len()
+                Ok(said(i18n::tf(
+                    "原画のあいだに中割りを{count}枚入れました（○に描くと番号が付きます）。",
+                    &[("count", &columns.len())],
                 )))
             }
             Edit::NewNumberHere { layer, column } => {
                 let Some((false, start, _)) = doc.timeline_block_at(column, layer) else {
-                    return Err("絵のあるセルを選んでください。".into());
+                    return Err(i18n::t("絵のあるセルを選んでください。"));
                 };
                 if position(doc, start, layer)
                     .and_then(Position::number)
                     .is_none()
                 {
-                    return Err("番号のある絵を選んでください。".into());
+                    return Err(i18n::t("番号のある絵を選んでください。"));
                 }
                 doc.new_sheet_number(column, layer)
                     .map_err(failed("新しい番号にできませんでした。"))?;
                 let n = position(doc, column, layer)
                     .and_then(Position::number)
                     .map_or(0, CellNumber::get);
-                Ok(said(format!("この位置を新しい番号 {n} にしました。")))
+                Ok(said(i18n::tf(
+                    "この位置を新しい番号 {n} にしました。",
+                    &[("n", &n)],
+                )))
             }
             Edit::SplitClip { layer, column } => {
                 let (_, start, length) = doc
                     .timeline_block_at(column, layer)
-                    .ok_or("分割できるセルがありません。")?;
+                    .ok_or_else(|| i18n::t("分割できるセルがありません。"))?;
                 if column <= start || column > start + length - 1 {
-                    return Err("露出の途中を選んでください。先頭では分割できません。".into());
+                    return Err(i18n::t(
+                        "露出の途中を選んでください。先頭では分割できません。",
+                    ));
                 }
                 doc.split_sheet_clip(column, layer)
                     .map_err(failed("クリップを分割できませんでした。"))?;
@@ -1199,9 +1205,9 @@ impl TimelineUi {
             Edit::MergeClip { layer, column } => {
                 let (_, start, _) = doc
                     .timeline_block_at(column, layer)
-                    .ok_or("結合できるセルがありません。")?;
+                    .ok_or_else(|| i18n::t("結合できるセルがありません。"))?;
                 if start == 0 || doc.timeline_block_at(start - 1, layer).is_none() {
-                    return Err("前に結合できるセルがありません。".into());
+                    return Err(i18n::t("前に結合できるセルがありません。"));
                 }
                 doc.merge_sheet_clip(start, layer)
                     .map_err(failed("クリップを結合できませんでした。"))?;
@@ -1238,12 +1244,12 @@ impl TimelineUi {
                     .tween_groups(layer)
                     .into_iter()
                     .find(|g| (g.start..g.start + g.length).contains(&column))
-                    .ok_or("確定したトゥイーンがありません。")?;
+                    .ok_or_else(|| i18n::t("確定したトゥイーンがありません。"))?;
                 doc.release_tween(group.start, layer, group.length)
                     .map_err(failed("トゥイーンを解除できませんでした。"))?;
-                Ok(said(
-                    "トゥイーンを解除しました（中割りは通常のセルになりました）。".into(),
-                ))
+                Ok(said(i18n::t(
+                    "トゥイーンを解除しました（中割りは通常のセルになりました）。",
+                )))
             }
             Edit::SelectLayer { layer } => {
                 let (current, _) = current_index(doc);
@@ -1270,7 +1276,9 @@ impl TimelineUi {
                     return Ok(nothing());
                 }
                 if layers.len() >= count {
-                    return Err("すべてのレイヤーは削除できません。1つ以上残してください。".into());
+                    return Err(i18n::t(
+                        "すべてのレイヤーは削除できません。1つ以上残してください。",
+                    ));
                 }
                 // 一つだけ消すときは、Qt の delete_layer と同じく一つ下を選ぶ。
                 let active = (layers.len() == 1).then(|| layers[0].saturating_sub(1));
@@ -1286,7 +1294,10 @@ impl TimelineUi {
                     .into_iter()
                     .filter_map(|layer| {
                         let track = doc.track(*doc.track_order().get(layer)?)?;
-                        Some((layer, format!("{} コピー", track.settings.name)))
+                        Some((
+                            layer,
+                            i18n::tf("{name} コピー", &[("name", &track.settings.name)]),
+                        ))
                     })
                     .collect();
                 doc.duplicate_tracks(&names)
@@ -1306,7 +1317,7 @@ impl TimelineUi {
                     );
                 }
                 if layers != (layers[0]..=layers[layers.len() - 1]).collect::<Vec<_>>() {
-                    return Err("結合できるのは連続しているレイヤーです。".into());
+                    return Err(i18n::t("結合できるのは連続しているレイヤーです。"));
                 }
                 doc.merge_layers(&layers)
                     .map_err(failed("レイヤーを結合できませんでした。"))?;
@@ -1378,14 +1389,11 @@ impl TimelineUi {
                 });
                 doc.set_track_properties(&layers, &[TrackProperty::IsDraft(state)], false)
                     .map_err(|e| e.to_string())?;
-                Ok(said(
-                    if state {
-                        "下書きレイヤーモードを有効化しました。"
-                    } else {
-                        "下書きレイヤーモードを解除しました。"
-                    }
-                    .into(),
-                ))
+                Ok(said(i18n::t(if state {
+                    "下書きレイヤーモードを有効化しました。"
+                } else {
+                    "下書きレイヤーモードを解除しました。"
+                })))
             }
             Edit::Normalize { layers } => {
                 let layers: Vec<usize> = layers
@@ -1398,7 +1406,7 @@ impl TimelineUi {
                 }
                 doc.normalize_sheet_numbers(&layers)
                     .map_err(failed("番号を正規化できませんでした。"))?;
-                Ok(said("番号をタイムラインの順番に正規化しました。".into()))
+                Ok(said(i18n::t("番号をタイムラインの順番に正規化しました。")))
             }
         }
     }
@@ -1469,10 +1477,10 @@ impl Session {
     /// 文書を変えた編集は、Qt と同じ名前で作品の履歴に積む。失敗したら文書も履歴も変えない。
     pub fn timeline_apply(&mut self, edit: Edit) -> Result<Option<String>, String> {
         if self.project.is_none() {
-            return Err("作品を開いていません".into());
+            return Err(i18n::t("作品を開いていません"));
         }
         if self.timeline.mode == Mode::Sequence && edit.sheet_only() {
-            return Err("この操作はシートの表示で行ってください。".into());
+            return Err(i18n::t("この操作はシートの表示で行ってください。"));
         }
         let label = edit.history_label();
         self.edit_with(label, |doc, ui| {
@@ -1486,7 +1494,10 @@ impl Session {
         &mut self,
         f: impl FnOnce(&mut TimelineUi, &mut Document) -> Result<(), String>,
     ) -> Result<(), String> {
-        let p = self.project.as_mut().ok_or("作品を開いていません")?;
+        let p = self
+            .project
+            .as_mut()
+            .ok_or_else(|| i18n::t("作品を開いていません"))?;
         let frames = p.document.frame_order().len();
         f(&mut self.timeline, &mut p.document)?;
         if p.document.frame_order().len() != frames {

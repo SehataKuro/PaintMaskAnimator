@@ -4,6 +4,8 @@
 // パネルは OS の別の窓にも出せる（dockview の popout）。別の窓は Rust の on_new_window で、
 // 同じ設定の WebView の窓として開く。キャンバスは WebGL の文脈を持つので、別の窓には出さない。
 
+import { tr } from "./i18n.js";
+
 const DV = window["dockview-core"];
 const { invoke } = window.__TAURI__.core;
 
@@ -32,8 +34,8 @@ function headerAction(group) {
     const out = group.api.location.type === "popout";
     const hasCanvas = group.panels.some((p) => p.id === "canvas");
     button.style.display = hasCanvas ? "none" : "";
-    button.textContent = out ? "戻す" : "⧉";
-    button.title = out ? "メインの窓に戻す" : "別の窓に出す";
+    button.textContent = out ? tr("戻す") : "⧉";
+    button.title = out ? tr("メインの窓に戻す") : tr("別の窓に出す");
   };
   button.addEventListener("click", async () => {
     if (group.api.location.type === "popout") {
@@ -301,6 +303,6 @@ function sizeDefaults() {
 function placeholder(id) {
   const el = document.createElement("div");
   el.className = "panel placeholder";
-  el.textContent = `${title(id)}（これから作る）`;
+  el.textContent = tr("{title}（これから作る）", { title: tr(title(id)) });
   return el;
 }

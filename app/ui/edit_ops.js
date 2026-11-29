@@ -76,14 +76,14 @@ async function tidyLines() {
   const diagonal = el("select", {
     title: tr("2×2の塊が角でつながった45°の線の直し方。足すと各行が同じ画素数で1列ずつずれる階段に、消すと1画素幅の45°の線になります。"),
   });
-  for (const [label, value] of [["足して太さをそろえる", "add"], ["消して1画素幅にする", "remove"], ["直さない", ""]]) {
-    diagonal.append(el("option", { value }, tr(label)));
+  for (const [label, value] of [[tr("足して太さをそろえる"), "add"], [tr("消して1画素幅にする"), "remove"], [tr("直さない"), ""]]) {
+    diagonal.append(el("option", { value }, label));
   }
   // (すべてのコマか, 選択範囲の中だけか)
   const scopes = [[false, false], [true, false], [false, true], [true, true]];
   const scope = el("select", {});
-  ["今のコマ", "すべてのコマ", "選択範囲（今のコマ）", "選択範囲（すべてのコマ）"].forEach((label, i) => {
-    const option = el("option", { value: String(i) }, tr(label));
+  [tr("今のコマ"), tr("すべてのコマ"), tr("選択範囲（今のコマ）"), tr("選択範囲（すべてのコマ）")].forEach((label, i) => {
+    const option = el("option", { value: String(i) }, label);
     if (!info.has_selection && i >= 2) option.disabled = true;
     scope.append(option);
   });

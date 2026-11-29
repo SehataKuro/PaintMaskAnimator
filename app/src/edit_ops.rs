@@ -6,6 +6,7 @@
 //! `keep_initial_state`・`clear_initial_state`・`image_ops::line_tidy`・`tools::scope`）。
 //! ここは Qt と同じ名前で履歴に積み、Qt と同じ言葉で知らせる。
 
+use crate::i18n::{t, tf};
 use crate::session::{current_index, Session, Shared};
 use pma_core::image_ops::line_tidy::{self, Diagonal, PreviewOptions};
 use pma_core::image_ops::MaskRef;
@@ -31,7 +32,10 @@ const DOC_LABEL: &str = "全体編集";
 pub fn resize_canvas(s: &mut Session, width: usize, height: usize) -> Result<bool, String> {
     let max = pma_core::import::image::MAX_IMAGE_DIMENSION;
     if !(64..=max).contains(&width) || !(64..=max).contains(&height) {
-        return Err(format!("キャンバスの大きさは 64〜{max}px です。"));
+        return Err(tf(
+            "キャンバスの大きさは 64〜{max}px です。",
+            &[("max", &max)],
+        ));
     }
     let changed = s.edit_with(Some(DOC_LABEL), |doc, _| {
         let resized = doc.resize_canvas(width, height).map_err(err)?;
@@ -83,20 +87,25 @@ impl InitialOutcome {
 /// 今の絵を初期状態として保持する（`keep(confirm=True)`）。すでに保持しているセルが
 /// あれば、`confirmed` でない限り上書きしてよいか尋ねる。Qt も履歴に積まない。
 pub fn keep_initial_state(s: &mut Session, confirmed: bool) -> Result<InitialOutcome, String> {
-    let doc = &s.project.as_ref().ok_or("作品を開いていません")?.document;
+    let doc = &s
+        .project
+        .as_ref()
+        .ok_or_else(|| t("作品を開いていません"))?
+        .document;
     let cells = doc.initial_state_cells().map_err(err)?;
     if cells.is_empty() {
-        return Ok(InitialOutcome::say(
-            "初期状態として保持できるセルがありません。".into(),
-        ));
+        return Ok(InitialOutcome::say(t(
+            "初期状態として保持できるセルがありません。",
+        )));
     }
     let kept = doc.count_initial_state(&cells);
     if kept > 0 && !confirmed {
         return Ok(InitialOutcome {
             confirm: Some((
-                "今の絵を初期状態として保持".into(),
-                format!(
-                    "{kept}セルはすでに色塗り前の初期状態を保持しています。今の絵で上書きしますか？\n塗ったあとの絵で上書きすると、色塗り前の状態には戻せなくなります。"
+                t("今の絵を初期状態として保持"),
+                tf(
+                    "{count}セルはすでに色塗り前の初期状態を保持しています。今の絵で上書きしますか？\n塗ったあとの絵で上書きすると、色塗り前の状態には戻せなくなります。",
+                    &[("count", &kept)],
                 ),
             )),
             ..InitialOutcome::default()
@@ -106,26 +115,34 @@ pub fn keep_initial_state(s: &mut Session, confirmed: bool) -> Result<InitialOut
         let count = doc.keep_initial_state(&cells).map_err(err)?;
         Ok((count, true))
     })?;
-    Ok(InitialOutcome::say(format!(
-        "{count}セルを色塗り前の初期状態として保持しました。保存するとプロジェクトに入ります。"
+    Ok(InitialOutcome::say(tf(
+        "{count}セルを色塗り前の初期状態として保持しました。保存するとプロジェクトに入ります。",
+        &[("count", &count)],
     )))
 }
 
 /// 保持した初期状態を消す（`clear`）。`confirmed` でなければ尋ねる。Qt も履歴に積まない。
 pub fn clear_initial_state(s: &mut Session, confirmed: bool) -> Result<InitialOutcome, String> {
-    let doc = &s.project.as_ref().ok_or("作品を開いていません")?.document;
+    let doc = &s
+        .project
+        .as_ref()
+        .ok_or_else(|| t("作品を開いていません"))?
+        .document;
     let cells = doc.initial_state_cells().map_err(err)?;
     let kept = doc.count_initial_state(&cells);
     if kept == 0 {
-        return Ok(InitialOutcome::say(
-            "色塗り前の初期状態を保持していません。".into(),
-        ));
+        return Ok(InitialOutcome::say(t(
+            "色塗り前の初期状態を保持していません。",
+        )));
     }
     if !confirmed {
         return Ok(InitialOutcome {
             confirm: Some((
-                "保持した初期状態を消す".into(),
-                format!("{kept}セルで保持している色塗り前の初期状態を消しますか？"),
+                t("保持した初期状態を消す"),
+                tf(
+                    "{count}セルで保持している色塗り前の初期状態を消しますか？",
+                    &[("count", &kept)],
+                ),
             )),
             ..InitialOutcome::default()
         });
@@ -135,7 +152,10 @@ pub fn clear_initial_state(s: &mut Session, confirmed: bool) -> Result<InitialOu
         Ok(((), true))
     })?;
     Ok(InitialOutcome {
-        message: Some(format!("{kept}セルの初期状態を消しました。")),
+        message: Some(tf(
+            "{count}セルの初期状態を消しました。",
+            &[("count", &kept)],
+        )),
         cleared: true,
         ..InitialOutcome::default()
     })
@@ -188,7 +208,11 @@ pub struct TidyDialog {
 
 /// 線整えの対象色（`tidy_line_colours`）：使用色パネルで選んだ色。無ければ今のコマの線の色。
 fn tidy_colours(s: &Session) -> Result<Vec<[u8; 3]>, String> {
-    let doc = &s.project.as_ref().ok_or("作品を開いていません")?.document;
+    let doc = &s
+        .project
+        .as_ref()
+        .ok_or_else(|| t("作品を開いていません"))?
+        .document;
     let (frame, layer) = current_index(doc);
     let image = bucket::position_image(doc, frame, layer).map_err(err)?;
     let selected = crate::paint_ops::used_selection(s);
@@ -202,7 +226,7 @@ pub fn edit_tidy_dialog(session: State<Shared>) -> Result<TidyDialog, String> {
     let s = session.lock().unwrap();
     let colours = tidy_colours(&s)?;
     Ok(TidyDialog {
-        message: colours.is_empty().then(|| NO_COLOURS.to_string()),
+        message: colours.is_empty().then(|| t(NO_COLOURS)),
         has_selection: s.tools.selection.selection().is_some(),
     })
 }
@@ -220,7 +244,11 @@ fn tidy_region(s: &Session, form: &TidyForm) -> Option<Vec<u8>> {
 pub fn edit_tidy_preview(session: State<Shared>, form: TidyForm) -> Result<Response, String> {
     let s = session.lock().unwrap();
     let colours = tidy_colours(&s)?;
-    let doc = &s.project.as_ref().ok_or("作品を開いていません")?.document;
+    let doc = &s
+        .project
+        .as_ref()
+        .ok_or_else(|| t("作品を開いていません"))?
+        .document;
     let (frame, layer) = current_index(doc);
     let image = bucket::position_image(doc, frame, layer).map_err(err)?;
     let region = tidy_region(&s, &form);
@@ -254,10 +282,14 @@ pub fn edit_tidy_preview(session: State<Shared>, form: TidyForm) -> Result<Respo
 pub fn tidy_lines(s: &mut Session, form: &TidyForm) -> Result<String, String> {
     let colours = tidy_colours(s)?;
     if colours.is_empty() {
-        return Ok(NO_COLOURS.into());
+        return Ok(t(NO_COLOURS));
     }
     let region = tidy_region(s, form);
-    let doc = &s.project.as_ref().ok_or("作品を開いていません")?.document;
+    let doc = &s
+        .project
+        .as_ref()
+        .ok_or_else(|| t("作品を開いていません"))?
+        .document;
     let (frame, layer) = current_index(doc);
     let cells = scope::scope_cells(doc, frame, layer, form.all_frames).map_err(err)?;
     let mut outcome = scope::TidyOutcome::default();
@@ -274,12 +306,16 @@ pub fn tidy_lines(s: &mut Session, form: &TidyForm) -> Result<String, String> {
         Ok(((), outcome.scope.changed_cells > 0))
     })?;
     if outcome.scope.changed_cells == 0 {
-        return Ok("線整え：直す所はありませんでした。".into());
+        return Ok(t("線整え：直す所はありませんでした。"));
     }
     s.touch_pixels();
-    Ok(format!(
-        "線整え：{}セルで{}px足し、{}px消しました。",
-        outcome.scope.changed_cells, outcome.added, outcome.removed
+    Ok(tf(
+        "線整え：{cells}セルで{added}px足し、{removed}px消しました。",
+        &[
+            ("cells", &outcome.scope.changed_cells),
+            ("added", &outcome.added),
+            ("removed", &outcome.removed),
+        ],
     ))
 }
 

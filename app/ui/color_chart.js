@@ -9,6 +9,7 @@
 //
 // 窓は使用色パネルの「▦」かメニューから開く。開いたまま他の操作もできる（モーダルにしない）。
 import { parseHex, textColor } from "./color_math.js";
+import { tr } from "./i18n.js";
 import {
   alertBox,
   chartLoadPmag,
@@ -38,20 +39,20 @@ export function openColorChart() {
 }
 
 function createWindow() {
-  const close = el("button", { class: "cc-close", title: "閉じる" }, "×");
-  const titleBar = el("div", { class: "cc-title" }, el("span", {}, "カラーチャート"), close);
+  const close = el("button", { class: "cc-close", title: tr("閉じる") }, "×");
+  const titleBar = el("div", { class: "cc-title" }, el("span", {}, tr("カラーチャート")), close);
   const note = el("div", { class: "cc-note" },
-    "親子色とタグを画像から独立して保持します。タイルはドラッグで移動、ダブルクリックでタグを変更できます。");
-  const summary = el("div", { class: "cc-summary" }, "未登録");
+    tr("親子色とタグを画像から独立して保持します。タイルはドラッグで移動、ダブルクリックでタグを変更できます。"));
+  const summary = el("div", { class: "cc-summary" }, tr("未登録"));
   const tiles = el("div", { class: "cc-tiles", tabindex: 0 });
-  const tagList = el("div", { class: "cc-tag-list", title: "ドラッグ：色タイルへ割り当て／一覧内で順序変更\nダブルクリック：名前とタグ色を編集" });
-  const addTag = el("button", { title: "タグを追加" }, "＋");
-  const removeTag = el("button", { title: "選んだタグを消す" }, "－");
-  const tagBox = el("div", { class: "cc-tag-box" }, el("div", { class: "cc-tag-head" }, "タグ"), tagList, el("div", { class: "cc-tag-buttons" }, addTag, removeTag));
-  const capture = el("button", {}, "現在の親子付けを登録");
-  const apply = el("button", {}, "チャートを使用色へ適用");
-  const save = el("button", {}, "PMAG保存");
-  const load = el("button", {}, "PMAG読込");
+  const tagList = el("div", { class: "cc-tag-list", title: tr("ドラッグ：色タイルへ割り当て／一覧内で順序変更\nダブルクリック：名前とタグ色を編集") });
+  const addTag = el("button", { title: tr("タグを追加") }, "＋");
+  const removeTag = el("button", { title: tr("選んだタグを消す") }, "－");
+  const tagBox = el("div", { class: "cc-tag-box" }, el("div", { class: "cc-tag-head" }, tr("タグ")), tagList, el("div", { class: "cc-tag-buttons" }, addTag, removeTag));
+  const capture = el("button", {}, tr("現在の親子付けを登録"));
+  const apply = el("button", {}, tr("チャートを使用色へ適用"));
+  const save = el("button", {}, tr("PMAG保存"));
+  const load = el("button", {}, tr("PMAG読込"));
   const win = el("div", { class: "cc-window" },
     titleBar,
     el("div", { class: "cc-content" },
@@ -106,7 +107,7 @@ function createWindow() {
     paint();
     colorBtn.addEventListener("click", async () => {
       overlay.style.display = "none";
-      const c = await pickColor(parseHex(current), { title: "タグ色" });
+      const c = await pickColor(parseHex(current), { title: tr("タグ色") });
       overlay.style.display = "";
       if (c) {
         current = `#${c.map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
@@ -118,10 +119,10 @@ function createWindow() {
       resolve(v);
     };
     box.append(
-      el("label", { class: "cp-field" }, "タグ名", nameIn),
-      el("label", { class: "cp-field" }, "タグ色", colorBtn),
+      el("label", { class: "cp-field" }, tr("タグ名"), nameIn),
+      el("label", { class: "cp-field" }, tr("タグ色"), colorBtn),
       el("div", { class: "tl-dialog-buttons" },
-        el("button", { onclick: () => done(null) }, "キャンセル"),
+        el("button", { onclick: () => done(null) }, tr("キャンセル")),
         el("button", { class: "primary", onclick: () => done({ name: nameIn.value.trim(), color: current }) }, "OK")),
     );
     overlay.append(box);
@@ -134,7 +135,7 @@ function createWindow() {
     let base = "Tag";
     let n = 1;
     while (names.has(`${base}${n}`)) n++;
-    const r = await tagDialog("カラーチャートのタグ", `${base}${n}`);
+    const r = await tagDialog(tr("カラーチャートのタグ"), `${base}${n}`);
     if (r?.name) await chartOp({ op: "add_tag", name: r.name, color: r.color });
   });
   removeTag.addEventListener("click", async () => {
@@ -143,10 +144,10 @@ function createWindow() {
     selectedTag = null;
   });
   const editTag = async (name, color) => {
-    const r = await tagDialog("カラーチャートのタグ", name, color);
+    const r = await tagDialog(tr("カラーチャートのタグ"), name, color);
     if (!r || !r.name) return;
     if (r.name !== name && (chart?.tags ?? []).some(([n]) => n === r.name)) {
-      await alertBox("タグ編集", "同じ名前のタグが既にあります。");
+      await alertBox(tr("タグ編集"), tr("同じ名前のタグが既にあります。"));
       return;
     }
     await chartOp({ op: "edit_tag", old: name, new: r.name, color: r.color });
@@ -226,11 +227,11 @@ function createWindow() {
   };
 
   const chooseTag = async (hit, currentTag) => {
-    const choices = ["（タグなし）", ...(chart?.tags ?? []).map(([n]) => n)];
-    const at = Math.max(0, choices.indexOf(currentTag || "（タグなし）"));
-    const picked = await chooseItem("色タイルのタグ", "タグ", choices, at);
+    const choices = [tr("（タグなし）"), ...(chart?.tags ?? []).map(([n]) => n)];
+    const at = Math.max(0, choices.indexOf(currentTag || tr("（タグなし）")));
+    const picked = await chooseItem(tr("色タイルのタグ"), tr("タグ"), choices, at);
     if (picked == null) return;
-    await chartOp({ op: "assign_tag", hit, tag: picked === "（タグなし）" ? "" : picked });
+    await chartOp({ op: "assign_tag", hit, tag: picked === tr("（タグなし）") ? "" : picked });
   };
 
   const tagColor = (name) => (chart?.tags ?? []).find(([n]) => n === name)?.[1];
@@ -241,7 +242,7 @@ function createWindow() {
       "data-group": data.group_id,
       "data-role": data.role,
       "data-index": data.index ?? 0,
-      title: `${color}${tag ? `　タグ：${tag}` : ""}\nクリック：描画色にする／ドラッグ：移動／ダブルクリック：タグを変更`,
+      title: `${color}${tag ? tr("　タグ：{tag}", { tag }) : ""}\n${tr("クリック：描画色にする／ドラッグ：移動／ダブルクリック：タグを変更")}`,
     });
     node.style.background = color;
     node.style.color = textColor(parseHex(color) ?? [0, 0, 0]);
@@ -264,18 +265,18 @@ function createWindow() {
     chart = view;
     summary.textContent = view.summary;
     tiles.replaceChildren(...view.tiles.map((tile) => {
-      const name = el("span", { class: "cc-tile-name", title: "ダブルクリックで名前を変更" }, tile.name || "（グループ名）");
+      const name = el("span", { class: "cc-tile-name", title: tr("ダブルクリックで名前を変更") }, tile.name || tr("（グループ名）"));
       name.addEventListener("dblclick", async () => {
-        const next = await promptText("グループ名", "グループ名：", tile.name);
+        const next = await promptText(tr("グループ名"), tr("グループ名："), tile.name);
         if (next != null) await chartOp({ op: "rename", group_id: tile.id, name: next.trim() });
       });
       const parent = tile.placeholder
-        ? el("div", { class: "cc-color parent placeholder", "data-group": tile.id, "data-role": "parent", "data-index": 0 }, "未設定")
+        ? el("div", { class: "cc-color parent placeholder", "data-group": tile.id, "data-role": "parent", "data-index": 0 }, tr("未設定"))
         : chip(tile.parent, tile.parent_tag, { group_id: tile.id, role: "parent" });
       const kids = el("div", { class: "cc-children" }, tile.children.map((c) => chip(c.color, c.tag, { group_id: tile.id, role: "child", index: c.index })));
       return el("div", { class: "cc-tile", "data-group": tile.id }, el("div", { class: "cc-tile-head" }, name), el("div", { class: "cc-tile-body" }, parent, kids));
     }));
-    if (!view.tiles.length) tiles.append(el("div", { class: "cc-empty" }, "使用色を親子付けして「現在の親子付けを登録」を押すと、ここに並びます。"));
+    if (!view.tiles.length) tiles.append(el("div", { class: "cc-empty" }, tr("使用色を親子付けして「現在の親子付けを登録」を押すと、ここに並びます。")));
     tagList.replaceChildren(...view.tags.map(([name, color]) => {
       const node = el("div", { class: `cc-tag${name === selectedTag ? " selected" : ""}`, "data-tag": name },
         el("span", { class: "cc-tag-dot", style: `background:${color}` }), name);
