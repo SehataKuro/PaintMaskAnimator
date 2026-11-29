@@ -19,6 +19,40 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Qt 版（Python）のテストは 1 回で 15〜20 分かかり、5 つ並べて回す。
+  # Tauri 版（app/）と文書だけを変えた PR では Qt 版の動きは変わらないので、
+  # その 5 つを省く。main への push では毎回すべて回す。
+  # 必須のチェックは設けていないので、省いたジョブ（skipped）でマージは止まらない。
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.diff.outputs.python }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "python=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # Qt 版に関わらないと言い切れる場所だけを並べる。それ以外が 1 つでも
+          # 変わっていれば回す（README は版の印を test で確かめるので回す側）。
+          others=$(git diff --name-only "$BASE...$HEAD" \
+            | grep -vE '^(app/|docs/|CHANGELOG\.md$|packaging/windows/pman_thumbnail/)' || true)
+          if [ -n "$others" ]; then
+            echo "Qt 版のテストを回す。関わる変更："; echo "$others"
+            echo "python=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Tauri 版と文書だけの変更なので、Qt 版のテストを省く。"
+            echo "python=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # The native extension's own test suite. Previously nothing in CI ran it, so
   # Rust-side logic bugs reached main as long as the crate compiled.
   rust:
@@ -143,6 +177,8 @@ jobs:
   # Lint/typecheck/coverage/site generation stay in the `test` job below so
   # this one only answers "does it run there?".
   portability:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -175,6 +211,8 @@ jobs:
         run: python scripts/run_tests.py -q
 
   test:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
