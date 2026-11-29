@@ -1832,9 +1832,8 @@ fn curve_samples(points: &[[f64; 2]], count: usize) -> Vec<f64> {
 /// 設定の保存先を決めて読む（起動のとき）。
 pub fn install(app: &tauri::AppHandle) {
     use tauri::Manager;
-    let path = app
-        .path()
-        .app_config_dir()
+    // ほかの設定と同じ場所（確かめ用の PMA_CONFIG_DIR を含む）。
+    let path = crate::prefs::config_dir(app)
         .ok()
         .map(|dir| dir.join("config.json"));
     let state = app.state::<Shared>();
@@ -2004,10 +2003,61 @@ pub fn tool_eyedropper(
     x: f64,
     y: f64,
     source: Option<String>,
-) -> Result<Option<Picked>, String> {
-    with_tools(&app, true, |s| {
-        eyedropper(s, x, y, source.as_deref().unwrap_or("display"))
+    save: Option<bool>,
+    loupe: Option<bool>,
+) -> Result<Option<Sampled>, String> {
+    // ドラッグの途中は設定ファイルへ書かない（#112。離したときに書く）。
+    with_tools(&app, save.unwrap_or(true), |s| {
+        let picked = eyedropper(s, x, y, source.as_deref().unwrap_or("display"))?;
+        Ok(picked.map(|picked| Sampled {
+            picked,
+            loupe: loupe
+                .unwrap_or(false)
+                .then(|| loupe_patch(&s.display, x, y)),
+        }))
     })
+}
+
+/// スポイトの結果と、ルーペに出す表示の画素（#112）。
+#[derive(Serialize)]
+pub struct Sampled {
+    #[serde(flatten)]
+    pub picked: Picked,
+    /// 拾った画素を中心にした `LOUPE_SIZE` 四方の表示の画素（ストレート RGBA）。絵の外は
+    /// `LOUPE_OUTSIDE`。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loupe: Option<Vec<u8>>,
+}
+
+/// ルーペの一辺の画素数（奇数。真ん中が拾った画素）。
+pub const LOUPE_SIZE: usize = 19;
+
+/// ルーペで絵の外に塗る色（サブビューのルーペ・Qt 版のルーペの地と同じ #20242a）。
+pub const LOUPE_OUTSIDE: [u8; 4] = [0x20, 0x24, 0x2a, 255];
+
+/// ルーペの画素。Qt 版は画面を取り込んでいた（毎回 2 回）が、表示の画像から切り出す。
+pub fn loupe_patch(display: &RgbaImage, x: f64, y: f64) -> Vec<u8> {
+    let half = (LOUPE_SIZE / 2) as i64;
+    let (cx, cy) = (x.floor() as i64, y.floor() as i64);
+    let (w, h) = (display.width() as i64, display.height() as i64);
+    let data = display.rgba();
+    let mut out = LOUPE_OUTSIDE.repeat(LOUPE_SIZE * LOUPE_SIZE);
+    for row in 0..LOUPE_SIZE as i64 {
+        let sy = cy - half + row;
+        if sy < 0 || sy >= h {
+            continue;
+        }
+        for col in 0..LOUPE_SIZE as i64 {
+            let sx = cx - half + col;
+            if sx < 0 || sx >= w {
+                continue;
+            }
+            let from = ((sy * w + sx) * 4) as usize;
+            let to = ((row * LOUPE_SIZE as i64 + col) * 4) as usize;
+            out[to..to + 4].copy_from_slice(&data[from..from + 4]);
+        }
+    }
+    out
 }
 
 // 【色のパネル】スポイトの拾い方だけ（描画色は変えない。color_state.js の eyedrop）。
@@ -2081,6 +2131,22 @@ mod tests {
     use super::*;
     use crate::session::Point;
     use std::path::Path as FsPath;
+
+    #[test]
+    fn loupe_patch_centres_the_picked_pixel_and_marks_the_outside() {
+        // #112：ルーペは表示の画像から切り出す。真ん中が拾った画素、絵の外は地の色、
+        // 絵の中の透明はそのまま。
+        let mut data = vec![0u8; 4 * 4 * 4];
+        data[(4 + 1) * 4..(4 + 1) * 4 + 4].copy_from_slice(&[10, 20, 30, 255]);
+        let image = RgbaImage::from_rgba(4, 4, &data).unwrap();
+        let patch = loupe_patch(&image, 1.6, 1.2);
+        assert_eq!(patch.len(), LOUPE_SIZE * LOUPE_SIZE * 4);
+        let centre = (LOUPE_SIZE / 2) * (LOUPE_SIZE + 1) * 4;
+        assert_eq!(&patch[centre..centre + 4], &[10, 20, 30, 255]);
+        assert_eq!(&patch[0..4], &LOUPE_OUTSIDE);
+        let inside = centre + 4;
+        assert_eq!(&patch[inside..inside + 4], &[0, 0, 0, 0]);
+    }
 
     fn open(name: &str) -> Session {
         let mut s = Session::empty(8, 8);

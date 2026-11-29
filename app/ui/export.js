@@ -478,6 +478,8 @@ function installStyle() {
 .cf-tree div { white-space: nowrap; }
 .cf-problems { color: #e5484d; white-space: pre-wrap; }
 .cf-head { display: flex; justify-content: flex-end; margin-bottom: 6px; }
+.cf-off { opacity: 0.45; pointer-events: none; }
+.cf-note { opacity: 0.7; font-size: 11px; }
 `;
   document.head.append(el("style", {}, css));
 }
@@ -974,6 +976,23 @@ async function cutFolderDialog(doc) {
   const extraBox = el("div", { style: { display: "flex", flexDirection: "column", gap: "4px" } });
   let extras = []; // [{holder, editor}]
   let writeTimesheet = true;
+  // タイムシートを書くか（#115）。外すと、タイムシートの欄を使えなくし、プレビューからも外す。
+  const sheetCheck = el("input", { type: "checkbox", checked: true });
+  const sheetNote = el("div", { class: "cf-note" }, tr("タイムシートの無いカットフォルダーは、「カットフォルダーを開く」で読み込めません。"));
+  const showSheetCheck = () => {
+    sheetCheck.checked = writeTimesheet;
+    sheetSelect.disabled = !writeTimesheet;
+    for (const editor of [timesheetEditor, timesheetFolderEditor]) {
+      editor.root.classList.toggle("cf-off", !writeTimesheet);
+      editor.input.disabled = !writeTimesheet;
+    }
+    sheetNote.style.display = writeTimesheet ? "none" : "";
+  };
+  sheetCheck.addEventListener("change", () => {
+    writeTimesheet = sheetCheck.checked;
+    showSheetCheck();
+    refresh();
+  });
   const addExtra = (template) => {
     const editor = new TemplateEditor({
       allowed: cutFields, sampleFor, isMissing,
@@ -1039,6 +1058,7 @@ async function cutFolderDialog(doc) {
       formatSelect.value = layout.image_format === "tga" ? "tga" : "png";
       sheetSelect.value = layout.timesheet_format === "tdts" ? "tdts" : "xdts";
       writeTimesheet = layout.write_timesheet !== false;
+      showSheetCheck();
       for (const x of extras) x.holder.remove();
       extras = [];
       for (const template of layout.extra_folders ?? []) addExtra(template);
@@ -1160,6 +1180,7 @@ async function cutFolderDialog(doc) {
     label(tr("カットフォルダー")), folderEditor.root,
     label(tr("セルフォルダー")), cellFolderEditor.root,
     el("div", { class: "cf-row" }, el("span", { class: "cf-grow" }, tr("セル画像")), formatSelect), cellFileEditor.root,
+    el("label", { class: "cf-row" }, sheetCheck, el("span", { class: "cf-grow" }, tr("タイムシートを書き出す"))), sheetNote,
     label(tr("タイムシートのフォルダー")), timesheetFolderEditor.root,
     el("div", { class: "cf-row" }, el("span", { class: "cf-grow" }, tr("タイムシート")), sheetSelect), timesheetEditor.root,
     el("div", { class: "cf-row" }, el("span", { class: "cf-grow" }, tr("空のフォルダー")), addExtraButton), extraBox,
@@ -1247,7 +1268,10 @@ async function exportCutFolder() {
     return;
   }
   const result = event.result;
-  let text = tr("「{name}」へセル{count}枚とタイムシートを書き出しました。", { name: result.folder_name, count: result.count });
+  const counts = { name: result.folder_name, count: result.count };
+  let text = chosen.layout.write_timesheet === false
+    ? tr("「{name}」へセル{count}枚を書き出しました。", counts)
+    : tr("「{name}」へセル{count}枚とタイムシートを書き出しました。", counts);
   if (result.skipped) text += `\n${tr("セル番号のないキー{count}枚は書き出していません。", { count: result.skipped })}`;
   status(text.split("\n")[0]);
   await info(title, `${text}\n\n${result.target}`);
