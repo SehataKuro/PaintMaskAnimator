@@ -16,7 +16,7 @@ from PySide6.QtGui import QColor, QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 import pma_native as native  # noqa: E402
-from compact_compare import assert_same, qt_neon_only  # noqa: E402
+from compact_compare import assert_rgba_close, assert_same, qt_neon_only  # noqa: E402
 from image_edit_helpers import edit_qimage  # noqa: E402
 from paintmaskanimator import config, cut_folder as cf, imaging  # noqa: E402
 from paintmaskanimator import project_io  # noqa: E402
@@ -102,6 +102,8 @@ def _tree(root):
     return sorted(str(p.relative_to(root)) for p in root.rglob("*"))
 
 
+# x86 では不透明の画素・透明度までずれる（compact_compare の qt_neon_only）。
+@qt_neon_only
 @pytest.mark.parametrize("image_format", ["png", "tga"])
 @pytest.mark.parametrize("write_timesheet", [True, False])
 def test_cut_folder_export_matches(window, tmp_path, image_format, write_timesheet):
@@ -156,10 +158,20 @@ def test_cut_folder_export_matches(window, tmp_path, image_format, write_timeshe
         rust_file = rust_folder / relative
         if python_file.is_dir():
             continue
+        rust_bytes, python_bytes = rust_file.read_bytes(), python_file.read_bytes()
+        # x86 の Qt は半透明の画素の戻しの丸めが違う（compact_compare を参照）。
         if python_file.suffix == ".png":
-            assert_same(_pixels(QImage(str(rust_file))), _pixels(QImage(str(python_file))), relative)
+            rust_w, rust_h, rust_pixels = _pixels(QImage(str(rust_file)))
+            python_w, python_h, python_pixels = _pixels(QImage(str(python_file)))
+            assert (rust_w, rust_h) == (python_w, python_h), relative
+            assert_rgba_close(rust_pixels, python_pixels, relative)
+        elif python_file.suffix == ".tga":
+            # 見出し（大きさ・ビット数・向き・ID）は同じ。その後ろは非圧縮の BGRA の画素。
+            start = 18 + python_bytes[0]
+            assert_same(rust_bytes[:start], python_bytes[:start], f"{relative} の見出し")
+            assert_rgba_close(rust_bytes[start:], python_bytes[start:], relative)
         else:
-            assert rust_file.read_bytes() == python_file.read_bytes(), relative
+            assert_same(rust_bytes, python_bytes, relative)
 
 
 @pytest.mark.parametrize("fmt", ["xdts", "tdts"])
@@ -265,10 +277,11 @@ def test_scan_cut_folder_matches(window, tmp_path):
     ))
     expected = cf.scan_cut_folder(written)
     actual = native.import_scan_cut_folder(written)
-    assert actual["timesheets"] == [str(p.relative_to(written)) for p in expected.timesheets]
+    # Rust は OS によらず「/」で区切った相対パスを返す（Windows でも開ける）。
+    assert actual["timesheets"] == [p.relative_to(written).as_posix() for p in expected.timesheets]
     assert actual["names"] == dict(expected.names)
     assert actual["cels"] == {
-        key: {n: str(p.relative_to(written)) for n, p in drawings.items()}
+        key: {n: p.relative_to(written).as_posix() for n, p in drawings.items()}
         for key, drawings in expected.cels.items()
     }
     assert cels

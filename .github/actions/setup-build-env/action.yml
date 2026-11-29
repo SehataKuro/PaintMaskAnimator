@@ -42,6 +42,9 @@ runs:
 
     # Without this every job recompiles pyo3, rusqlite and libsqlite3-sys from
     # scratch, which is the single largest chunk of CI wall time.
+    # rust-cache が rustc・cargo を呼ぶ前に、決めた版を入れておく（理由はその action に）。
+    - uses: ./.github/actions/rust-toolchain
+
     - uses: Swatinem/rust-cache@v2
       with:
         workspaces: native

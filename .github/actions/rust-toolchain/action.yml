@@ -1,0 +1,24 @@
+name: Install the pinned Rust toolchain
+description: >
+  rust-toolchain.toml の版を、最初に cargo・rustc を呼ぶ前に入れる。
+  入れずにおくと rustup が呼ばれたときに自動で入れるが、Swatinem/rust-cache が
+  rustc と cargo を同時に呼ぶと二重に入れようとして衝突し（detected conflict:
+  'bin/cargo-clippy'）、ときどき仕事ごと落ちる。失敗したら消して入れ直す。
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned Rust toolchain
+      shell: bash
+      run: |
+        channel=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+        for attempt in 1 2 3; do
+          if rustup toolchain install "$channel" --profile minimal \
+               --component rustfmt --component clippy --no-self-update \
+             && rustc -vV; then
+            exit 0
+          fi
+          echo "Rust $channel を入れ直します（$attempt 回目に失敗）"
+          rustup toolchain uninstall "$channel" || true
+          sleep 5
+        done
+        exit 1

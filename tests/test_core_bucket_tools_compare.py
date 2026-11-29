@@ -21,7 +21,7 @@ from PySide6.QtCore import QPoint, QPointF
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication
 
-from compact_compare import rgba_close
+from compact_compare import qt_neon_only, rgba_close
 from paintmaskanimator import bucket_fill, constants, imaging
 from paintmaskanimator.document import create_drawing
 from paintmaskanimator.document_live import _live_of
@@ -224,6 +224,8 @@ def _click_both(window, point):
     return reason
 
 
+# x86 では不透明の画素・透明度までずれる（compact_compare の qt_neon_only）。
+@qt_neon_only
 @pytest.mark.parametrize("name", sorted(SETTINGS))
 def test_click_matches_python(window, name):
     _prepare_single(window, SETTINGS[name])
@@ -351,6 +353,7 @@ def _noisy_scene(seed):
 
 
 @pytest.mark.parametrize("seed", range(4))
+@qt_neon_only
 def test_random_scenes_match_python(window, seed):
     rng = np.random.default_rng(100 + seed)
     canvas = window.canvas

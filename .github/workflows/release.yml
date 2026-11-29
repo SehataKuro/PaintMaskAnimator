@@ -190,6 +190,8 @@ jobs:
       - name: Validate release version
         run: python scripts/check_version.py "$env:VERSION" --app
 
+      - uses: ./.github/actions/rust-toolchain
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app
@@ -264,6 +266,8 @@ jobs:
 
       - name: Validate release version
         run: python scripts/check_version.py "$VERSION" --app
+
+      - uses: ./.github/actions/rust-toolchain
 
       - uses: Swatinem/rust-cache@v2
         with:
