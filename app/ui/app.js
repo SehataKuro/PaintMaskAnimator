@@ -553,7 +553,9 @@ async function main() {
     },
   });
   canvasView.setShell(shell); // 【キャンバスの見え方】メニューのチェック
-  if (info.open) await shell.openPath(info.open);
+  // 起動のときに渡されたファイル。自動保存を復元したときは、置き換える前に保存を尋ねる
+  // （Qt の file_open._open_pending_at_launch）。
+  if (info.open) await (shell.restored ? shell.openDropped(info.open) : shell.openPath(info.open));
   // macOS の Finder から渡されたファイル（file_open.rs）。窓に落としたときと同じに開く。
   const openRequested = (paths) => handleDrop(paths, false).catch((e) => (statusLine.textContent = String(e)));
   await listen("file-open", ({ payload }) => openRequested(payload));

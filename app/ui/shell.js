@@ -562,11 +562,16 @@ export async function initShell({ invoke, listen, hooks, startup }) {
   }
 
   // ---- 異常終了のあとの復元 ----
-  if (info.recovery && !selftest && !startup?.open) {
+  // 起動のときに渡されたファイルがあっても先に尋ねる（Qt の file_open.attach）。尋ねないと、
+  // 残った自動保存が新しく開いた作品の自動保存で上書きされ、落ちる前の作業が消える。
+  // 渡されたファイルは app.js がこのあとに開く（復元したときは保存を尋ねてから）。
+  let restored = false;
+  if (info.recovery && !selftest) {
     const restore = await ask(tr("作業の復元"), tr("前回のセッションが正常に終了しなかった可能性があります。\n自動保存された作業を復元しますか？"));
     if (restore) {
       try {
         await afterOpen(await invoke("autosave_restore"));
+        restored = true;
       } catch (e) {
         await showError(tr("プロジェクト読込エラー"), "プロジェクトを開けませんでした。\n\n{error}", e);
       }
@@ -591,5 +596,5 @@ export async function initShell({ invoke, listen, hooks, startup }) {
     checked[id] = Boolean(on);
     sendMenuState();
   }
-  return { run, openPath, openDropped, refreshTitle, setChecked };
+  return { run, openPath, openDropped, refreshTitle, setChecked, restored };
 }
