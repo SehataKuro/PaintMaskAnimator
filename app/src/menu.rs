@@ -322,14 +322,24 @@ impl Builder<'_> {
             true,
             Some("CmdOrCtrl+Q"),
         )?;
+        // macOS が用意する項目も、言葉は自分で渡す（渡さないと日本語でも英語になる）。
+        // 日本語は macOS の標準のアプリ（Finder など）と同じ言葉。
+        let ja = self.state.language != "en";
+        let pick = |ja_text: &str, en_text: &str| {
+            if ja {
+                ja_text.to_string()
+            } else {
+                en_text.to_string()
+            }
+        };
         SubmenuBuilder::new(self.app, "PaintMaskAnimator")
             .item(self.action("a_preferences")?.as_ref())
             .separator()
-            .services()
+            .services_with_text(pick("サービス", "Services"))
             .separator()
-            .hide()
-            .hide_others()
-            .show_all()
+            .hide_with_text(pick("PaintMaskAnimatorを非表示", "Hide PaintMaskAnimator"))
+            .hide_others_with_text(pick("ほかを非表示", "Hide Others"))
+            .show_all_with_text(pick("すべてを表示", "Show All"))
             .separator()
             .item(&quit)
             .build()
