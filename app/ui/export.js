@@ -464,16 +464,16 @@ function installStyle() {
 @keyframes cf-blink { 50% { opacity: 0; } }
 .cf-placeholder { opacity: 0.45; pointer-events: none; }
 .cf-input { position: absolute; opacity: 0; width: 1px; height: 1px; left: 0; top: 0; border: none; padding: 0; }
-.cf-suggest { position: absolute; z-index: 20; min-width: 220px; background: var(--panel-bg, #2a2a2a); color: inherit;
+.cf-suggest { position: absolute; z-index: 20; min-width: 220px; background: var(--surface); color: inherit;
   border: 1px solid var(--border, #8886); border-radius: 6px; padding: 4px 0; box-shadow: 0 4px 16px #0006; }
 .cf-suggest .head { opacity: 0.6; font-size: 11px; padding: 2px 10px; }
 .cf-suggest .item { padding: 3px 10px; display: flex; justify-content: space-between; gap: 16px; cursor: pointer; }
 .cf-suggest .item.current { background: color-mix(in srgb, var(--accent, #3b82f6) 35%, transparent); }
 .cf-suggest .sample { opacity: 0.55; }
-.cf-popup { position: fixed; z-index: 30; background: var(--panel-bg, #2a2a2a); border: 1px solid var(--border, #8886);
+.cf-popup { position: fixed; z-index: 30; background: var(--surface); border: 1px solid var(--border, #8886);
   border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 4px 16px #0006; }
 .cf-popup .choices { display: flex; gap: 3px; }
-.cf-popup .choices button.on { background: var(--accent, #3b82f6); color: white; }
+.cf-popup .choices button.on { background: var(--accent, #3b82f6); color: var(--accent-text); }
 .cf-tree { flex: 1; overflow: auto; border: 1px solid var(--border, #8886); border-radius: 4px; padding: 4px 6px; font-size: 12px; min-height: 300px; }
 .cf-tree div { white-space: nowrap; }
 .cf-problems { color: #e5484d; white-space: pre-wrap; }

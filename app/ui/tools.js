@@ -527,6 +527,8 @@ export function createToolsPanel() {
     style(bg, s.background_color, s.color_mode === "transparent");
   }
 
+  // 差し色はアクセントカラー。テーマが変わったら描き直す。
+  window.addEventListener("pma-theme", () => render(toolStore.view));
   toolStore.subscribe(render);
   return panel;
 }
