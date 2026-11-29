@@ -6,28 +6,95 @@
 //!
 //! 表を作り直すには：`PMA_UPDATE_I18N=1 cargo test i18n`（.ts から en.json を書き出す）。
 //! 普段の `cargo test` は、en.json が .ts と同じかを確かめる。
+//!
+//! Tauri の版で足した言葉（.ts に無い）は `i18n/en_extra.json` に手で書く。en.json と
+//! 同じ鍵は置かない（テストで確かめる）。Rust も画面も、二つを合わせた表を引く。
+//!
+//! Rust で作る文（状態の行・知らせ・履歴の名前など）は [`t`]・[`tf`] で訳す。言語は起動の
+//! とき画面が [`i18n_init`] を呼んで決める（それまでは日本語）。
 
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 /// 英語の表（日本語 → 英語）。
 const EN_JSON: &str = include_str!("../i18n/en.json");
+/// Tauri の版で足した言葉の英語の表（日本語 → 英語）。
+const EN_EXTRA_JSON: &str = include_str!("../i18n/en_extra.json");
 
 /// 元の言語。
 pub const DEFAULT_LANGUAGE: &str = "ja";
 
 fn english() -> &'static BTreeMap<String, String> {
     static TABLE: OnceLock<BTreeMap<String, String>> = OnceLock::new();
-    TABLE.get_or_init(|| serde_json::from_str(EN_JSON).unwrap_or_default())
+    TABLE.get_or_init(|| {
+        let mut table: BTreeMap<String, String> =
+            serde_json::from_str(EN_EXTRA_JSON).unwrap_or_default();
+        let qt: BTreeMap<String, String> = serde_json::from_str(EN_JSON).unwrap_or_default();
+        table.extend(qt);
+        table
+    })
 }
 
 /// 言語の表の JSON（画面の i18n.js が読む）。日本語なら空の表。
 pub fn catalogue_json(language: &str) -> &'static str {
+    static JSON: OnceLock<String> = OnceLock::new();
     if language == "en" {
-        EN_JSON
+        JSON.get_or_init(|| serde_json::to_string(english()).unwrap_or_else(|_| "{}".into()))
     } else {
         "{}"
     }
+}
+
+/// 今の言語（起動のとき [`set_language`] で決める。それまでは日本語）。
+static LANGUAGE: RwLock<String> = RwLock::new(String::new());
+
+/// Rust で作る文の言語を決める。
+pub fn set_language(language: &str) {
+    if let Ok(mut current) = LANGUAGE.write() {
+        *current = language.to_string();
+    }
+}
+
+/// 今の言語。
+pub fn language() -> String {
+    LANGUAGE
+        .read()
+        .ok()
+        .map(|l| l.clone())
+        .filter(|l| !l.is_empty())
+        .unwrap_or_else(|| DEFAULT_LANGUAGE.to_string())
+}
+
+/// 今の言語へ訳す（[`tr`] と同じ。言語は [`set_language`] のもの）。
+pub fn t(text: &str) -> String {
+    tr(&language(), text)
+}
+
+/// 今の言語へ訳し、`{name}` の形の差し込みを埋める（Qt の tr(...).format(...)、画面の
+/// i18n.js の tr(text, values) と同じ）。
+pub fn tf(text: &str, values: &[(&str, &dyn std::fmt::Display)]) -> String {
+    fill(t(text), values)
+}
+
+/// 訳した文の `{name}` を埋める。
+fn fill(mut out: String, values: &[(&str, &dyn std::fmt::Display)]) -> String {
+    for (name, value) in values {
+        out = out.replace(&format!("{{{name}}}"), &value.to_string());
+    }
+    out
+}
+
+/// 起動のとき画面（i18n.js）が最初に呼ぶ：OS の言語（navigator.languages）と設定で
+/// 言語を決め、Rust の文の言語にもして、表を返す。
+#[tauri::command]
+pub fn i18n_init(
+    shell: tauri::State<crate::shell::ShellShared>,
+    languages: Vec<String>,
+) -> serde_json::Value {
+    let setting = shell.lock().unwrap().prefs.language();
+    let language = resolve(&setting, &languages);
+    set_language(&language);
+    serde_json::json!({ "language": language, "catalogue": catalogue_json(&language) })
 }
 
 /// `text` を `language` へ訳す。訳が無ければそのまま返す。
@@ -170,6 +237,40 @@ mod tests {
         assert_eq!(tr("en", "元に戻す"), "Undo");
         assert_eq!(tr("ja", "元に戻す"), "元に戻す");
         assert_eq!(tr("en", "訳の無い言葉"), "訳の無い言葉");
+    }
+
+    #[test]
+    fn i18n_extra_does_not_repeat_qt_words() {
+        let qt: BTreeMap<String, String> = serde_json::from_str(EN_JSON).unwrap();
+        let extra: BTreeMap<String, String> = serde_json::from_str(EN_EXTRA_JSON).unwrap();
+        assert!(!extra.is_empty());
+        // 差し込み（{name}）の名前の並び。
+        let names = |s: &str| {
+            let mut v: Vec<String> = s
+                .split('{')
+                .skip(1)
+                .filter_map(|p| p.split_once('}').map(|(n, _)| n.to_string()))
+                .collect();
+            v.sort();
+            v
+        };
+        for (key, value) in &extra {
+            assert!(!qt.contains_key(key), "en.json にもある：{key}");
+            assert!(!value.is_empty(), "訳が空：{key}");
+            assert_eq!(names(key), names(value), "差し込みが合わない：{key}");
+        }
+    }
+
+    #[test]
+    fn i18n_fills_values_after_translating() {
+        // 言語の切り替え（set_language）は全体に効くので、テストでは tr で言語を決める。
+        let text = "この機能はまだ移していません：{name}";
+        assert_eq!(fill(tr("en", text), &[("name", &"x")]), "Not ported yet: x");
+        assert_eq!(
+            fill(tr("ja", text), &[("name", &3)]),
+            "この機能はまだ移していません：3"
+        );
+        assert_eq!(tr("en", "はい"), "Yes");
     }
 
     #[test]

@@ -14,6 +14,7 @@
 //! 一時フォルダーに書いてから渡すが、ここでは同じ画素を標準入力へ流す（一時ファイルを
 //! 作らない）。頭のカット名は画面が透明な画像に描いて `export_slate` で渡す。
 
+use crate::i18n::t;
 use crate::session::Shared;
 use crate::shell::ShellShared;
 use pma_core::compose::DisplayOptions;
@@ -72,7 +73,10 @@ fn snapshot(app: &tauri::AppHandle) -> Result<Snapshot, String> {
     let color_tag = color_tag(app);
     let state = app.state::<Shared>();
     let s = state.lock().unwrap();
-    let project = s.project.as_ref().ok_or("作品を開いていません")?;
+    let project = s
+        .project
+        .as_ref()
+        .ok_or_else(|| t("作品を開いていません"))?;
     Ok(Snapshot {
         document: project.document.clone(),
         path: project.path.clone(),
@@ -179,7 +183,10 @@ pub fn export_frame(app: tauri::AppHandle, format: String, path: String) -> Resu
     let (data, frame, options) = {
         let state = app.state::<Shared>();
         let s = state.lock().unwrap();
-        let project = s.project.as_ref().ok_or("作品を開いていません")?;
+        let project = s
+            .project
+            .as_ref()
+            .ok_or_else(|| t("作品を開いていません"))?;
         let (frame, _) = crate::session::current_index(&project.document);
         (project.document.clone(), frame, display_options(&s))
     };
@@ -238,14 +245,14 @@ pub fn export_copy_text(text: String) -> Result<(), String> {
     child
         .stdin
         .take()
-        .ok_or("クリップボードへ書けませんでした")?
+        .ok_or_else(|| t("クリップボードへ書けませんでした"))?
         .write_all(text.as_bytes())
         .map_err(|e| e.to_string())?;
     let status = child.wait().map_err(|e| e.to_string())?;
     if status.success() {
         Ok(())
     } else {
-        Err("クリップボードへ書けませんでした".into())
+        Err(t("クリップボードへ書けませんでした"))
     }
 }
 
@@ -452,7 +459,10 @@ pub fn export_cut_folder_plan(
     let cels = {
         let state = app.state::<Shared>();
         let s = state.lock().unwrap();
-        let project = s.project.as_ref().ok_or("作品を開いていません")?;
+        let project = s
+            .project
+            .as_ref()
+            .ok_or_else(|| t("作品を開いていません"))?;
         sheet::cut_folder_cels(&project.document).0
     };
     let plan = plan_export(&layout, &values.values(), &cels);
@@ -536,7 +546,7 @@ fn start_job(
     let cancel = {
         let mut current = JOB.lock().unwrap();
         if current.is_some() {
-            return Err("ほかの書き出しが動いています".into());
+            return Err(t("ほかの書き出しが動いています"));
         }
         let cancel = Arc::new(AtomicBool::new(false));
         *current = Some(cancel.clone());
@@ -678,7 +688,7 @@ pub fn export_cut_folder_start(
         let (cels, skipped) = sheet::cut_folder_cels(&snap.document);
         let plan = plan_export(&layout, &values.values(), &cels);
         if !plan.ok() {
-            return Err("書き出しの構成に問題があります".into());
+            return Err(t("書き出しの構成に問題があります"));
         }
         let job = CutFolderWrite {
             document: &snap.document,

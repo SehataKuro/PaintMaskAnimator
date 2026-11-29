@@ -10,6 +10,7 @@
 //! Qt との違い：Qt は画像がキャンバスより大きいとき、キャンバスの拡張と読み込みを別々に
 //! Undo へ積む（2回）。ここは1回にまとめる。
 
+use crate::i18n::{t, tf};
 use crate::session::{current_index, Session, Shared};
 use crate::shell::ShellShared;
 use crate::timeline::Mode;
@@ -92,14 +93,14 @@ fn read_error(path: &str, error: ReadError) -> String {
             let suffix = Path::new(path)
                 .extension()
                 .map(|e| format!(".{}", e.to_string_lossy().to_lowercase()))
-                .unwrap_or_else(|| "拡張子なし".into());
-            format!("形式: {suffix}\n{reason}")
+                .unwrap_or_else(|| t("拡張子なし"));
+            tf("形式: {suffix}\n", &[("suffix", &suffix)]) + &reason.to_string()
         }
     }
 }
 
 pub(crate) fn read_file(path: &str) -> Result<Vec<u8>, String> {
-    std::fs::read(path).map_err(|e| format!("形式: \n{e}"))
+    std::fs::read(path).map_err(|e| tf("形式: {suffix}\n", &[("suffix", &"")]) + &e.to_string())
 }
 
 pub(crate) fn read_premul(path: &str) -> Result<PremulImage, String> {
@@ -135,7 +136,7 @@ fn image_dialog(
     app.dialog()
         .file()
         .set_title(title)
-        .add_filter("画像", &["png", "jpg", "jpeg", "tga"])
+        .add_filter(t("画像"), &["png", "jpg", "jpeg", "tga"])
         .add_filter("PNG", &["png"])
         .add_filter("JPEG", &["jpg", "jpeg"])
         .add_filter("TGA", &["tga"])
@@ -199,7 +200,7 @@ pub async fn import_pick(
             .file()
             .set_title(&title)
             .add_filter("CLIP STUDIO PAINT", &["clip"])
-            .add_filter("すべてのファイル", &["*"])
+            .add_filter(t("すべてのファイル"), &["*"])
             .blocking_pick_file()
             .and_then(path_string)
             .map(|p| Picked {
@@ -268,7 +269,7 @@ pub async fn import_inspect(app: AppHandle, paths: Vec<String>) -> Result<Inspec
     let mut paths = paths;
     sort_natural(&mut paths);
     let Some(first_path) = paths.first().cloned() else {
-        return Err("画像ファイルがありません。".into());
+        return Err(t("画像ファイルがありません。"));
     };
     let material = material(&app);
     let handle = app.clone();
@@ -276,7 +277,12 @@ pub async fn import_inspect(app: AppHandle, paths: Vec<String>) -> Result<Inspec
         let first =
             read_straight(&first_path).map_err(|e| format!("{}\n{e}", file_name(&first_path)))?;
         let (w, h) = (first.width, first.height);
-        let check = |e: pma_core::Error| format!("1枚目の色と透明度を確認できませんでした。\n{e}");
+        let check = |e: pma_core::Error| {
+            tf(
+                "1枚目の色と透明度を確認できませんでした。\n{exc}",
+                &[("exc", &e)],
+            )
+        };
         let color_count = color_stats::opaque_rgb_color_count(&first.rgba, w, h).map_err(check)?;
         let semi_transparent = first
             .rgba
@@ -443,8 +449,12 @@ pub async fn import_reduce_preview(app: AppHandle, form: ReduceForm) -> Result<R
         let detected = prepared.background;
         drop(guard);
         let (opaque_background, background) = form.background(detected);
-        let error =
-            |e: pma_core::Error| format!("2値化プレビューの生成中にエラーが発生しました。\n\n{e}");
+        let error = |e: pma_core::Error| {
+            tf(
+                "2値化プレビューの生成中にエラーが発生しました。\n\n{exc}",
+                &[("exc", &e)],
+            )
+        };
         let tone = |image: &Straight| -> Result<Straight, String> {
             let rgba = reduce::apply_tone_curve(
                 &image.rgba,
@@ -596,7 +606,7 @@ pub(crate) fn begin_job(app: &AppHandle) -> Result<Arc<AtomicBool>, String> {
     let state = app.state::<ImportsShared>();
     let mut guard = state.lock().unwrap();
     if guard.job.is_some() {
-        return Err("ほかの読み込みが動いています".into());
+        return Err(t("ほかの読み込みが動いています"));
     }
     let flag = Arc::new(AtomicBool::new(false));
     guard.job = Some(flag.clone());
@@ -711,9 +721,9 @@ pub(crate) fn conversion(
         }),
         "reduce" => {
             let form = request.form.as_ref().ok_or("2値化の設定がありません")?;
-            let palette = form.palette.clone().ok_or(
-                "現在の設定はまだプレビューへ反映されていません。先に「プレビュー」を押してください。",
-            )?;
+            let palette = form.palette.clone().ok_or_else(|| {
+                t("現在の設定はまだプレビューへ反映されていません。先に「プレビュー」を押してください。")
+            })?;
             Conversion::Reduce(form.settings(detected, palette))
         }
         other => return Err(format!("変換の種類が不明です：{other}")),
@@ -726,7 +736,7 @@ pub fn import_images(app: AppHandle, request: ImageRequest) -> Result<(), String
     let mut request = request;
     sort_natural(&mut request.paths);
     if request.paths.is_empty() {
-        return Err("画像ファイルがありません。".into());
+        return Err(t("画像ファイルがありません。"));
     }
     let detected = {
         let state = app.state::<ImportsShared>();
@@ -742,7 +752,7 @@ pub fn import_images(app: AppHandle, request: ImageRequest) -> Result<(), String
         let session = app.state::<Shared>();
         let s = session.lock().unwrap();
         if s.project.is_none() {
-            return Err("作品を開いていません".into());
+            return Err(t("作品を開いていません"));
         }
     }
     let cancel = begin_job(&app)?;
@@ -765,12 +775,15 @@ fn run_images(
     };
     let wrap = |error: String| -> String {
         if request.single {
-            format!(
-                "{} を読み込めませんでした。\n\n{error}",
-                file_name(&request.paths[0])
+            tf(
+                "{Path} を読み込めませんでした。\n\n{error}",
+                &[("Path", &file_name(&request.paths[0])), ("error", &error)],
             )
         } else {
-            format!("画像を読み込めませんでした。\n\n{error}")
+            tf(
+                "画像を読み込めませんでした。\n\n{error}",
+                &[("error", &error)],
+            )
         }
     };
     let paths = &request.paths;
@@ -781,7 +794,10 @@ fn run_images(
             app,
             value,
             total,
-            format!("{label}（画像 {value}/{total}）"),
+            tf(
+                "{label}（画像 {value}/{total}）",
+                &[("label", &label), ("value", &value), ("total", &total)],
+            ),
         );
     };
     let reduce = matches!(conversion, Conversion::Reduce(s) if s.palette.is_some());
@@ -798,14 +814,14 @@ fn run_images(
         let first = &paths[batch.start];
         report(
             batch.start,
-            format!("{} を読み込んでいます", file_name(first)),
+            tf("{Path} を読み込んでいます", &[("Path", &file_name(first))]),
         );
         if reduce {
             report(
                 batch.start,
-                format!(
-                    "{} の元画像へトーンカーブを適用し、共通パレットで2値化しています",
-                    file_name(first)
+                tf(
+                    "{Path} の元画像へトーンカーブを適用し、共通パレットで2値化しています",
+                    &[("Path", &file_name(first))],
                 ),
             );
         }
@@ -825,7 +841,7 @@ fn run_images(
             ..ImportEvent::default()
         };
     }
-    report(total, "画像の配置を準備しています".into());
+    report(total, t("画像の配置を準備しています"));
     let name = request
         .layer_name
         .as_deref()
@@ -848,7 +864,10 @@ fn run_images(
                 for (offset, image) in decoded.iter().enumerate() {
                     report(
                         offset,
-                        format!("{} / {} 枚を配置しています", offset + 1, total),
+                        tf(
+                            "{value} / {len} 枚を配置しています",
+                            &[("value", &(offset + 1)), ("len", &total)],
+                        ),
                     );
                     let placed = import_image::place_centered(width, height, image)
                         .and_then(|p| import_image::to_document_image(&p))
@@ -875,35 +894,43 @@ fn run_images(
         Ok(applied) => applied,
         Err(e) => return fail(wrap(e)),
     };
-    report(total, "読み込み完了".into());
+    report(total, t("読み込み完了"));
     let mut message = applied.expanded;
     let note = if request.genga {
-        Some(format!("{total}枚の原画を読み込み、原画の印を付けました。"))
+        Some(tf(
+            "{count}枚の原画を読み込み、原画の印を付けました。",
+            &[("count", &total)],
+        ))
     } else if draft {
-        Some(format!(
-            "{total}枚を下書きレイヤーへ変換せず読み込みました。"
+        Some(tf(
+            "{len}枚を下書きレイヤーへ変換せず読み込みました。",
+            &[("len", &total)],
         ))
     } else if total > 1 {
         let reduction = match conversion {
-            Conversion::Reduce(s) if s.mode == ExtractionMode::Digital => format!(
-                "、{}枚のアンチエイリアスを取り除いて",
-                request.antialias_frames
+            Conversion::Reduce(s) if s.mode == ExtractionMode::Digital => tf(
+                "、{frames}枚のアンチエイリアスを取り除いて",
+                &[("frames", &request.antialias_frames)],
             ),
             Conversion::Reduce(s) => {
-                let method = if s.opaque_background {
+                let method = t(if s.opaque_background {
                     "元画像へトーンカーブ適用後に2値化"
                 } else {
                     "半透明を二値化"
-                };
-                format!(
-                    "、{method}して1枚目の共通パレット{}色を適用",
-                    s.palette.as_ref().map_or(0, Vec::len)
+                });
+                tf(
+                    "、{method}して1枚目の共通パレット{int}色を適用",
+                    &[
+                        ("method", &method),
+                        ("int", &s.palette.as_ref().map_or(0, Vec::len)),
+                    ],
                 )
             }
             _ => String::new(),
         };
-        Some(format!(
-            "{total}枚の画像をタイムラインへ連番配置{reduction}し、使用色認識まで完了しました。"
+        Some(tf(
+            "{len}枚の画像をタイムラインへ連番配置{note}し、使用色認識まで完了しました。",
+            &[("len", &total), ("note", &reduction)],
         ))
     } else {
         None
@@ -941,8 +968,9 @@ fn apply_tracks(
         let mut expanded = None;
         if (max_w, max_h) != (width, height) {
             doc.resize_canvas(max_w, max_h).map_err(|e| e.to_string())?;
-            expanded = Some(format!(
-                "画像に合わせてキャンバスを {max_w} × {max_h}px に拡張しました。"
+            expanded = Some(tf(
+                "画像に合わせてキャンバスを {width} × {height}px に拡張しました。",
+                &[("width", &max_w), ("height", &max_h)],
             ));
         }
         let (tracks, mode) = build(doc)?;
@@ -1020,13 +1048,22 @@ pub fn match_line_art(doc: &Document, root: &Path) -> Result<LineArt, String> {
         let name = file_name(relative);
         if !loaded.contains_key(relative) {
             let path = root.join(relative);
-            let image = pma_io::read_image_file(&path)
-                .map_err(|error| format!("{name} を読み込めません。\n{error}"))?;
+            let image = pma_io::read_image_file(&path).map_err(|error| {
+                tf(
+                    "{name} を読み込めません。\n{error}",
+                    &[("name", &name), ("error", &error)],
+                )
+            })?;
             if (image.width(), image.height()) != (width, height) {
-                return Err(format!(
-                    "線画のサイズが現在のセルと一致しません：{name}\n線画：{} × {}px／現在のセル：{width} × {height}px",
-                    image.width(),
-                    image.height()
+                return Err(tf(
+                    "線画のサイズが現在のセルと一致しません：{name}\n線画：{width} × {height}px／現在のセル：{expected_width} × {expected_height}px",
+                    &[
+                        ("name", &name),
+                        ("width", &image.width()),
+                        ("height", &image.height()),
+                        ("expected_width", &width),
+                        ("expected_height", &height),
+                    ],
                 ));
             }
             let image = import_image::to_document_image(&image).map_err(|e| e.to_string())?;
@@ -1046,8 +1083,9 @@ pub fn apply_line_art(s: &mut Session, art: LineArt) -> Result<String, String> {
             .map_err(|e| e.to_string())?;
         Ok((count, true))
     })?;
-    Ok(format!(
-        "{count}セルの線画を初期状態として読み込みました。対応する線画がない{missing}セルは変更していません。"
+    Ok(tf(
+        "{count}セルの線画を初期状態として読み込みました。対応する線画がない{missing}セルは変更していません。",
+        &[("count", &count), ("missing", &missing)],
     ))
 }
 
@@ -1059,13 +1097,14 @@ pub fn import_initial_state(app: AppHandle, path: String) -> Result<(), String> 
         let fail = |text: String| ImportEvent {
             error: Some((
                 LINE_ART_TITLE.into(),
-                format!(
-                    "線画を読み込めませんでした。現在の絵と初期状態は変更していません。\n\n{text}"
+                tf(
+                    "線画を読み込めませんでした。現在の絵と初期状態は変更していません。\n\n{error}",
+                    &[("error", &text)],
                 ),
             )),
             ..ImportEvent::default()
         };
-        progress(&app, 0, 1, "線画の初期状態を読み込んでいます…".into());
+        progress(&app, 0, 1, t("線画の初期状態を読み込んでいます…"));
         // 読む間は文書の写しを使う（Document は共有の絵なので写しは軽い）。
         let doc = {
             let session = app.state::<Shared>();
@@ -1073,7 +1112,7 @@ pub fn import_initial_state(app: AppHandle, path: String) -> Result<(), String> 
             s.project.as_ref().map(|p| p.document.clone())
         };
         let event = match doc {
-            None => fail("作品を開いていません".into()),
+            None => fail(t("作品を開いていません")),
             Some(doc) => match match_line_art(&doc, Path::new(&path)) {
                 Err(e) => fail(e),
                 Ok(_) if cancel.load(Ordering::Relaxed) => ImportEvent {
@@ -1083,8 +1122,7 @@ pub fn import_initial_state(app: AppHandle, path: String) -> Result<(), String> 
                 Ok(art) if art.images.is_empty() => ImportEvent {
                     info: Some((
                         LINE_ART_TITLE.into(),
-                        "一致するセルがありません。読み込み元のレイヤー名とセル番号を確認してください。"
-                            .into(),
+                        t("一致するセルがありません。読み込み元のレイヤー名とセル番号を確認してください。"),
                     )),
                     ..ImportEvent::default()
                 },
@@ -1149,11 +1187,12 @@ pub fn import_keep_initial(
         })
     })?;
     Ok(if kept > 0 {
-        format!(
-            "{kept}セルを色塗り前の初期状態として保持しました。保存するとプロジェクトに入ります。"
+        tf(
+            "{count}セルを色塗り前の初期状態として保持しました。保存するとプロジェクトに入ります。",
+            &[("count", &kept)],
         )
     } else {
-        "初期状態として保持できるセルがありません。".into()
+        t("初期状態として保持できるセルがありません。")
     })
 }
 
@@ -1165,14 +1204,14 @@ pub fn import_keep_initial(
 /// 読めなければ Qt と同じ知らせを Err で返す。
 pub fn insert_layout_paper(s: &mut Session, path: &Path) -> Result<(), String> {
     const UNREADABLE: &str = "レイアウト用紙の画像を読み込めませんでした。";
-    let data = std::fs::read(path).map_err(|_| UNREADABLE.to_string())?;
-    let image = import_image::read_image(&data).map_err(|_| UNREADABLE.to_string())?;
+    let data = std::fs::read(path).map_err(|_| t(UNREADABLE))?;
+    let image = import_image::read_image(&data).map_err(|_| t(UNREADABLE))?;
     s.edit_with(None, |doc, _| {
         let (width, height) = doc.size();
         let placed = import_image::place_centered(width, height, &image)
             .and_then(|p| import_image::to_document_image(&p))
             .map_err(|e| e.to_string())?;
-        doc.insert_layout_paper("レイアウト用紙", placed)
+        doc.insert_layout_paper(t("レイアウト用紙"), placed)
             .map_err(|e| e.to_string())?;
         Ok(((), true))
     })

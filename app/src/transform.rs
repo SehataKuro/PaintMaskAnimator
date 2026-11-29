@@ -19,6 +19,7 @@
 //!   として書く。確定したトゥイーンの形は、帯から直せる（`reopen_tween`）。
 //! - 変形の途中でクオリティを切り替えたら、今の変形にも効かせる（`set_transform_quality`）。
 
+use crate::i18n;
 use crate::session::{current_index, Session};
 use crate::tools::{drawing_label, select_used_area};
 use pma_core::document::model::{CellNumber, Document};
@@ -179,11 +180,18 @@ pub(crate) fn begin_plain(s: &mut Session, mode: &str) -> Result<Outcome, String
     let mut notes = Vec::new();
     if s.tools.selection.selection().is_none() {
         if !select_used_area(s)? {
-            return Err("使用色がある領域を検出できないため、変形を開始できません。".into());
+            return Err(i18n::t(
+                "使用色がある領域を検出できないため、変形を開始できません。",
+            ));
         }
-        notes.push("選択範囲がなかったため、使用色がある領域を自動選択しました。".to_string());
+        notes.push(i18n::t(
+            "選択範囲がなかったため、使用色がある領域を自動選択しました。",
+        ));
     }
-    let p = s.project.as_ref().ok_or("作品を開いていません")?;
+    let p = s
+        .project
+        .as_ref()
+        .ok_or_else(|| i18n::t("作品を開いていません"))?;
     let doc = &p.document;
     let (frame, layer) = current_index(doc);
     let layers = pma_core::compose::frame_layers(doc, frame).map_err(|e| e.to_string())?;
@@ -203,7 +211,7 @@ pub(crate) fn begin_plain(s: &mut Session, mode: &str) -> Result<Outcome, String
     let Some(begun) = TransformSession::begin(&image, selection.as_ref(), mode, options)
         .map_err(|e| e.to_string())?
     else {
-        return Err("選択範囲から変形対象を作成できませんでした。".into());
+        return Err(i18n::t("選択範囲から変形対象を作成できませんでした。"));
     };
     let before = doc.clone();
     let outlines = selection.map(|sel| sel.outlines()).unwrap_or_default();
@@ -215,7 +223,10 @@ pub(crate) fn begin_plain(s: &mut Session, mode: &str) -> Result<Outcome, String
         .layer
         .copy_rgba_rect(rect)
         .map_err(|e| e.to_string())?;
-    let p = s.project.as_mut().ok_or("作品を開いていません")?;
+    let p = s
+        .project
+        .as_mut()
+        .ok_or_else(|| i18n::t("作品を開いていません"))?;
     p.document
         .write_drawing_patch_with_content(frame, layer, rect, &pixels, true)
         .map_err(|e| e.to_string())?;
@@ -235,31 +246,38 @@ pub(crate) fn begin_plain(s: &mut Session, mode: &str) -> Result<Outcome, String
     s.touch_pixels();
     s.recompose()?;
     if quality_requested && !quality {
-        notes.push(format!(
-            "変形する範囲の色が{}色を超えるため、クオリティ方式を使わず通常の変形にしました。",
-            pma_core::tools::transform::render::MAX_TRANSFORM_COLORS
+        notes.push(i18n::tf(
+            "変形する範囲の色が{count}色を超えるため、クオリティ方式を使わず通常の変形にしました。",
+            &[(
+                "count",
+                &pma_core::tools::transform::render::MAX_TRANSFORM_COLORS,
+            )],
         ));
     }
     let target = format!(
         "{}{}",
         if quality {
-            "クオリティ方式／"
+            i18n::t("クオリティ方式／")
         } else {
-            ""
+            String::new()
         },
-        if all_frames {
+        i18n::t(if all_frames {
             "すべてのコマへ適用します。"
         } else {
             "現在のコマへ適用します。"
-        }
+        })
     );
     let line = if quality && line_colors > 0 {
-        format!(" 選択中の使用色{line_colors}色を実線として処理します。")
+        i18n::tf(
+            " 選択中の使用色{len}色を実線として処理します。",
+            &[("len", &line_colors)],
+        )
     } else {
         String::new()
     };
-    notes.push(format!(
-        "白い点：変形／枠内：移動／黄色い点：回転。Enterで確定、Escでキャンセルできます。{target}{line}"
+    notes.push(i18n::tf(
+        "白い点：変形／枠内：移動／黄色い点：回転。Enterで確定、Escでキャンセルできます。{note}{note2}",
+        &[("note", &target), ("note2", &line)],
     ));
     Ok(Outcome {
         message: Some(notes.join(" ")),
@@ -342,7 +360,11 @@ pub fn commit(s: &mut Session) -> Result<Option<Rect>, String> {
     } = active;
     // 始める前の文書に戻してから、1 回の編集として書く。
     restore(s, before)?;
-    let doc = &s.project.as_ref().ok_or("作品を開いていません")?.document;
+    let doc = &s
+        .project
+        .as_ref()
+        .ok_or_else(|| i18n::t("作品を開いていません"))?
+        .document;
     let label = if all_frames && frames_with_content(doc, layer)? != 1 {
         "色編集".to_string()
     } else {
@@ -478,12 +500,12 @@ pub fn preview(s: &Session) -> Result<Vec<u8>, String> {
 
 type Pt = (f64, f64);
 
-fn tween_mode_name(mesh: bool) -> &'static str {
-    if mesh {
+fn tween_mode_name(mesh: bool) -> String {
+    i18n::t(if mesh {
         "メッシュ変形"
     } else {
         "自由変形"
-    }
+    })
 }
 
 /// `column` を含む保持の範囲が、絵のあるキーで 2 コマ以上なら (キーのコマ, 長さ)。
@@ -558,7 +580,7 @@ fn start_tween(
         return failed(
             s,
             reedit,
-            "画像内に変形対象となる描画領域がありません。".into(),
+            i18n::t("画像内に変形対象となる描画領域がありません。"),
         );
     }
     if let Err(message) = begin_plain(s, mode) {
@@ -568,7 +590,7 @@ fn start_tween(
         .tools
         .transform
         .as_mut()
-        .ok_or("変形を始められませんでした。")?;
+        .ok_or_else(|| i18n::t("変形を始められませんでした。"))?;
     let start = t.session.points().to_vec();
     if let Some((saved_start, saved_final)) = shape {
         // キーの絵を描き足して基準の点が少しずれても形が崩れないよう、保存した
@@ -590,17 +612,23 @@ fn start_tween(
         reedit,
     });
     Ok(Outcome {
-        message: Some(format!(
-            "♦ {name}トゥイーン中です。変形形状を指定し、ポップアップの「逆生成」で生成方向を選べます。"
+        message: Some(i18n::tf(
+            "♦ {name}トゥイーン中です。変形形状を指定し、ポップアップの「逆生成」で生成方向を選べます。",
+            &[("name", &name)],
         )),
     })
 }
 
 /// タイムラインの「トゥイーンを有効にする」（`enable`）。確かめの窓は画面が先に出す。
 pub fn enable(s: &mut Session, layer: usize, column: usize, mode: &str) -> Result<Outcome, String> {
-    let p = s.project.as_ref().ok_or("作品を開いていません")?;
+    let p = s
+        .project
+        .as_ref()
+        .ok_or_else(|| i18n::t("作品を開いていません"))?;
     let Some((key, exposure)) = held_block(&p.document, column, layer)? else {
-        return Err("2コマ以上の表示区間を持つ画像キーフレームで実行してください。".into());
+        return Err(i18n::t(
+            "2コマ以上の表示区間を持つ画像キーフレームで実行してください。",
+        ));
     };
     cancel(s)?;
     start_tween(s, layer, key, exposure, mode, false, None, None)
@@ -620,7 +648,10 @@ fn points_from(value: Option<&serde_json::Value>) -> Vec<Pt> {
 
 /// 確定したトゥイーンを、保存した変形の形から直し始める（`edit`）。帯の先頭でなければ None。
 pub fn edit(s: &mut Session, layer: usize, column: usize) -> Result<Option<Outcome>, String> {
-    let p = s.project.as_ref().ok_or("作品を開いていません")?;
+    let p = s
+        .project
+        .as_ref()
+        .ok_or_else(|| i18n::t("作品を開いていません"))?;
     let Some(group) = p
         .document
         .tween_groups(layer)
@@ -630,7 +661,10 @@ pub fn edit(s: &mut Session, layer: usize, column: usize) -> Result<Option<Outco
         return Ok(None);
     };
     cancel(s)?;
-    let p = s.project.as_mut().ok_or("作品を開いていません")?;
+    let p = s
+        .project
+        .as_mut()
+        .ok_or_else(|| i18n::t("作品を開いていません"))?;
     let doc = &p.document;
     let position = |column: usize| {
         let track = doc.track_order().get(layer)?;
@@ -654,7 +688,7 @@ pub fn edit(s: &mut Session, layer: usize, column: usize) -> Result<Option<Outco
     let original = doc
         .position_cell(source, layer)
         .map(|cell| cell.image.clone())
-        .ok_or("トゥイーンの絵が見つかりませんでした。")?;
+        .ok_or_else(|| i18n::t("トゥイーンの絵が見つかりませんでした。"))?;
     let reedit = Reedit {
         before: doc.clone(),
         id: spec.get("id").and_then(|v| v.as_str()).map(str::to_owned),
@@ -701,9 +735,15 @@ pub fn set_reverse(s: &mut Session, reverse: bool) -> Option<String> {
     t.tween.as_mut()?.reverse = reverse;
     let name = tween_mode_name(mesh);
     Some(if reverse {
-        format!("◆ {name}の逆生成：キーフレーム側を変形形状、ラストコマ側を元の初期形状として生成します。")
+        i18n::tf(
+            "◆ {mode}の逆生成：キーフレーム側を変形形状、ラストコマ側を元の初期形状として生成します。",
+            &[("mode", &name)],
+        )
     } else {
-        format!("♦ {name}の通常生成：キーフレーム側を元の初期形状、ラストコマ側を変形形状として生成します。")
+        i18n::tf(
+            "♦ {mode}の通常生成：キーフレーム側を元の初期形状、ラストコマ側を変形形状として生成します。",
+            &[("mode", &name)],
+        )
     })
 }
 
@@ -736,7 +776,7 @@ pub fn commit_tween(s: &mut Session) -> Result<String, String> {
     // 始めたあとにクオリティ・使用色を変えた場合も、確定するときの設定を使う。
     let quality = s.tools.settings.transform_quality;
     let colors = s.tools.paint.used_selection.clone();
-    let not_ready = || "変形情報を取得できないため、トゥイーンを確定できません。".to_string();
+    let not_ready = || i18n::t("変形情報を取得できないため、トゥイーンを確定できません。");
     let Some(t) = s.tools.transform.as_mut() else {
         return Err(not_ready());
     };
@@ -750,10 +790,13 @@ pub fn commit_tween(s: &mut Session) -> Result<String, String> {
     let quality_active = t.session.set_quality(quality, colors);
     t.revision = t.revision.wrapping_add(1);
     if quality && !quality_active {
-        return Err(format!(
-            "変形する範囲の色が{}色を超えるため、クオリティ方式のトゥイーンを確定できません。\n\
+        return Err(i18n::tf(
+            "変形する範囲の色が{count}色を超えるため、クオリティ方式のトゥイーンを確定できません。\n\
             クオリティをオフにすると、通常の変形で確定できます。",
-            pma_core::tools::transform::render::MAX_TRANSFORM_COLORS
+            &[(
+                "count",
+                &pma_core::tools::transform::render::MAX_TRANSFORM_COLORS,
+            )],
         ));
     }
     let images = t
@@ -810,19 +853,24 @@ pub fn commit_tween(s: &mut Session) -> Result<String, String> {
     })?;
     s.touch_pixels();
     s.tools.selection.clear();
-    let direction = if reverse {
+    let direction = i18n::t(if reverse {
         "逆生成（◆側が変形／右端が初期）"
     } else {
         "通常生成（先頭が初期／♦側が変形）"
-    };
+    });
     let quality_note = if quality_active {
-        "（TPクオリティ適用）"
+        i18n::t("（TPクオリティ適用）")
     } else {
-        ""
+        String::new()
     };
-    Ok(format!(
-        "{exposure}コマの{}トゥイーンを{direction}で確定しました。{quality_note}帯をダブルクリックすると形を直せます。",
-        tween_mode_name(mode == Mode::Mesh)
+    Ok(i18n::tf(
+        "{exposure}コマの{name}トゥイーンを{note}で確定しました。{note2}帯をダブルクリックすると形を直せます。",
+        &[
+            ("exposure", &exposure),
+            ("name", &tween_mode_name(mode == Mode::Mesh)),
+            ("note", &direction),
+            ("note2", &quality_note),
+        ],
     ))
 }
 

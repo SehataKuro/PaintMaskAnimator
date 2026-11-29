@@ -11,6 +11,7 @@
 // スポイト（WKWebView には EyeDropper が無いので、キャンバスの色を拾う）を置く。
 import { clamp, fromHsv, hex, parseHex, toHsv } from "./color_math.js";
 import { toolStore } from "./tools.js";
+import { tr } from "./i18n.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -115,12 +116,12 @@ async function run(cmd, args, title) {
   }
 }
 
-export const paletteOp = (op) => run("palette_op", { op }, "使用色");
-export const chartOp = (op) => run("chart_op", { op }, "カラーチャート");
-export const chartSavePmag = () => run("chart_save_pmag", {}, "PMAG保存");
-export const chartLoadPmag = () => run("chart_load_pmag", {}, "PMAG読込");
-export const replacementSave = () => run("replacement_set_save", {}, "置換色を保存");
-export const replacementLoad = () => run("replacement_set_load", {}, "置換色を読み込む");
+export const paletteOp = (op) => run("palette_op", { op }, tr("使用色"));
+export const chartOp = (op) => run("chart_op", { op }, tr("カラーチャート"));
+export const chartSavePmag = () => run("chart_save_pmag", {}, tr("PMAG保存"));
+export const chartLoadPmag = () => run("chart_load_pmag", {}, tr("PMAG読込"));
+export const replacementSave = () => run("replacement_set_save", {}, tr("置換色を保存"));
+export const replacementLoad = () => run("replacement_set_load", {}, tr("置換色を読み込む"));
 
 /// ツールの設定から描画色の形を作る。{main, sub, background}（#RRGGBB）、mode（main / sub /
 /// transparent）、current（いま描く色。背景色のモードは消しゴム）。
@@ -304,7 +305,7 @@ export function promptText(title, label, value = "") {
     });
     box.append(el("label", { class: "cp-field" }, label, input));
     box.append(buttons(
-      el("button", { onclick: () => close(null) }, "キャンセル"),
+      el("button", { onclick: () => close(null) }, tr("キャンセル")),
       el("button", { class: "primary", onclick: ok }, "OK"),
     ));
     box.addEventListener("dialog-cancel", () => close(null));
@@ -318,7 +319,7 @@ export function chooseItem(title, label, choices, current = 0) {
     const select = el("select", { class: "cp-text" }, choices.map((c, i) => el("option", { value: i, selected: i === current }, c)));
     box.append(el("label", { class: "cp-field" }, label, select));
     box.append(buttons(
-      el("button", { onclick: () => close(null) }, "キャンセル"),
+      el("button", { onclick: () => close(null) }, tr("キャンセル")),
       el("button", { class: "primary", onclick: () => close(choices[Number(select.value)]) }, "OK"),
     ));
     box.addEventListener("dialog-cancel", () => close(null));
@@ -335,7 +336,7 @@ let pickWaiter = null;
 export const eyedrop = {
   waiting: () => pickWaiter !== null,
   /// 色を待つ。拾えたら [r,g,b]、やめたら null。
-  begin(message = "キャンバスの色をクリックしてください（Esc でやめる）") {
+  begin(message = tr("キャンバスの色をクリックしてください（Esc でやめる）")) {
     pickWaiter?.(null);
     showMessage(message, { ms: 60000 });
     document.body.classList.add("eyedropping");
@@ -353,7 +354,7 @@ export const eyedrop = {
   cancel() {
     if (pickWaiter) {
       pickWaiter(null);
-      showMessage("スポイトをやめました。");
+      showMessage(tr("スポイトをやめました。"));
     }
   },
 };
@@ -372,7 +373,7 @@ const FIELD = 256;
 /// 色を選ぶ窓。キャンセルなら null。preview(rgb) を渡すと「プレビュー」を出し、
 /// 編集のたびに呼ぶ（キャンセルで元の色を、プレビューを外して OK なら決めた色を1回呼ぶ）。
 /// extra は {label, title, action}：左下に足すボタン（押したら action を呼んで null で閉じる）。
-export function pickColor(initial, { title = "色を選択", preview = null, extra = null } = {}) {
+export function pickColor(initial, { title = tr("色を選択"), preview = null, extra = null } = {}) {
   const original = [...(initial ?? [255, 255, 255])];
   return dialog(title, (box, close) => {
     box.classList.add("cp-dialog");
@@ -390,13 +391,13 @@ export function pickColor(initial, { title = "色を選択", preview = null, ext
 
     const field = el("canvas", { width: FIELD, height: FIELD, class: "cp-field-canvas" });
     const strip = el("canvas", { width: 20, height: FIELD, class: "cp-strip" });
-    const swatchNew = el("div", { class: "cp-swatch", title: "新しい色" });
-    const swatchOld = el("div", { class: "cp-swatch old", title: "元の色（クリックで戻す）" });
+    const swatchNew = el("div", { class: "cp-swatch", title: tr("新しい色") });
+    const swatchOld = el("div", { class: "cp-swatch old", title: tr("元の色（クリックで戻す）") });
     swatchOld.style.background = hex(original);
     const spin = (max) => el("input", { type: "number", min: 0, max, step: 1, class: "cp-num" });
     const [hIn, sIn, bIn, rIn, gIn, blIn] = [360, 100, 100, 255, 255, 255].map(spin);
-    const hexIn = el("input", { type: "text", maxlength: 7, class: "cp-hex", title: "カラーコードを入力して Enter" });
-    const eye = el("button", { title: "キャンバスの色を拾う（Esc でやめる）" }, "スポイト");
+    const hexIn = el("input", { type: "text", maxlength: 7, class: "cp-hex", title: tr("カラーコードを入力して Enter") });
+    const eye = el("button", { title: tr("キャンバスの色を拾う（Esc でやめる）") }, tr("スポイト"));
     const previewBox = el("input", { type: "checkbox", checked: previewOn });
 
     const drawField = () => {
@@ -552,10 +553,10 @@ export function pickColor(initial, { title = "色を選択", preview = null, ext
       close(c);
     };
     box.append(el("div", { class: "cp-bottom" },
-      preview ? el("label", { class: "cp-preview", title: "ON：選んでいる色をその場で反映します（キャンセルで元に戻ります）。" }, previewBox, "プレビュー") : el("span"),
+      preview ? el("label", { class: "cp-preview", title: tr("ON：選んでいる色をその場で反映します（キャンセルで元に戻ります）。") }, previewBox, tr("プレビュー")) : el("span"),
       buttons(
         extra ? el("button", { title: extra.title, onclick: () => { eyedrop.cancel(); extra.action(); close(null); } }, extra.label) : null,
-        el("button", { onclick: cancel }, "キャンセル"),
+        el("button", { onclick: cancel }, tr("キャンセル")),
         el("button", { class: "primary", onclick: ok }, "OK"),
       ),
     ));
@@ -568,10 +569,10 @@ export function pickColor(initial, { title = "色を選択", preview = null, ext
 
 /// 選んだ色の色相・彩度・明度をずらす窓。OK で全コマへ当てる。
 export function adjustHsv(rgbs) {
-  return dialog("色相・彩度・明度", (box, close) => {
+  return dialog(tr("色相・彩度・明度"), (box, close) => {
     box.classList.add("hsv-dialog");
     box.append(el("div", { class: "tl-dialog-note" },
-      `選択中の${rgbs.length}色をまとめて調整します。OKで、選択レイヤーのすべてのコマへ適用します。`));
+      tr("選択中の{count}色をまとめて調整します。OKで、選択レイヤーのすべてのコマへ適用します。", { count: rgbs.length })));
     const values = [0, 0, 0];
     let timer = 0;
     const sendPreview = () => {
@@ -588,9 +589,9 @@ export function adjustHsv(rgbs) {
       });
       box.append(el("div", { class: "hsv-row" }, el("span", { class: "hsv-caption" }, label), slider, readout));
     };
-    row("色相", 0, [-180, 180], "°");
-    row("彩度", 1, [-100, 100], "%");
-    row("明度", 2, [-100, 100], "%");
+    row(tr("色相"), 0, [-180, 180], "°");
+    row(tr("彩度"), 1, [-100, 100], "%");
+    row(tr("明度"), 2, [-100, 100], "%");
     const end = async (apply) => {
       clearTimeout(timer);
       await paletteOp({ op: "hsv_preview", rgbs: [], shift: null });
@@ -598,7 +599,7 @@ export function adjustHsv(rgbs) {
       close(apply);
     };
     box.append(buttons(
-      el("button", { onclick: () => end(false) }, "キャンセル"),
+      el("button", { onclick: () => end(false) }, tr("キャンセル")),
       el("button", { class: "primary", onclick: () => end(true) }, "OK"),
     ));
     box.addEventListener("dialog-cancel", () => end(false));

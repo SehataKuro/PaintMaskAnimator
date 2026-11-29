@@ -12,6 +12,7 @@
 // 送る。再生は Rust のスレッドがコマを進め、同じ事件（playhead 付き）で知らせる。受け取ったら
 // 再生ヘッドだけを描き直す（#107。キャンバスも同じ事件で今のコマを表示する）。
 
+import { tr } from "./i18n.js";
 import { pasteOnTimeline } from "./time_remap.js"; // 【タイムリマップの貼り付け】
 import { enableTween, editTween, cancelTween, pendingTween } from "./tween.js"; // 【トゥイーン】
 
@@ -110,7 +111,7 @@ function framePosition(index) {
     const rate = Math.max(1, timeFps);
     return `${Math.floor((i + 1) / rate)}+${(i + 1) % rate}`;
   }
-  return `${i + 1}コマ目`;
+  return tr("{frame}コマ目", { frame: i + 1 });
 }
 
 /// タイムラインのパネルを作る。invoke は Tauri の invoke。
@@ -148,24 +149,30 @@ export function createTimelinePanel({ invoke }) {
   const ctx = canvas.getContext("2d");
 
   // ---- ツールバー（Qt の TimelineWidget の上の並び） ----
-  const button = (label, title, onclick, cls = "") =>
-    el("button", { type: "button", class: `tl-btn ${cls}`, title, onclick }, label);
+  // 文字と説明は日本語で渡し、ここで訳す。説明は [見出し, 本文] でもよい（Qt の _titled_tip）。
+  // 訳す前の説明は data-tip に残す（shell.js がメニューの操作のボタンをその頭で探す）。
+  const button = (label, title, onclick, cls = "") => {
+    const parts = Array.isArray(title) ? title : [title];
+    return el("button", {
+      type: "button", class: `tl-btn ${cls}`, title: parts.map((t) => tr(t)).join("\n"), "data-tip": parts.join("\n"), onclick,
+    }, tr(label));
+  };
   const sep = () => el("span", { class: "tl-sep" });
   const modeSheet = button("シート", "シート：タイムシートの絵番号を保持", () => setMode("sheet"), "tl-tab");
   const modeSequence = button("連番", "連番：左から順番に自動採番", () => setMode("sequence"), "tl-tab");
-  const opacityLabel = el("span", { class: "tl-label" }, "不透明");
+  const opacityLabel = el("span", { class: "tl-label" }, tr("不透明"));
   const opacity = el("input", {
     type: "range", min: "0", max: "100", value: "100", class: "tl-opacity",
-    title: "選択レイヤーの表示不透明度です。画像の色データ自体は変更しません。",
+    title: tr("選択レイヤーの表示不透明度です。画像の色データ自体は変更しません。"),
   });
   const opacityValue = el("span", { class: "tl-label tl-opacity-value" }, "100%");
-  const addBlank = button("○", "空フレームを追加\n現在の位置に空フレーム（○）を作ります。", () => createBlankAtCurrent());
-  const addExposure = button("⟶", "コマを伸ばす\n現在のキーフレーム／空フレームを1コマ伸ばします。", () => extendCurrent());
+  const addBlank = button("○", ["空フレームを追加", "現在の位置に空フレーム（○）を作ります。"], () => createBlankAtCurrent());
+  const addExposure = button("⟶", ["コマを伸ばす", "現在のキーフレーム／空フレームを1コマ伸ばします。"], () => extendCurrent());
   const del = button("✕", "コマを削除（Shift+E）", () => edit({ op: "delete_frame" }));
   // 【タイムリマップの貼り付け：time_remap.js】メニューと同じ操作を出す。
-  const remap = button("リマップ", "リマップを貼り付け\nAEまたはToeiDigitalTimeSheetのコピー情報をタイムシートへ貼り付けます。", () =>
+  const remap = button("リマップ", ["リマップを貼り付け", "AEまたはToeiDigitalTimeSheetのコピー情報をタイムシートへ貼り付けます。"], () =>
     window.dispatchEvent(new CustomEvent("pma-action", { detail: { id: "a_tl_paste_time_remap", source: "timeline" }, cancelable: true })));
-  const normalize = button("順番で正規化", "タイムラインの順番で正規化\n左から最初に出てくる順に番号を振り直します。実行前に、振り直す番号の一覧を確認できます。", () => normalizeDialog());
+  const normalize = button("順番で正規化", ["タイムラインの順番で正規化", "左から最初に出てくる順に番号を振り直します。実行前に、振り直す番号の一覧を確認できます。"], () => normalizeDialog());
   const badge = el("span", { class: "tl-badge" });
   const first = button("⇤", "先頭へ（Home）", () => navigate("first"));
   const prev = button("‹", "前のフレーム（1）", () => navigate("previous"));
@@ -174,15 +181,15 @@ export function createTimelinePanel({ invoke }) {
   const nextKey = button("»", "次のコマ（S）", () => navigate("next_key"));
   const next = button("›", "次のフレーム（2）", () => navigate("next"));
   const last = button("⇥", "末尾へ（End）", () => navigate("last"));
-  const counter = el("span", { class: "tl-counter", title: "現在位置 / 最後のコマ" });
+  const counter = el("span", { class: "tl-counter", title: tr("現在位置 / 最後のコマ") });
   const onion = button("オニオンスキン", "オニオンスキン表示のON／OFF", () => setOptions({ onion: !view?.onion }), "tl-chip");
   // 【オニオン：onion.js】設定の窓（Qt の onion_settings。再クリックで閉じる）。
   const onionSettings = button("設定", "クリックでオニオンスキン設定を開き、再クリックで閉じます。", () => window.dispatchEvent(new CustomEvent("pma-onion-settings")), "tl-chip");
   const follow = button("追従", "再生中にタイムラインを追いかける（OFF にすると止めたときだけ合わせる）", () => setOptions({ followPlayback: !view?.follow_playback }), "tl-chip");
   const hint = el("span", {
     class: "tl-hint",
-    title: `ドラッグ・Shift＋クリック：複数選択／選択範囲をそのままドラッグ：まとめて移動／番号・✗の箱：移動／Alt＋ドラッグ：複製／左右端：伸縮／Space：ハンド／${CTRL_LABEL}＋ホイール：拡大縮小`,
-  }, `Shift/${CTRL_LABEL}：複数選択`);
+    title: tr("ドラッグ・Shift＋クリック：複数選択／選択範囲をそのままドラッグ：まとめて移動／番号・✗の箱：移動／Alt＋ドラッグ：複製／左右端：伸縮／Space：ハンド／{ctrl}＋ホイール：拡大縮小", { ctrl: CTRL_LABEL }),
+  }, tr("Shift/{ctrl}：複数選択", { ctrl: CTRL_LABEL }));
   const fps = el("input", { type: "number", min: "1", max: "60", value: "24", class: "tl-fps", title: "fps" });
   const fpsLabel = el("span", { class: "tl-label" }, "fps");
   toolbar.append(
@@ -198,9 +205,9 @@ export function createTimelinePanel({ invoke }) {
   const expandAll = button("▸", "すべてのレイヤーのサムネイルを開く／閉じる", () => toggleAllExpanded(), "tl-small");
   const layerAdd = button("+", "レイヤーを追加（Ctrl+Shift+N）", () => edit({ op: "add_layer" }), "tl-small");
   const layerDel = button("−", "レイヤーを削除", () => deleteActiveLayer(), "tl-small");
-  corner.append(expandAll, el("span", { class: "tl-corner-label" }, "レイヤー"), el("span", { class: "tl-stretch" }), layerAdd, layerDel);
+  corner.append(expandAll, el("span", { class: "tl-corner-label" }, tr("レイヤー")), el("span", { class: "tl-stretch" }), layerAdd, layerDel);
 
-  empty.append(el("div", {}, "作品を開いていません（.pman を窓へ落とすと開きます）"));
+  empty.append(el("div", {}, tr("作品を開いていません（.pman を窓へ落とすと開きます）")));
 
   // ---- 寸法 ----
   const cellWidth = () => Math.max(18, Math.round(BASE_CELL_WIDTH * zoom));
@@ -332,7 +339,7 @@ export function createTimelinePanel({ invoke }) {
     normalize.disabled = !sheet();
     badge.textContent = view?.normalize_pending ? String(view.normalize_pending) : "";
     badge.style.display = sheet() && view?.normalize_pending ? "" : "none";
-    badge.title = `番号の順番がタイムラインとずれている絵：${view?.normalize_pending ?? 0}`;
+    badge.title = tr("番号の順番がタイムラインとずれている絵：{count}", { count: view?.normalize_pending ?? 0 });
     play.textContent = view?.playing ? "■" : "▶";
     play.classList.toggle("active", !!view?.playing);
     onion.classList.toggle("active", !!view?.onion);
@@ -860,7 +867,7 @@ export function createTimelinePanel({ invoke }) {
       let right = LAYER_WIDTH - 6;
       if (layer.draft) {
         ctx.font = `600 10px ${FONT}`;
-        const label = "✎ 下書き";
+        const label = `✎ ${tr("下書き")}`;
         const bw = ctx.measureText(label).width + 12;
         const bh = Math.min(band - 6, 16);
         roundRect(right - bw, mid - bh / 2, bw, bh, bh / 2);
@@ -1182,7 +1189,7 @@ export function createTimelinePanel({ invoke }) {
       else if (movable(h)) cursor = e.altKey ? "copy" : "grab";
     }
     scroll.style.cursor = cursor;
-    const tip = h.area === "cells" ? tooltip(h) : h.area === "layers" ? "左端の＞でサムネイルを開閉、目のアイコンで表示／非表示を切替、ダブルクリックでレイヤー名を変更。" : "";
+    const tip = h.area === "cells" ? tooltip(h) : h.area === "layers" ? tr("左端の＞でサムネイルを開閉、目のアイコンで表示／非表示を切替、ダブルクリックでレイヤー名を変更。") : "";
     if (scroll.title !== tip) scroll.title = tip;
     hover = h;
   }
@@ -1191,15 +1198,15 @@ export function createTimelinePanel({ invoke }) {
     if (h.row < 0) return "";
     const span = spanAt(h.row, h.column);
     if (!span) return "";
-    if (span.group) return `確定したトゥイーン（${span.length}コマ）。右クリックで解除`;
+    if (span.group) return tr("確定したトゥイーン（{exposure}コマ）。右クリックで解除", { exposure: span.length });
     const end = span.start + span.length - 1;
     let text = "";
-    if (span.kind === "blank" && h.column === span.start) text = "空フレームの先頭です。描画すると自動的にキーフレーム化します。";
-    else if (h.column === end) text = span.kind === "cell" ? "右端をドラッグして後方向の表示コマ数を変更" : "空フレームの右端をドラッグして表示コマ数を変更";
+    if (span.kind === "blank" && h.column === span.start) text = tr("空フレームの先頭です。描画すると自動的にキーフレーム化します。");
+    else if (h.column === end) text = tr(span.kind === "cell" ? "右端をドラッグして後方向の表示コマ数を変更" : "空フレームの右端をドラッグして表示コマ数を変更");
     else if (span.kind === "cell" && h.column === span.start) {
-      text = `${span.cell_name ? `CLIP STUDIOセル名：${span.cell_name}\n` : ""}中央をドラッグして移動／左端をドラッグして前方向へ伸縮\nレイヤーセル ${h.column + 1} / ${span.length}コマ`;
+      text = `${span.cell_name ? tr("CLIP STUDIOセル名：{name}\n", { name: span.cell_name }) : ""}${tr("中央をドラッグして移動／左端をドラッグして前方向へ伸縮\nレイヤーセル {value} / {exposure}コマ", { value: h.column + 1, exposure: span.length })}`;
     }
-    if (span.genga && text) text = `原画\n${text}`;
+    if (span.genga && text) text = `${tr("原画")}\n${text}`;
     return text;
   }
 
@@ -1342,7 +1349,7 @@ export function createTimelinePanel({ invoke }) {
       { label: "結合", enabled: layers.length >= 2, action: () => edit({ op: "merge_layers", layers }) },
       { label: "削除", action: () => edit({ op: "delete_layers", layers }) },
       "-",
-      { label: `${allDraft ? "✓ " : ""}下書きレイヤー`, action: () => edit({ op: "toggle_draft", layers }) },
+      { label: `${allDraft ? "✓ " : ""}${tr("下書きレイヤー")}`, action: () => edit({ op: "toggle_draft", layers }) },
     ];
     if (sheet()) items.push("-", { label: "番号の正規化", action: () => normalizeDialog(layers) });
     showMenu(x, y, items);
@@ -1428,7 +1435,7 @@ export function createTimelinePanel({ invoke }) {
           menu.append(el("div", { class: "tl-menu-sep" }));
           continue;
         }
-        const entry = el("div", { class: `tl-menu-item${item.enabled === false ? " disabled" : ""}${item.submenu ? " sub" : ""}` }, item.label);
+        const entry = el("div", { class: `tl-menu-item${item.enabled === false ? " disabled" : ""}${item.submenu ? " sub" : ""}` }, tr(item.label));
         if (item.submenu) {
           entry.addEventListener("pointerenter", () => {
             doc.querySelectorAll(".tl-menu").forEach((m) => Number(m.dataset.level) > level && m.remove());
@@ -1482,7 +1489,7 @@ export function createTimelinePanel({ invoke }) {
     for (const [label, action, primary] of buttons) {
       row.append(el("button", { type: "button", class: primary ? "primary" : "", onclick: () => {
         if (action?.() !== false) close();
-      } }, label));
+      } }, tr(label)));
     }
     box.append(row);
     overlay.append(box);
@@ -1498,7 +1505,7 @@ export function createTimelinePanel({ invoke }) {
 
   function inbetweenDialog(args) {
     const input = el("input", { type: "number", min: "1", max: "99", value: "1" });
-    dialog("中割りを入れる", el("label", { class: "tl-dialog-field" }, "中割りの枚数：", input), [
+    dialog(tr("中割りを入れる"), el("label", { class: "tl-dialog-field" }, tr("中割りの枚数："), input), [
       ["キャンセル"],
       ["OK", () => edit({ op: "inbetween", ...args, count: Math.max(1, Math.min(99, Number(input.value) || 1)) }), true],
     ]);
@@ -1508,7 +1515,7 @@ export function createTimelinePanel({ invoke }) {
     if (!sheet()) return;
     const preview = await invoke("timeline_normalize_preview");
     if (!preview.some((p) => p.changes.length)) {
-      showStatus("番号はすでにタイムラインの順番どおりです。");
+      showStatus(tr("番号はすでにタイムラインの順番どおりです。"));
       return;
     }
     const chosen = new Set(layers ?? [view.active_layer]);
@@ -1519,11 +1526,11 @@ export function createTimelinePanel({ invoke }) {
       check.checked = chosen.has(p.layer) && p.changes.length > 0;
       check.disabled = !p.changes.length;
       boxes.push([p.layer, check]);
-      const detail = p.changes.length ? p.changes.map(([a, b]) => `${a}→${b}`).join("　") : "変更なし";
+      const detail = p.changes.length ? p.changes.map(([a, b]) => `${a}→${b}`).join("　") : tr("変更なし");
       list.append(el("label", { class: "tl-normalize-row" }, check, el("b", {}, p.name), el("span", {}, detail)));
     }
-    dialog("タイムラインの順番で正規化", el("div", {},
-      el("div", { class: "tl-dialog-note" }, "左から最初に出てくる順に番号を振り直します。"),
+    dialog(tr("タイムラインの順番で正規化"), el("div", {},
+      el("div", { class: "tl-dialog-note" }, tr("左から最初に出てくる順に番号を振り直します。")),
       list), [
       ["キャンセル"],
       ["正規化", () => {
@@ -1631,7 +1638,7 @@ export function createTimelinePanel({ invoke }) {
         setView(await invoke("timeline_view"), options);
       } while (refreshAgain);
     } catch (e) {
-      showStatus(`タイムラインを読めなかった：${e}`, true);
+      showStatus(tr("タイムラインを読めなかった：{error}", { error: e }), true);
     } finally {
       refreshing = false;
     }
@@ -1699,7 +1706,7 @@ export function createTimelinePanel({ invoke }) {
         if (debug.autoplay) await call("timeline_play", { on: true });
       }
     } catch (e) {
-      showStatus(`タイムラインを読めなかった：${e}`, true);
+      showStatus(tr("タイムラインを読めなかった：{error}", { error: e }), true);
     }
   })();
 

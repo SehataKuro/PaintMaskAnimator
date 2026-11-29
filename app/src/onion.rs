@@ -12,6 +12,7 @@
 //! - 設定は作品の付帯情報の `display`（Qt と同じ鍵）に読み書きする。ON／OFF はタイムラインの
 //!   `onion`（TimelineUi）。
 
+use crate::i18n;
 use crate::session::{current_index, Changed, Session};
 use pma_core::compose::onion::{
     draw_onion, draw_onion_outline, onion_draws, onion_frame_indices, onion_target_size,
@@ -525,9 +526,10 @@ fn view_state(v: &CanvasView) -> ViewState {
 pub fn begin_interaction(s: &mut Session, mode: &str, direction: i32, axis: &str) -> String {
     if mode == "canvas" {
         s.tools.onion.interaction = Some(OnionInteraction::canvas());
-        return "表示位置：左ドラッグでキャンバス移動、Shift＋左ドラッグまたは右ドラッグで回転します。\
-                TU／TB拡大率は維持され、前後オニオンの相対値へ反映されます。Escで解除します。"
-            .into();
+        return i18n::t(
+            "表示位置：左ドラッグでキャンバス移動、Shift＋左ドラッグまたは右ドラッグで回転します。\
+             TU／TB拡大率は維持され、前後オニオンの相対値へ反映されます。Escで解除します。",
+        );
     }
     let axis = Axis::from_name(axis);
     s.tools.onion.interaction = Some(OnionInteraction::shift(direction, axis));
@@ -537,7 +539,10 @@ pub fn begin_interaction(s: &mut Session, mode: &str, direction: i32, axis: &str
         Axis::Y => "Y方向",
         Axis::Xy => "XY方向",
     };
-    format!("{label}のオニオンスキン：ドラッグで{axis_label}へ移動します。Escで解除します。")
+    i18n::tf(
+        "{label}のオニオンスキン：ドラッグで{label2}へ移動します。Escで解除します。",
+        &[("label", &i18n::t(label)), ("label2", &i18n::t(axis_label))],
+    )
 }
 
 /// 合わせる操作をやめる（`cancel_onion_interaction`）。`restore` でドラッグ中なら元へ戻す。
@@ -592,17 +597,25 @@ pub fn center(s: &mut Session, percent: f64, view: &ViewState) -> (ViewState, St
     s.tools.onion.center_percent = percent;
     let mut v = canvas_view(view);
     let (rotation, scale) = center_canvas_between(percent, &mut v, &mut s.tools.onion.settings);
-    let message = format!(
-        "前後の位置・回転・TU/TB拡大率間の{percent}%をキャンバス基準へ移しました。\
-         （中央回転 {rotation:.1}°を基準として取得／撮影倍率 {:.1}%／キャンバス回転 0°／デジタルズーム変更なし）",
-        scale * 100.0
+    // 鍵は Qt の文（Python の書式つきの差し込み）。値はここで同じ形に書いて渡す。
+    let message = i18n::tf(
+        "前後の位置・回転・TU/TB拡大率間の{percent:g}%をキャンバス基準へ移しました。\
+         （中央回転 {rotation:.1f}°を基準として取得／撮影倍率 {value:.1f}%／キャンバス回転 0°／デジタルズーム変更なし）",
+        &[
+            ("percent:g", &percent),
+            ("rotation:.1f", &format!("{rotation:.1}")),
+            ("value:.1f", &format!("{:.1}", scale * 100.0)),
+        ],
     );
     (view_state(&v), message)
 }
 
 /// Ctrl＋クリックで、見えている前後のコマへ切り替える（`pick_onion_frame`、#60）。
 pub fn pick(s: &mut Session, x: f64, y: f64) -> Result<String, String> {
-    let p = s.project.as_ref().ok_or("作品を開いていません")?;
+    let p = s
+        .project
+        .as_ref()
+        .ok_or_else(|| i18n::t("作品を開いていません"))?;
     let doc = &p.document;
     let (frame, layer) = current_index(doc);
     let found = onion_frame_at(
@@ -615,16 +628,24 @@ pub fn pick(s: &mut Session, x: f64, y: f64) -> Result<String, String> {
     )
     .map_err(|e| e.to_string())?;
     let Some((frame, layer)) = found else {
-        return Ok("オニオン：クリックした所に前後のコマの絵がありません。".into());
+        return Ok(i18n::t(
+            "オニオン：クリックした所に前後のコマの絵がありません。",
+        ));
     };
-    let p = s.project.as_mut().ok_or("作品を開いていません")?;
+    let p = s
+        .project
+        .as_mut()
+        .ok_or_else(|| i18n::t("作品を開いていません"))?;
     p.document
         .set_selection_index(frame, layer)
         .map_err(|e| e.to_string())?;
     s.timeline
         .select_current(&s.project.as_ref().unwrap().document);
     s.recompose()?;
-    Ok(format!("オニオン：{}コマ目を編集します。", frame + 1))
+    Ok(i18n::tf(
+        "オニオン：{frame}コマ目を編集します。",
+        &[("frame", &(frame + 1))],
+    ))
 }
 
 // ---------------------------------------------------------------------------

@@ -9,6 +9,7 @@
 
 use std::sync::Mutex;
 
+use crate::i18n::{t, tf};
 use crate::session::{current_index, Session};
 use crate::tools::with_tools;
 use serde::Serialize;
@@ -66,7 +67,10 @@ pub fn begin(s: &mut Session, colors: &[[u8; 3]]) -> Result<Begun, String> {
     if s.tools.transform.is_some() {
         return Err("warn:別の変形処理を確定またはキャンセルしてから実行してください。".into());
     }
-    let p = s.project.as_mut().ok_or("作品を開いていません")?;
+    let p = s
+        .project
+        .as_mut()
+        .ok_or_else(|| t("作品を開いていません"))?;
     let (original_frame, layer) = current_index(&p.document);
     let Some((false, key_frame, exposure)) = p.document.timeline_block_at(original_frame, layer)
     else {
@@ -126,13 +130,15 @@ pub fn finish(s: &mut Session, accept: bool, value: i64) -> Result<Option<String
         crate::transform::commit(s)?;
         // 画像は●にだけ保存し、ーーーー｜は同じ露出を参照する。
         back_to(s, saved.original_frame.min(saved.block_end), saved.layer);
-        Some(format!(
-            "キーフレーム {}～{}（{}コマ）全体へ、選択中の{}色の太さ {} を適用しました。",
-            saved.key_frame + 1,
-            saved.block_end + 1,
-            saved.exposure,
-            saved.colors,
-            255 - value
+        Some(tf(
+            "キーフレーム {value}～{value2}（{exposure}コマ）全体へ、選択中の{len}色の太さ {value3} を適用しました。",
+            &[
+                ("value", &(saved.key_frame + 1)),
+                ("value2", &(saved.block_end + 1)),
+                ("exposure", &saved.exposure),
+                ("len", &saved.colors),
+                ("value3", &(255 - value)),
+            ],
         ))
     } else {
         crate::transform::cancel(s)?;

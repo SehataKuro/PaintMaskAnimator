@@ -17,6 +17,7 @@
 //! - 描ける範囲（#104：選択・鍵）は [`sync`] でツールのマスク色の絞り込み
 //!   （`ToolState::mask_filter`）にして、ブラシ・投げ縄塗りなどの塗りと同じ1か所で絞る。
 
+use crate::i18n::{t, tf};
 use crate::session::Session;
 use crate::tools::Settings;
 use crate::with_session;
@@ -353,7 +354,12 @@ impl Session {
         PaletteView {
             loaded: self.project.is_some(),
             rows,
-            count_text: palette.count_text(),
+            // pma-core の count_text（「{n}色」か「100色以上」）と同じ文を、今の言語で作る。
+            count_text: if palette.exceeded {
+                t("100色以上")
+            } else {
+                tf("{len}色", &[("len", &palette.colors().len())])
+            },
             selected_count: palette.selected().len(),
             focus: palette.focus().map(hex),
             replace_mode: palette.replace_mode,
@@ -362,7 +368,7 @@ impl Session {
             replacement_count: palette.replacements_to_apply().len(),
             replace_target_count: replace_targets(palette).len(),
             restricted: !palette.edit_range().is_unrestricted(),
-            chart_summary: c.chart.summary(),
+            chart_summary: chart_summary(&c.chart),
             folders: palette
                 .categories()
                 .iter()
@@ -719,7 +725,7 @@ impl Session {
                     rgbs(&targets)
                 };
                 if targets.is_empty() {
-                    return Ok(Outcome::message("置き換える色を選んでください。", false));
+                    return Ok(Outcome::message(t("置き換える色を選んでください。"), false));
                 }
                 p.set_replacements(&targets, rgb(color))
             }
@@ -764,7 +770,7 @@ impl Session {
                 let p = &mut self.colors.palette;
                 let targets = replace_targets(p);
                 if targets.is_empty() {
-                    return Ok(Outcome::message("置き換える色を選んでください。", false));
+                    return Ok(Outcome::message(t("置き換える色を選んでください。"), false));
                 }
                 p.set_replacements(&targets, rgb(current))
             }
@@ -790,7 +796,7 @@ impl Session {
                 let [h, s, v] = shift;
                 let mapping = pixels::shifted_mapping(&rgbs(&list), h, s, v);
                 if pixels::effective_mapping(&mapping).is_empty() {
-                    return Ok(Outcome::message("色は変わりませんでした。", false));
+                    return Ok(Outcome::message(t("色は変わりませんでした。"), false));
                 }
                 return self.palette_remap(mapping, Remap::Replace);
             }
@@ -806,7 +812,7 @@ impl Session {
             } else {
                 "統合する使用色が選択されていません。"
             };
-            return Ok(Outcome::message(message, false));
+            return Ok(Outcome::message(t(message), false));
         };
         let mapping = sources.into_iter().map(|s| (s, target)).collect();
         let out = self.palette_remap(mapping, Remap::Merge)?;
@@ -823,7 +829,7 @@ impl Session {
         let selected = self.colors.palette.delete_sources(clicked);
         if selected.is_empty() {
             return Ok(Outcome::message(
-                "削除する使用色が選択されていません。",
+                t("削除する使用色が選択されていません。"),
                 false,
             ));
         }
@@ -834,7 +840,10 @@ impl Session {
         }
         self.colors.palette.clear_selection_after_delete();
         Ok(Outcome::message(
-            format!("{}色を #FFFFFF へ統合しました。", selected.len()),
+            tf(
+                "{len}色を #FFFFFF へ統合しました。",
+                &[("len", &selected.len())],
+            ),
             true,
         ))
     }
@@ -855,11 +864,14 @@ impl Session {
         });
         if target == BACKGROUND {
             return Ok(Outcome::message(
-                "背景色は選択範囲にできません。使用色を選んでください。",
+                t("背景色は選択範囲にできません。使用色を選んでください。"),
                 false,
             ));
         }
-        let p = self.project.as_mut().ok_or("作品を開いていません")?;
+        let p = self
+            .project
+            .as_mut()
+            .ok_or_else(|| t("作品を開いていません"))?;
         let (_, layer) = crate::session::current_index(&p.document);
         let frames = p.document.frame_order().len();
         let want = rgb3(target);
@@ -882,7 +894,7 @@ impl Session {
         }
         let Some(frame) = found else {
             return Ok(Outcome::message(
-                "現在のレイヤー内に、この色が使われているコマはありません。",
+                t("現在のレイヤー内に、この色が使われているコマはありません。"),
                 false,
             ));
         };
@@ -896,7 +908,7 @@ impl Session {
         self.colors.palette.set_focus(Some(target));
         crate::tools::select_color(self, want)?;
         Ok(Outcome::message(
-            format!("#{} を選択範囲にしました。", code(target)),
+            tf("#{code} を選択範囲にしました。", &[("code", &code(target))]),
             false,
         ))
     }
@@ -911,7 +923,7 @@ impl Session {
             Some(None) => {
                 if settings.color_mode == "transparent" {
                     return Ok(Outcome::message(
-                        "背景色では特定色表示を設定できません。メイン色またはサブ色を選択してください。",
+                        t("背景色では特定色表示を設定できません。メイン色またはサブ色を選択してください。"),
                         false,
                     ));
                 }
@@ -938,12 +950,19 @@ impl Session {
             Ok((changed, changed))
         })?;
         let message = match color {
-            Some(c) => format!(
-                "選択レイヤーを #{} だけ表示しています。元画像は変更されません。",
-                code(tup(c))
-            ),
-            None if changed => "選択レイヤーの特定色表示を解除しました。".into(),
-            None => "選択レイヤーには特定色表示が設定されていません。".into(),
+            Some(c) => {
+                let [r, g, b] = rgb3(tup(c));
+                tf(
+                    "選択レイヤーを #{value:02X}{value2:02X}{value3:02X} だけ表示しています。元画像は変更されません。",
+                    &[
+                        ("value:02X", &format!("{r:02X}")),
+                        ("value2:02X", &format!("{g:02X}")),
+                        ("value3:02X", &format!("{b:02X}")),
+                    ],
+                )
+            }
+            None if changed => t("選択レイヤーの特定色表示を解除しました。"),
+            None => t("選択レイヤーには特定色表示が設定されていません。"),
         };
         Ok(Outcome::message(message, changed))
     }
@@ -961,7 +980,7 @@ impl Session {
                 Remap::Delete => "削除する使用色が選択されていません。",
                 Remap::Merge => "統合する使用色が選択されていません。",
             };
-            return Ok(Outcome::message(message, false));
+            return Ok(Outcome::message(t(message), false));
         }
         let mapping = pixels::effective_mapping(&mapping);
         if mapping.is_empty() {
@@ -970,11 +989,11 @@ impl Session {
                 Remap::Delete => "削除できる使用色が選択されていません。",
                 Remap::Merge => "親以外の使用色を選択してください。",
             };
-            return Ok(Outcome::message(message, false));
+            return Ok(Outcome::message(t(message), false));
         }
         let palette_before = self.colors.palette.capture();
         let Some(p) = &self.project else {
-            return Err("作品を開いていません".into());
+            return Err(t("作品を開いていません"));
         };
         let before = p.document.clone();
         let (_, layer) = crate::session::current_index(&p.document);
@@ -997,11 +1016,11 @@ impl Session {
         })?;
         if result.pixels == 0 {
             return Ok(Outcome::message(
-                if mask.is_some() {
+                t(if mask.is_some() {
                     "選択範囲の中に、選択した使用色はありませんでした。"
                 } else {
                     "選択した使用色は画像内にありませんでした。"
-                },
+                }),
                 false,
             ));
         }
@@ -1014,16 +1033,17 @@ impl Session {
         self.touch_pixels();
         self.recompose()?;
         Ok(Outcome::message(
-            format!(
-                "{}{}セル・{}ピクセルへ{}を適用しました。",
+            tf(
                 if mask.is_some() {
-                    "選択範囲の中で、"
+                    "選択範囲の中で、{cells}セル・{pixels:,}ピクセルへ{label}を適用しました。"
                 } else {
-                    ""
+                    "{cells}セル・{pixels:,}ピクセルへ{label}を適用しました。"
                 },
-                result.cells,
-                thousands(result.pixels),
-                remap.label()
+                &[
+                    ("cells", &result.cells),
+                    ("pixels:,", &thousands(result.pixels)),
+                    ("label", &t(remap.label())),
+                ],
             ),
             true,
         ))
@@ -1129,7 +1149,7 @@ impl ColorUi {
                 name: tile.name.clone(),
                 parent: tile.parent.clone(),
                 parent_tag: if tile.placeholder {
-                    "未設定".into()
+                    t("未設定")
                 } else {
                     tile.parent_tag.clone()
                 },
@@ -1161,7 +1181,7 @@ impl ColorUi {
             })
             .collect();
         ChartView {
-            summary: chart.summary(),
+            summary: chart_summary(chart),
             tiles,
             tags,
         }
@@ -1181,22 +1201,25 @@ impl ColorUi {
             ChartOp::Capture => {
                 let current = self.palette.chart_from_groups();
                 if current.tiles.is_empty() {
-                    return Err("親子付けされた使用色がありません。\n使用色を別の色の中央へドロップして親子を作成してください。".into());
+                    return Err(t("親子付けされた使用色がありません。\n使用色を別の色の中央へドロップして親子を作成してください。"));
                 }
                 let before = self.chart.group_count();
                 self.chart = self.chart.merge(&current);
                 let added = self.chart.group_count().saturating_sub(before);
                 Outcome::message(
-                    format!("現在の親子付けをカラーチャートへ登録しました（新規 {added}組）。"),
+                    tf(
+                        "現在の親子付けをカラーチャートへ登録しました（新規 {added}組）。",
+                        &[("added", &added)],
+                    ),
                     true,
                 )
             }
             ChartOp::Apply => {
                 if !self.palette.apply_chart(&self.chart) {
-                    return Err("適用するチャートがありません。".into());
+                    return Err(t("適用するチャートがありません。"));
                 }
                 Outcome::message(
-                    "現在の画像に存在する色へカラーチャートを適用しました。",
+                    t("現在の画像に存在する色へカラーチャートを適用しました。"),
                     true,
                 )
             }
@@ -1289,12 +1312,37 @@ pub fn chart_op(app: tauri::AppHandle, op: ChartOp) -> Result<Outcome, String> {
 /// ファイルを選ぶ窓（主スレッドで開く）。
 fn pick_file(title: &str, filter: (&str, &str), save_name: Option<&str>) -> Option<PathBuf> {
     let dialog = rfd::FileDialog::new()
-        .set_title(title)
-        .add_filter(filter.0, &[filter.1]);
+        .set_title(t(title))
+        .add_filter(t(filter.0), &[filter.1]);
     match save_name {
         Some(name) => dialog.set_file_name(name).save_file(),
         None => dialog.pick_file(),
     }
+}
+
+/// チャートの数（pma-core の Chart::summary と同じ文を、今の言語で作る）。
+fn chart_summary(chart: &Chart) -> String {
+    if chart.tiles.is_empty() {
+        return t("未登録");
+    }
+    let children: usize = chart.tiles.iter().map(|t| t.children.len()).sum();
+    tf(
+        "{group_count}グループ・{child_count}子色",
+        &[
+            ("group_count", &chart.tiles.len()),
+            ("child_count", &children),
+        ],
+    )
+}
+
+/// 「保存できませんでした。」の知らせ。
+fn save_error(e: impl std::fmt::Display) -> String {
+    tf("保存できませんでした。\n\n{error}", &[("error", &e)])
+}
+
+/// 「読み込めませんでした。」の知らせ。
+fn load_error(e: impl std::fmt::Display) -> String {
+    tf("読み込めませんでした。\n\n{exc}", &[("exc", &e)])
 }
 
 fn file_name(path: &std::path::Path) -> String {
@@ -1328,9 +1376,9 @@ pub fn chart_save_pmag(app: tauri::AppHandle) -> Result<Outcome, String> {
         path.set_extension("pmag");
     }
     let text = state.lock().unwrap().colors.chart.to_pmag();
-    std::fs::write(&path, text).map_err(|e| format!("保存できませんでした。\n\n{e}"))?;
+    std::fs::write(&path, text).map_err(save_error)?;
     Ok(Outcome::message(
-        format!("PMAGを保存しました：{}", file_name(&path)),
+        tf("PMAGを保存しました：{Path}", &[("Path", &file_name(&path))]),
         false,
     ))
 }
@@ -1345,13 +1393,12 @@ pub fn chart_load_pmag(app: tauri::AppHandle) -> Result<Outcome, String> {
     ) else {
         return Ok(Outcome::default());
     };
-    let meta = std::fs::metadata(&path).map_err(|e| format!("読み込めませんでした。\n\n{e}"))?;
+    let meta = std::fs::metadata(&path).map_err(load_error)?;
     if meta.len() > 16 * 1024 * 1024 {
-        return Err("読み込めませんでした。\n\nPMAGファイルが大きすぎます。".into());
+        return Err(load_error(t("PMAGファイルが大きすぎます。")));
     }
-    let text =
-        std::fs::read_to_string(&path).map_err(|e| format!("読み込めませんでした。\n\n{e}"))?;
-    let chart = chart::read_pmag(&text).map_err(|e| format!("読み込めませんでした。\n\n{e}"))?;
+    let text = std::fs::read_to_string(&path).map_err(load_error)?;
+    let chart = chart::read_pmag(&text).map_err(load_error)?;
     let state = app.state::<crate::session::Shared>();
     let view = {
         let mut s = state.lock().unwrap();
@@ -1360,7 +1407,10 @@ pub fn chart_load_pmag(app: tauri::AppHandle) -> Result<Outcome, String> {
     };
     let _ = app.emit("chart-changed", view);
     Ok(Outcome::message(
-        format!("PMAGを読み込みました：{}", file_name(&path)),
+        tf(
+            "PMAGを読み込みました：{Path}",
+            &[("Path", &file_name(&path))],
+        ),
         true,
     ))
 }
@@ -1372,7 +1422,7 @@ pub fn replacement_set_save(app: tauri::AppHandle) -> Result<Outcome, String> {
     let mapping = state.lock().unwrap().colors.palette.current_replacements();
     if mapping.is_empty() {
         return Ok(Outcome::message(
-            "保存できる置換色が登録されていません。",
+            t("保存できる置換色が登録されていません。"),
             false,
         ));
     }
@@ -1389,10 +1439,13 @@ pub fn replacement_set_save(app: tauri::AppHandle) -> Result<Outcome, String> {
     }
     let text = pixels::replacement_set_to_json(&mapping)
         .dumps(Some(2))
-        .map_err(|e| format!("保存できませんでした。\n\n{e}"))?;
-    std::fs::write(&path, text + "\n").map_err(|e| format!("保存できませんでした。\n\n{e}"))?;
+        .map_err(save_error)?;
+    std::fs::write(&path, text + "\n").map_err(save_error)?;
     Ok(Outcome::message(
-        format!("置換色を保存しました：{}", file_name(&path)),
+        tf(
+            "置換色を保存しました：{name}",
+            &[("name", &file_name(&path))],
+        ),
         false,
     ))
 }
@@ -1404,24 +1457,28 @@ pub fn replacement_set_load(app: tauri::AppHandle) -> Result<Outcome, String> {
     let Some(path) = pick_file("置換色を読み込み", ("置換色", suffix), None) else {
         return Ok(Outcome::default());
     };
-    let text =
-        std::fs::read_to_string(&path).map_err(|e| format!("読み込めませんでした。\n\n{e}"))?;
-    let parsed = pma_core::project::json::parse(&text)
-        .map_err(|e| format!("読み込めませんでした。\n\n{}", e))?;
-    let mapping = pixels::replacement_set_from_json(&parsed.value)
-        .map_err(|e| format!("読み込めませんでした。\n\n{e}"))?;
+    let text = std::fs::read_to_string(&path).map_err(load_error)?;
+    let parsed = pma_core::project::json::parse(&text).map_err(load_error)?;
+    let mapping = pixels::replacement_set_from_json(&parsed.value).map_err(load_error)?;
     let name = file_name(&path);
     with_session(&app, "colors", |s| {
         let (registered, recorded) = s.colors.palette.register_replacements(&mapping);
         record(s, recorded);
         s.colors.touched = true;
         let message = if registered < mapping.len() {
-            format!(
-                "置換色 {}組のうち {registered}組を登録しました（残りはこの絵で使われていない色です）：{name}",
-                mapping.len()
+            tf(
+                "置換色 {total}組のうち {registered}組を登録しました（残りはこの絵で使われていない色です）：{name}",
+                &[
+                    ("total", &mapping.len()),
+                    ("registered", &registered),
+                    ("name", &name),
+                ],
             )
         } else {
-            format!("置換色 {registered}組を登録しました：{name}")
+            tf(
+                "置換色 {registered}組を登録しました：{name}",
+                &[("registered", &registered), ("name", &name)],
+            )
         };
         Ok(Outcome::message(message, registered > 0))
     })

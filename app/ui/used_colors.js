@@ -10,6 +10,7 @@
 // - 通常と置き換えを切り替えても、スクロールの位置は保つ
 // - 置換色が未設定の色は、見本に赤い斜線を引く
 import { hex, parseHex } from "./color_math.js";
+import { tr } from "./i18n.js";
 import {
   adjustHsv,
   alertBox,
@@ -35,14 +36,15 @@ const IS_MAC = /Mac/.test(navigator.platform);
 const CTRL = IS_MAC ? "⌘" : "Ctrl";
 const ALT = IS_MAC ? "⌥" : "Alt";
 
-const HELP =
+const HELP = tr(
   "使用色：クリックで選択（Shift＝範囲／Ctrl＝追加）。" +
   "行の右の目で表示／非表示、鍵で保護（その色の上に描かない）を切り替えます。" +
   "フォルダーを作り、色をドラッグして格納。" +
   "ドラッグで並べ替え、色の中央へドロップ＝その色の「子」として整理。" +
   "色を2色以上選んで［統合］を押すと、最後に選んだ色（枠で囲んだ行）へ実画像を塗り替えます。" +
   "左上を「置き換え」にすると、色ごとに置き換え後の色を決めて、" +
-  "［全コマを置き換え］でまとめて置き換えます。";
+  "［全コマを置き換え］でまとめて置き換えます。",
+);
 
 const rgbOf = (row) => row.rgb;
 const keyOf = (rgb) => rgb.join(",");
@@ -60,29 +62,29 @@ export function createUsedColorsPanel() {
   const root = el("div", { class: "cu-panel" });
 
   // ---- 1行目 ----
-  const normalBtn = el("button", { class: "cu-mode-btn", title: "使用色の表示・保護・選択を扱います。" }, "通常");
-  const replaceBtn = el("button", { class: "cu-mode-btn replace", title: "色ごとに置き換え後の色を決め、全コマをまとめて置き換えます。" }, "置き換え");
+  const normalBtn = el("button", { class: "cu-mode-btn", title: tr("使用色の表示・保護・選択を扱います。") }, tr("通常"));
+  const replaceBtn = el("button", { class: "cu-mode-btn replace", title: tr("色ごとに置き換え後の色を決め、全コマをまとめて置き換えます。") }, tr("置き換え"));
   const modeSwitch = el("div", { class: "cu-mode" }, normalBtn, replaceBtn);
-  const count = el("span", { class: "cu-count" }, "0色");
+  const count = el("span", { class: "cu-count" }, tr("0色"));
   const previewBtn = el("button", {
     class: "cu-icon-btn cu-preview",
-    title: "キャンバスでプレビュー：ON のあいだ、置き換えた見た目を表示します（画像は変えません）。",
+    title: tr("キャンバスでプレビュー：ON のあいだ、置き換えた見た目を表示します（画像は変えません）。"),
   }, "👁");
-  const chartBtn = el("button", { class: "cu-icon-btn", title: "カラーチャート（親子色とタグ）を開きます。" }, "▦");
-  const folderBtn = el("button", { class: "cu-icon-btn", title: "使用色をまとめるフォルダーを作成します。" }, "＋▭");
-  const menuBtn = el("button", { class: "cu-icon-btn", title: "まとめて行う操作" }, "☰");
+  const chartBtn = el("button", { class: "cu-icon-btn", title: tr("カラーチャート（親子色とタグ）を開きます。") }, "▦");
+  const folderBtn = el("button", { class: "cu-icon-btn", title: tr("使用色をまとめるフォルダーを作成します。") }, "＋▭");
+  const menuBtn = el("button", { class: "cu-icon-btn", title: tr("まとめて行う操作") }, "☰");
   root.append(el("div", { class: "cu-top" }, modeSwitch, count, el("span", { class: "cu-stretch" }), previewBtn, chartBtn, folderBtn, menuBtn));
 
   // ---- 置き換えの道具 ----
   const tool = (label, title, action) => el("button", { class: "cu-tool", title, onclick: action }, label);
   const replaceTools = el("div", { class: "cu-replace-tools" },
-    tool("描画色", "選んだ色の置き換え後の色を、今の描画色にします。", () => paletteOp({ op: "replace_with_drawing_color" })),
-    tool("スポイト", "キャンバスの色をクリックして、選んだ色の置き換え後の色にします。Escで中止。", async () => {
-      const c = await eyedrop.begin("置き換え後の色：キャンバスの色をクリックしてください（Esc でやめる）");
+    tool(tr("描画色"), tr("選んだ色の置き換え後の色を、今の描画色にします。"), () => paletteOp({ op: "replace_with_drawing_color" })),
+    tool(tr("スポイト"), tr("キャンバスの色をクリックして、選んだ色の置き換え後の色にします。Escで中止。"), async () => {
+      const c = await eyedrop.begin(tr("置き換え後の色：キャンバスの色をクリックしてください（Esc でやめる）"));
       if (c) await paletteOp({ op: "set_replacement", targets: [], color: c });
     }),
-    tool("色を選ぶ", "カラーピッカーで、選んだ色の置き換え後の色を決めます。", () => editReplacementForSelection()),
-    tool("解除", "選んだ色の置き換えをやめます。", () => paletteOp({ op: "clear_replacements", targets: [] })),
+    tool(tr("色を選ぶ"), tr("カラーピッカーで、選んだ色の置き換え後の色を決めます。"), () => editReplacementForSelection()),
+    tool(tr("解除"), tr("選んだ色の置き換えをやめます。"), () => paletteOp({ op: "clear_replacements", targets: [] })),
   );
   root.append(replaceTools);
 
@@ -91,20 +93,20 @@ export function createUsedColorsPanel() {
   const list = el("div", { class: "cu-list" });
   scroll.append(list);
   root.append(scroll);
-  const empty = el("div", { class: "cu-empty" }, "作品を開くと、使われている色が並びます。");
+  const empty = el("div", { class: "cu-empty" }, tr("作品を開くと、使われている色が並びます。"));
   scroll.append(empty);
 
   // ---- 一番下の枠（#105） ----
   const mergeBtn = el("button", {
     class: "cu-bottom-btn merge",
-    title: "選択した使用色（2色以上）を、最後に選んだ色（枠で囲んだ行）へ統合します。実際の画像を塗り替えます。Undoで元に戻せます。",
+    title: tr("選択した使用色（2色以上）を、最後に選んだ色（枠で囲んだ行）へ統合します。実際の画像を塗り替えます。Undoで元に戻せます。"),
   });
   const applyBtn = el("button", {
     class: "cu-bottom-btn apply",
-    title: "置き換え後の色を決めた色を、選択レイヤーのすべてのコマで置き換えます。一部だけ変えたいときはバケツの色置換を使います。",
-  }, "全コマを置き換え");
+    title: tr("置き換え後の色を決めた色を、選択レイヤーのすべてのコマで置き換えます。一部だけ変えたいときはバケツの色置換を使います。"),
+  }, tr("全コマを置き換え"));
   const bottom = el("div", { class: "cu-bottom" }, mergeBtn, applyBtn);
-  const selectionStatus = el("div", { class: "cu-selection" }, "選択なし");
+  const selectionStatus = el("div", { class: "cu-selection" }, tr("選択なし"));
   root.append(bottom, selectionStatus);
 
   let view = null;
@@ -131,24 +133,24 @@ export function createUsedColorsPanel() {
   function panelMenu() {
     const has = (view?.replacement_count ?? 0) > 0;
     return [
-      { label: "色の選択をすべて解除", disabled: !view?.selected_count, action: () => paletteOp({ op: "clear_selection" }) },
-      { label: "すべての色を表示", action: () => paletteOp({ op: "show_all" }) },
-      { label: "すべての色の保護を外す", action: () => paletteOp({ op: "unlock_all" }) },
+      { label: tr("色の選択をすべて解除"), disabled: !view?.selected_count, action: () => paletteOp({ op: "clear_selection" }) },
+      { label: tr("すべての色を表示"), action: () => paletteOp({ op: "show_all" }) },
+      { label: tr("すべての色の保護を外す"), action: () => paletteOp({ op: "unlock_all" }) },
       "-",
-      { label: "置換色を保存…", disabled: !has, action: () => replacementSave() },
-      { label: "置換色を読み込む…", action: () => replacementLoad() },
-      { label: "置換色をすべて外す", disabled: !has, action: () => paletteOp({ op: "clear_all_replacements" }) },
+      { label: tr("置換色を保存…"), disabled: !has, action: () => replacementSave() },
+      { label: tr("置換色を読み込む…"), action: () => replacementLoad() },
+      { label: tr("置換色をすべて外す"), disabled: !has, action: () => paletteOp({ op: "clear_all_replacements" }) },
       "-",
-      { label: "カラーチャート…", action: () => openColorChart() },
+      { label: tr("カラーチャート…"), action: () => openColorChart() },
       "-",
-      { label: "使用色パネルの使い方", action: () => alertBox("使用色パネルの使い方", HELP) },
+      { label: tr("使用色パネルの使い方"), action: () => alertBox(tr("使用色パネルの使い方"), HELP) },
     ];
   }
 
   const folderNames = () => (view?.rows ?? []).filter((r) => r.kind === "folder").map((r) => r.name);
 
   async function createFolder() {
-    const name = await promptText("使用色フォルダー", "フォルダー名：", uniqueName("新規フォルダー", folderNames()));
+    const name = await promptText(tr("使用色フォルダー"), tr("フォルダー名："), uniqueName(tr("新規フォルダー"), folderNames()));
     if (name && name.trim()) await paletteOp({ op: "create_category", name: name.trim() });
   }
 
@@ -162,9 +164,9 @@ export function createUsedColorsPanel() {
       const code = hex(rgb).slice(1);
       let cleared = false;
       const picked = await pickColor(initial, {
-        title: `置換色　元色 #${code}`,
+        title: tr("置換色　元色 #{hex}", { hex: code }),
         preview: (c) => paletteOp({ op: "replacement_edit_preview", rgb, color: c }),
-        extra: { label: "外す", title: "この色の置換色を未設定に戻します。", action: () => (cleared = true) },
+        extra: { label: tr("外す"), title: tr("この色の置換色を未設定に戻します。"), action: () => (cleared = true) },
       });
       if (cleared) await paletteOp({ op: "replacement_edit_end", commit: false, clear: rgb });
       else if (picked) {
@@ -192,7 +194,7 @@ export function createUsedColorsPanel() {
       return;
     }
     const first = list[0];
-    const c = await pickColor(parseHex(first.replacement ?? first.hex), { title: `置換色（${list.length}色）` });
+    const c = await pickColor(parseHex(first.replacement ?? first.hex), { title: tr("置換色（{count}色）", { count: list.length }) });
     if (c) await paletteOp({ op: "set_replacement", targets: list.map(rgbOf), color: c });
   }
 
@@ -201,10 +203,10 @@ export function createUsedColorsPanel() {
     const chevron = el("span", { class: "cu-chevron" }, row.collapsed ? "▸" : "▾");
     const vis = el("span", {
       class: `cu-eye${row.visible === false ? " off" : row.visible == null ? " mixed" : ""}`,
-      title: "フォルダーの中の色の表示を切り替えます。",
+      title: tr("フォルダーの中の色の表示を切り替えます。"),
     });
     const name = el("span", { class: "cu-folder-name" }, `${row.name}　${row.count}`);
-    const node = el("div", { class: "cu-row cu-folder", "data-folder": row.name, title: "フォルダーへ色をドラッグして格納できます。ダブルクリックで名前を変更します。" },
+    const node = el("div", { class: "cu-row cu-folder", "data-folder": row.name, title: tr("フォルダーへ色をドラッグして格納できます。ダブルクリックで名前を変更します。") },
       chevron, el("span", { class: "cu-folder-icon" }, "▭"), name, el("span", { class: "cu-stretch" }), vis);
     chevron.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -215,15 +217,15 @@ export function createUsedColorsPanel() {
       paletteOp({ op: "category_visible", name: row.name, visible: row.visible === false });
     });
     const rename = async () => {
-      const next = await promptText("使用色フォルダー", "フォルダー名：", row.name);
+      const next = await promptText(tr("使用色フォルダー"), tr("フォルダー名："), row.name);
       if (next && next.trim() && next.trim() !== row.name) await paletteOp({ op: "rename_category", old: row.name, new: next.trim() });
     };
     name.addEventListener("dblclick", rename);
     node.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       showMenu([
-        { label: "名前を変更…", action: rename },
-        { label: "フォルダーを削除", action: () => paletteOp({ op: "delete_category", name: row.name }) },
+        { label: tr("名前を変更…"), action: rename },
+        { label: tr("フォルダーを削除"), action: () => paletteOp({ op: "delete_category", name: row.name }) },
       ], e.clientX, e.clientY, root.ownerDocument);
     });
     return node;
@@ -236,7 +238,7 @@ export function createUsedColorsPanel() {
   }
 
   function colorRow(row, replaceMode) {
-    const code = row.background ? `背景 ${row.code}` : row.children ? `${row.code}（親・${row.children}）` : row.code;
+    const code = row.background ? tr("背景 {code}", { code: row.code }) : row.children ? tr("{code}（親・{count}）", { code: row.code, count: row.children }) : row.code;
     const swatchEl = el("span", { class: "cu-swatch" });
     swatchEl.style.background = row.hex;
     const source = el("span", { class: "cu-source" }, swatchEl, el("span", { class: "cu-code" }, code));
@@ -244,8 +246,8 @@ export function createUsedColorsPanel() {
       const rep = el("span", {
         class: `cu-swatch cu-replacement${row.replacement ? "" : " unset"}`,
         title: row.replacement
-          ? `置き換え後の色 ${row.replacement}。クリックで色を変えます。右クリックでスポイト。`
-          : "置き換え後の色：未設定。クリックで色を選びます。",
+          ? tr("置き換え後の色 {hex}。クリックで色を変えます。右クリックでスポイト。", { hex: row.replacement })
+          : tr("置き換え後の色：未設定。クリックで色を選びます。"),
       });
       if (row.replacement) rep.style.background = row.replacement;
       rep.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -256,27 +258,28 @@ export function createUsedColorsPanel() {
       rep.addEventListener("contextmenu", async (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const c = await eyedrop.begin(`置換色　元色 #${row.code}：キャンバスの色をクリックしてください（Esc でやめる）`);
+        const c = await eyedrop.begin(tr("置換色　元色 #{hex}：キャンバスの色をクリックしてください（Esc でやめる）", { hex: row.code }));
         if (c) await paletteOp({ op: "set_replacement", targets: [row.rgb], color: c });
       });
-      source.append(el("span", { class: "cu-arrow" }, "→"), rep, el("span", { class: "cu-code rep" }, row.replacement ? row.replacement.slice(1) : "未設定"));
+      source.append(el("span", { class: "cu-arrow" }, "→"), rep, el("span", { class: "cu-code rep" }, row.replacement ? row.replacement.slice(1) : tr("未設定")));
     }
     const vis = checkCell("visibility", row, row.enabled, row.background
-      ? `表示：クリックでON/OFF／上下になぞる：一括ON/OFF／${ALT}＋クリック：背景だけ表示／右クリック：表示メニュー`
-      : `表示：クリックでON/OFF／上下になぞる：一括ON/OFF／${ALT}＋クリック：この色だけ表示／右クリック：表示メニュー`);
+      ? tr("表示：クリックでON/OFF／上下になぞる：一括ON/OFF／{alt}＋クリック：背景だけ表示／右クリック：表示メニュー", { alt: ALT })
+      : tr("表示：クリックでON/OFF／上下になぞる：一括ON/OFF／{alt}＋クリック：この色だけ表示／右クリック：表示メニュー", { alt: ALT }));
     const lock = checkCell("lock", row, row.locked, row.background
-      ? "保護：鍵をかけると背景の上には描けません。クリック：ON/OFF／上下になぞる：一括ON/OFF／右クリック：保護メニュー"
-      : "保護：鍵をかけた色の上には描けません。クリック：ON/OFF／上下になぞる：一括ON/OFF／右クリック：保護メニュー");
+      ? tr("保護：鍵をかけると背景の上には描けません。クリック：ON/OFF／上下になぞる：一括ON/OFF／右クリック：保護メニュー")
+      : tr("保護：鍵をかけた色の上には描けません。クリック：ON/OFF／上下になぞる：一括ON/OFF／右クリック：保護メニュー"));
     const sel = checkCell("selection", row, row.selected, row.background
-      ? "背景色は選択できません。"
-      : `クリック：この色だけ選択／Shift＋クリック：範囲選択／${CTRL}＋クリック：追加・解除／上下になぞる：一括選択／${ALT}＋クリック：この色だけ選択`);
+      ? tr("背景色は選択できません。")
+      : tr("クリック：この色だけ選択／Shift＋クリック：範囲選択／{ctrl}＋クリック：追加・解除／上下になぞる：一括選択／{alt}＋クリック：この色だけ選択", { ctrl: CTRL, alt: ALT }));
     if (row.background) sel.classList.add("disabled");
     const node = el("div", {
       class: `cu-row cu-color${row.selected ? " selected" : ""}${row.focus ? " focus" : ""}${row.enabled ? "" : " hidden"}${row.in_category ? " in-folder" : ""}${row.parent ? " child" : ""}`,
       "data-rgb": keyOf(row.rgb),
       title: row.background
-        ? `背景色 ${state.drawing?.background ?? ""}。並べ替えや親子付けの対象にはできません。`
-        : `クリック：この色だけ選択／Shift＋クリック：範囲選択／${CTRL}＋クリック：追加・解除。ドラッグで並べ替え、色の中央へドロップで子にします。${row.parent ? `　現在 ${row.parent} の子です。` : ""}`,
+        ? tr("背景色 {hex}。並べ替えや親子付けの対象にはできません。", { hex: state.drawing?.background ?? "" })
+        : tr("クリック：この色だけ選択／Shift＋クリック：範囲選択／{ctrl}＋クリック：追加・解除。ドラッグで並べ替え、色の中央へドロップで子にします。", { ctrl: CTRL }) +
+          (row.parent ? tr("　現在 {hex} の子です。", { hex: row.parent }) : ""),
     });
     if (row.line) {
       const line = el("span", { class: "cu-line" });
@@ -303,16 +306,16 @@ export function createUsedColorsPanel() {
     mergeBtn.style.display = p.replace_mode ? "none" : "";
     applyBtn.style.display = p.replace_mode ? "" : "none";
     mergeBtn.disabled = !p.can_merge;
-    mergeBtn.replaceChildren("統合");
+    mergeBtn.replaceChildren(tr("統合"));
     if (p.focus && p.selected_count) {
       const s = el("span", { class: "cu-swatch small" });
       s.style.background = p.focus;
       mergeBtn.append(el("span", { class: "cu-merge-arrow" }, "  →"), s, el("span", { class: "cu-code" }, p.focus.slice(1)));
     }
     applyBtn.disabled = !p.replacement_count;
-    applyBtn.textContent = p.replacement_count ? `全コマを置き換え（${p.replacement_count}色）` : "全コマを置き換え";
-    selectionStatus.textContent = p.selected_count ? `${p.selected_count}色を選択中` : "選択なし";
-    if (p.restricted) selectionStatus.textContent += "　描ける範囲を絞っています";
+    applyBtn.textContent = p.replacement_count ? tr("全コマを置き換え（{count}色）", { count: p.replacement_count }) : tr("全コマを置き換え");
+    selectionStatus.textContent = p.selected_count ? tr("{count}色を選択中", { count: p.selected_count }) : tr("選択なし");
+    if (p.restricted) selectionStatus.textContent += tr("　描ける範囲を絞っています");
 
     rowsByKey.clear();
     const nodes = [];
@@ -443,19 +446,19 @@ export function createUsedColorsPanel() {
     const at = [e.clientX, e.clientY, root.ownerDocument];
     if (cell?.dataset.column === "visibility") {
       showMenu([
-        { label: "すべての色を表示", action: () => paletteOp({ op: "show_all" }) },
-        { label: row.background ? "背景だけ表示" : "この色だけ表示", action: () => paletteOp({ op: "show_only", rgb: row.rgb }) },
+        { label: tr("すべての色を表示"), action: () => paletteOp({ op: "show_all" }) },
+        { label: row.background ? tr("背景だけ表示") : tr("この色だけ表示"), action: () => paletteOp({ op: "show_only", rgb: row.rgb }) },
       ], ...at);
       return;
     }
     if (cell?.dataset.column === "lock") {
       // 【Group C】Qt の _show_mask_context_menu。Qt のマスク ON は「描ける」＝鍵を外す（#104 で鍵は守る色の一覧）。
       showMenu([
-        { label: "ON", title: "この色に描けるようにします（鍵を外す）。", action: () => paletteOp({ op: "set_locked", rgb: row.rgb, locked: false }) },
-        { label: "OFF", title: "この色を守ります（鍵をかける）。", action: () => paletteOp({ op: "set_locked", rgb: row.rgb, locked: true }) },
+        { label: "ON", title: tr("この色に描けるようにします（鍵を外す）。"), action: () => paletteOp({ op: "set_locked", rgb: row.rgb, locked: false }) },
+        { label: "OFF", title: tr("この色を守ります（鍵をかける）。"), action: () => paletteOp({ op: "set_locked", rgb: row.rgb, locked: true }) },
         "-",
-        { label: "対象以外をOFF", title: "この色だけ描けるようにし、ほかの色すべてに鍵をかけます。", action: () => paletteOp({ op: "lock_others", rgb: row.rgb }) },
-        { label: "全表示", title: "すべての色の保護を外す", action: () => paletteOp({ op: "unlock_all" }) },
+        { label: tr("対象以外をOFF"), title: tr("この色だけ描けるようにし、ほかの色すべてに鍵をかけます。"), action: () => paletteOp({ op: "lock_others", rgb: row.rgb }) },
+        { label: tr("全表示"), title: tr("すべての色の保護を外す"), action: () => paletteOp({ op: "unlock_all" }) },
       ], ...at);
       return;
     }
@@ -463,7 +466,7 @@ export function createUsedColorsPanel() {
   });
 
   function colorMenu(row) {
-    const mainColor = { label: "メインカラーにする", action: () => drawingOp({ op: "set", which: "main", color: row.rgb }).then(() => drawingOp({ op: "mode", mode: "main" })) };
+    const mainColor = { label: tr("メインカラーにする"), action: () => drawingOp({ op: "set", which: "main", color: row.rgb }).then(() => drawingOp({ op: "mode", mode: "main" })) };
     if (row.background) return [mainColor];
     const rows = view.rows.filter((r) => r.kind === "color");
     const selected = rows.filter((r) => r.selected && !r.background);
@@ -471,13 +474,13 @@ export function createUsedColorsPanel() {
     const sources = inSelection ? selected : [row];
     const items = [mainColor, "-"];
     items.push({
-      label: sources.length <= 1 ? "この色を消す" : `選択した${sources.length}色を消す`,
-      title: "選択した使用色を #FFFFFF へ統合します。",
+      label: sources.length <= 1 ? tr("この色を消す") : tr("選択した{count}色を消す", { count: sources.length }),
+      title: tr("選択した使用色を #FFFFFF へ統合します。"),
       action: () => paletteOp({ op: "delete", rgb: row.rgb }),
     });
     if (inSelection && selected.length >= 2) {
       items.push({
-        label: `選択した${selected.length}色をこの色へ統合`,
+        label: tr("選択した{count}色をこの色へ統合", { count: selected.length }),
         action: async () => {
           await paletteOp({ op: "focus", rgb: row.rgb });
           await paletteOp({ op: "merge" });
@@ -487,29 +490,29 @@ export function createUsedColorsPanel() {
     // 【Group C】線の太さを調整（Qt の can_adjust_thickness：トゥイーン中でなく、選択中の親色を右クリック）。
     if (!pendingTween() && row.focus && inSelection) {
       items.push({
-        label: "線の太さを調整",
-        title: "選択中の親色・子色をまとめて調整します。",
+        label: tr("線の太さを調整"),
+        title: tr("選択中の親色・子色をまとめて調整します。"),
         action: () => adjustLineThickness(selected.map(rgbOf)),
       });
     }
     items.push({
-      label: sources.length <= 1 ? "色相・彩度・明度を調整" : `選択した${sources.length}色の色相・彩度・明度を調整`,
-      title: "プレビューを見ながら調整し、OKで全コマへ適用します。",
+      label: sources.length <= 1 ? tr("色相・彩度・明度を調整") : tr("選択した{count}色の色相・彩度・明度を調整", { count: sources.length }),
+      title: tr("プレビューを見ながら調整し、OKで全コマへ適用します。"),
       action: () => adjustHsv(sources.map(rgbOf)),
     });
-    items.push({ label: "この色を選択範囲にする", action: () => paletteOp({ op: "select_pixels", rgb: row.rgb }) });
+    items.push({ label: tr("この色を選択範囲にする"), action: () => paletteOp({ op: "select_pixels", rgb: row.rgb }) });
     const moveSources = inSelection ? selected : [row];
     items.push({
-      label: "フォルダーへ移動",
+      label: tr("フォルダーへ移動"),
       items: [
-        { label: "未分類", action: () => Promise.all(moveSources.map((r) => paletteOp({ op: "to_uncategorized", rgb: r.rgb }))) },
+        { label: tr("未分類"), action: () => Promise.all(moveSources.map((r) => paletteOp({ op: "to_uncategorized", rgb: r.rgb }))) },
         "-",
         ...folderNames().map((name) => ({ label: name, action: () => paletteOp({ op: "drop_to_category", dragged: row.rgb, name }) })),
         "-",
         {
-          label: "新規フォルダー…",
+          label: tr("新規フォルダー…"),
           action: async () => {
-            const name = await promptText("使用色フォルダー", "フォルダー名：", uniqueName("新規フォルダー", folderNames()));
+            const name = await promptText(tr("使用色フォルダー"), tr("フォルダー名："), uniqueName(tr("新規フォルダー"), folderNames()));
             if (name && name.trim()) await paletteOp({ op: "to_new_category", rgb: row.rgb, name: name.trim() });
           },
         },
@@ -517,14 +520,14 @@ export function createUsedColorsPanel() {
     });
     items.push("-");
     const inGroup = row.parent || row.children;
-    if (inGroup) items.push({ label: "親子を解除", title: "この色に関わる親子関係を解除します。", action: () => paletteOp({ op: "ungroup", rgb: row.rgb }) });
-    if (rows.some((r) => r.parent)) items.push({ label: "親子をすべて解除", action: () => paletteOp({ op: "clear_groups" }) });
-    if (row.replacement) items.push("-", { label: "置換色を外す", action: () => paletteOp({ op: "clear_replacements", targets: [row.rgb] }) });
+    if (inGroup) items.push({ label: tr("親子を解除"), title: tr("この色に関わる親子関係を解除します。"), action: () => paletteOp({ op: "ungroup", rgb: row.rgb }) });
+    if (rows.some((r) => r.parent)) items.push({ label: tr("親子をすべて解除"), action: () => paletteOp({ op: "clear_groups" }) });
+    if (row.replacement) items.push("-", { label: tr("置換色を外す"), action: () => paletteOp({ op: "clear_replacements", targets: [row.rgb] }) });
     if (view.replacement_count) {
       if (!row.replacement) items.push("-");
-      items.push({ label: "置換色をすべて外す", action: () => paletteOp({ op: "clear_all_replacements" }) });
+      items.push({ label: tr("置換色をすべて外す"), action: () => paletteOp({ op: "clear_all_replacements" }) });
     }
-    if (view.selected_count) items.push("-", { label: "色の選択をすべて解除", action: () => paletteOp({ op: "clear_selection" }) });
+    if (view.selected_count) items.push("-", { label: tr("色の選択をすべて解除"), action: () => paletteOp({ op: "clear_selection" }) });
     return items;
   }
 

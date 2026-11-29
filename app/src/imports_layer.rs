@@ -7,6 +7,7 @@
 //! `tools::scope`）。重い処理は別のスレッドで行い、進み具合と結果を `import-job` の事件で
 //! 送る（中止できる。画面は imports.js の runJob）。文書へは `Session::edit_with` で Undo 1回。
 
+use crate::i18n::{t, tf};
 use crate::imports::{
     begin_job, finish, progress, read_premul, ImageRequest, ImportEvent, ImportsShared, Prepared,
     Straight,
@@ -61,7 +62,10 @@ pub fn import_cut_folder(app: AppHandle, path: String) -> Result<(), String> {
             &app,
             0,
             0,
-            format!("カットフォルダーを読み込んでいます：{name}"),
+            tf(
+                "カットフォルダーを読み込んでいます：{name}",
+                &[("name", &name)],
+            ),
         );
         let read = read_folder(root, &name, fps);
         let event = if cancel.load(Ordering::Relaxed) {
@@ -78,8 +82,9 @@ pub fn import_cut_folder(app: AppHandle, path: String) -> Result<(), String> {
                 Err(e) => ImportEvent {
                     error: Some((
                         CUT_TITLE.into(),
-                        format!(
-                            "読み込めませんでした。現在のドキュメントは変更されていません。\n\n{e}"
+                        tf(
+                            "読み込めませんでした。現在のドキュメントは変更されていません。\n\n{exc}",
+                            &[("exc", &e)],
                         ),
                     )),
                     ..ImportEvent::default()
@@ -121,15 +126,19 @@ pub fn replace_with_cut_folder(
     let archived = crate::imports_clip::replace_document(s, parsed, false)?.1;
     let mut notes = read.notes.clone();
     if archived > 0 {
-        notes.push(format!(
-            "タイムシートで使われていないセル{archived}枚は連番に保持しました。"
+        notes.push(tf(
+            "タイムシートで使われていないセル{count}枚は連番に保持しました。",
+            &[("count", &archived)],
         ));
     }
     Ok(CutApplied {
-        message: format!(
-            "「{name}」から{}列・{}フレームを読み込みました。",
-            parsed.folder_count(),
-            parsed.frame_count()
+        message: tf(
+            "「{name}」から{count}列・{frames}フレームを読み込みました。",
+            &[
+                ("name", &name),
+                ("count", &parsed.folder_count()),
+                ("frames", &parsed.frame_count()),
+            ],
         ),
         notes,
     })
@@ -144,10 +153,11 @@ pub fn import_cut_folder_apply(app: AppHandle) -> Result<CutApplied, String> {
         .unwrap()
         .cut
         .take()
-        .ok_or("カットフォルダーを読み込めませんでした。")?;
+        .ok_or_else(|| t("カットフォルダーを読み込めませんでした。"))?;
     crate::with_session(&app, "open", |s| replace_with_cut_folder(s, &read, &name)).map_err(|e| {
-        format!(
-            "読み込み結果を反映できませんでした。現在のドキュメントは元の状態へ戻しました。\n\n{e}"
+        tf(
+            "読み込み結果を反映できませんでした。現在のドキュメントは元の状態へ戻しました。\n\n{exc}",
+            &[("exc", &e)],
         )
     })
 }
@@ -165,8 +175,8 @@ pub fn import_cut_folder_discard(state: State<ImportsShared>) {
 /// タイムシートのファイルを文字列で読む（UTF-8、先頭の BOM は外す）。
 #[tauri::command]
 pub fn import_read_timesheet(path: String) -> Result<String, String> {
-    let text =
-        std::fs::read_to_string(&path).map_err(|e| format!("読み込めませんでした。\n\n{e}"))?;
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| tf("読み込めませんでした。\n\n{exc}", &[("exc", &e)]))?;
     Ok(text.trim_start_matches('\u{feff}').to_string())
 }
 
@@ -240,7 +250,7 @@ fn run_over(
     let cells = cells.to_vec();
     crate::with_session(app, "paint", |s| {
         if s.content_revision() != revision {
-            return Err("計算の間に絵が変わったので、取りやめました。".to_string());
+            return Err(t("計算の間に絵が変わったので、取りやめました。"));
         }
         let mut changed = 0;
         s.edit_with(Some(label), |doc, _| {
@@ -265,7 +275,10 @@ fn run_over(
 fn snapshot(app: &AppHandle) -> Result<(Document, (u64, u64)), String> {
     let session = app.state::<Shared>();
     let s = session.lock().unwrap();
-    let p = s.project.as_ref().ok_or("作品を開いていません")?;
+    let p = s
+        .project
+        .as_ref()
+        .ok_or_else(|| t("作品を開いていません"))?;
     Ok((p.document.clone(), s.content_revision()))
 }
 
@@ -296,7 +309,11 @@ fn straight(image: &RgbaImage) -> Result<Straight, String> {
 /// 今のレイヤーの絵を調べ、2値化の窓（imports.js の reduceDialog）の手本にする。
 /// 今のコマに絵が無ければ Ok(None)（知らせは画面）。
 pub fn inspect_layer(s: &Session) -> Result<Option<(LayerInspection, Prepared)>, String> {
-    let doc = &s.project.as_ref().ok_or("作品を開いていません")?.document;
+    let doc = &s
+        .project
+        .as_ref()
+        .ok_or_else(|| t("作品を開いていません"))?
+        .document;
     let (frame, layer) = current_index(doc);
     let Some(&(key, _)) = scope::scope_cells(doc, frame, layer, false)
         .map_err(err)?
@@ -346,7 +363,12 @@ pub fn layer_binarize_inspect(app: AppHandle) -> Result<Option<LayerInspection>,
     let inspected = {
         let session = app.state::<Shared>();
         let s = session.lock().unwrap();
-        inspect_layer(&s).map_err(|e| format!("2値化の準備中にエラーが発生しました。\n{e}"))?
+        inspect_layer(&s).map_err(|e| {
+            tf(
+                "2値化の準備中にエラーが発生しました。\n{exc}",
+                &[("exc", &e)],
+            )
+        })?
     };
     Ok(inspected.map(|(inspection, prepared)| {
         app.state::<ImportsShared>().lock().unwrap().prepared = Some(prepared);
@@ -368,9 +390,9 @@ pub fn layer_binarize_run(
         .prepared
         .as_ref()
         .and_then(|p| p.background);
-    let palette = form.palette.clone().ok_or(
-        "現在の設定はまだプレビューへ反映されていません。先に「プレビュー」を押してください。",
-    )?;
+    let palette = form.palette.clone().ok_or_else(|| {
+        t("現在の設定はまだプレビューへ反映されていません。先に「プレビュー」を押してください。")
+    })?;
     let count = palette.len();
     let settings = form.settings(detected, palette);
     let (doc, revision) = snapshot(&app)?;
@@ -401,9 +423,12 @@ pub fn layer_binarize_run(
             },
         );
         let message = match result {
-            Ok(Scoped::Cancelled) => "2値化を中止しました。".to_string(),
-            Ok(Scoped::Done(0)) => "2値化：変わったセルはありませんでした。".to_string(),
-            Ok(Scoped::Done(cells)) => format!("{cells}セルを{count}色で2値化しました。"),
+            Ok(Scoped::Cancelled) => t("2値化を中止しました。"),
+            Ok(Scoped::Done(0)) => t("2値化：変わったセルはありませんでした。"),
+            Ok(Scoped::Done(cells)) => tf(
+                "{cells}セルを{count}色で2値化しました。",
+                &[("cells", &cells), ("count", &count)],
+            ),
             Err(e) => {
                 return finish(
                     &app,
@@ -440,7 +465,11 @@ pub struct ReconvertCheck {
 }
 
 pub fn reconvert_check(s: &Session) -> Result<ReconvertCheck, String> {
-    let doc = &s.project.as_ref().ok_or("作品を開いていません")?.document;
+    let doc = &s
+        .project
+        .as_ref()
+        .ok_or_else(|| t("作品を開いていません"))?
+        .document;
     let (_, layer) = current_index(doc);
     let paths = doc
         .track_order()
@@ -450,19 +479,18 @@ pub fn reconvert_check(s: &Session) -> Result<ReconvertCheck, String> {
         .unwrap_or_default();
     if paths.is_empty() {
         return Ok(ReconvertCheck {
-            status: Some(
-                "再変換できるのは、このアプリを起動してから連番として読み込んだレイヤーだけです。"
-                    .into(),
-            ),
+            status: Some(t(
+                "再変換できるのは、このアプリを起動してから連番として読み込んだレイヤーだけです。",
+            )),
             ..ReconvertCheck::default()
         });
     }
     let missing: Vec<&String> = paths.iter().filter(|p| !Path::new(p).is_file()).collect();
     if let Some(first) = missing.first() {
         return Ok(ReconvertCheck {
-            warning: Some(format!(
-                "元のファイルが見つかりません（{}枚）。\n{first}",
-                missing.len()
+            warning: Some(tf(
+                "元のファイルが見つかりません（{count}枚）。\n{name}",
+                &[("count", &missing.len()), ("name", first)],
             )),
             ..ReconvertCheck::default()
         });
@@ -551,7 +579,10 @@ pub fn layer_reconvert_run(app: AppHandle, request: ImageRequest) -> Result<(), 
         );
         let event = match result {
             Ok(Scoped::Done(cells)) if cells > 0 => ImportEvent {
-                message: Some(format!("{cells}セルを元のファイルから変換し直しました。")),
+                message: Some(tf(
+                    "{cells}セルを元のファイルから変換し直しました。",
+                    &[("cells", &cells)],
+                )),
                 ..ImportEvent::default()
             },
             Ok(Scoped::Cancelled) => ImportEvent {

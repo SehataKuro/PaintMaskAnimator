@@ -12,6 +12,7 @@
 //!   変形・アクションは、計算を pma-core へ移しているところなので、[`pending`] の窓口
 //!   （HOOK と書いた関数）だけを置く。
 
+use crate::i18n;
 use crate::session::{pack_rect, Session, Shared, StrokeTool};
 use pma_core::brush::line_tool::{self, LineOptions, ShapeKind};
 use pma_core::brush::pressure::{pressure_bezier_at, PressureSettings};
@@ -60,7 +61,10 @@ pub const TOOL_GROUPS: &[(&str, &[&str])] = &[
 
 /// 計算をまだ pma-core へ移していない操作の知らせ。
 pub fn pending(name: &str) -> String {
-    format!("{name}は、計算を pma-core へ移しているところです（まだ使えません）")
+    i18n::tf(
+        "{name}は、計算を pma-core へ移しているところです（まだ使えません）",
+        &[("name", &name)],
+    )
 }
 
 /// 筆圧の設定 1 つ（Qt の pressure_settings の settings の dict）。
@@ -715,7 +719,10 @@ pub fn drawing_label(doc: &Document, frame: usize, layer: usize) -> String {
         .and_then(|f| f.positions.get(&track))
         .and_then(|p| p.number());
     match (number, doc.track(track)) {
-        (Some(n), Some(t)) => format!("描画（{} の {}番）", t.settings.name, n.get()),
+        (Some(n), Some(t)) => i18n::tf(
+            "描画（{layer_name} の {number}番）",
+            &[("layer_name", &t.settings.name), ("number", &n.get())],
+        ),
         _ => "描画".into(),
     }
 }
@@ -894,7 +901,10 @@ fn blend_into(base: &[u8], overlay: &[Option<Paint>], opacity: f64) -> Vec<u8> {
 
 /// 今のコマの選択レイヤーの絵（無ければ透明の画像）と、コマ・レイヤーの番号。
 fn active_image(s: &Session) -> Result<(RgbaImage, usize, usize), String> {
-    let p = s.project.as_ref().ok_or("作品を開いていません")?;
+    let p = s
+        .project
+        .as_ref()
+        .ok_or_else(|| i18n::t("作品を開いていません"))?;
     let doc = &p.document;
     let (frame, layer) = crate::session::current_index(doc);
     let layers = compose::frame_layers(doc, frame).map_err(|e| e.to_string())?;
@@ -912,7 +922,10 @@ fn active_image(s: &Session) -> Result<(RgbaImage, usize, usize), String> {
 
 /// 塗る範囲の判定に使う絵（バケツの「参照」）。
 fn reference_image(s: &Session, layer_image: &RgbaImage) -> Result<RgbaImage, String> {
-    let p = s.project.as_ref().ok_or("作品を開いていません")?;
+    let p = s
+        .project
+        .as_ref()
+        .ok_or_else(|| i18n::t("作品を開いていません"))?;
     let doc = &p.document;
     let (frame, layer) = crate::session::current_index(doc);
     match s.tools.settings.bucket_reference.as_str() {
@@ -969,7 +982,10 @@ fn write_active(
     pixels: Vec<u8>,
 ) -> Result<Option<Rect>, String> {
     let label = {
-        let p = s.project.as_ref().ok_or("作品を開いていません")?;
+        let p = s
+            .project
+            .as_ref()
+            .ok_or_else(|| i18n::t("作品を開いていません"))?;
         drawing_label(&p.document, frame, layer)
     };
     s.edit_with(Some(&label), |doc, _| {
@@ -1259,7 +1275,7 @@ fn commit_drawn(s: &mut Session, drawn: &Drawn) -> Result<Option<Rect>, String> 
 fn document_size(s: &Session) -> Result<(usize, usize), String> {
     Ok(s.project
         .as_ref()
-        .ok_or("作品を開いていません")?
+        .ok_or_else(|| i18n::t("作品を開いていません"))?
         .document
         .size())
 }
@@ -1396,11 +1412,11 @@ pub(crate) fn set_clipboard_image(width: usize, height: usize, rgba: &[u8]) -> R
             height,
             bytes: std::borrow::Cow::Borrowed(rgba),
         })
-        .map_err(|e| format!("クリップボードへ書けませんでした：{e}"))
+        .map_err(|e| i18n::tf("クリップボードへ書けませんでした：{e}", &[("e", &e)]))
 }
 
 fn clipboard() -> Result<arboard::Clipboard, String> {
-    arboard::Clipboard::new().map_err(|e| format!("クリップボードを使えません：{e}"))
+    arboard::Clipboard::new().map_err(|e| i18n::tf("クリップボードを使えません：{e}", &[("e", &e)]))
 }
 
 /// 切り取り・コピー・貼り付け（`kind`：cut / copy / paste）。変えた範囲を返す。
@@ -1486,7 +1502,7 @@ pub fn transform(s: &mut Session, kind: &str) -> Result<Option<String>, String> 
         "commit" if t::tween_pending(s) => return t::commit_tween(s).map(Some),
         "cancel" if t::tween_pending(s) => {
             t::cancel(s)?;
-            return Ok(Some("トゥイーンをキャンセルしました。".into()));
+            return Ok(Some(i18n::t("トゥイーンをキャンセルしました。")));
         }
         "commit" => {
             t::commit(s)?;
@@ -1541,14 +1557,16 @@ pub fn same_image_replacement(s: &mut Session) -> Result<Option<String>, String>
             .map(|cell| cell.0)
     };
     const NO_IMAGE: &str = "選択レイヤーの現在位置に画像がありません。";
-    let source_key = key(source).ok_or(NO_IMAGE)?;
+    let source_key = key(source).ok_or_else(|| i18n::t(NO_IMAGE))?;
     let source_image =
         bucket::position_image(doc, source_key, source).map_err(|e| e.to_string())?;
     let candidates: Vec<(usize, usize)> = (source + 1..doc.track_order().len())
         .filter_map(|layer| key(layer).map(|k| (layer, k)))
         .collect();
     if candidates.is_empty() {
-        return Err("同じタイムライン位置の上側レイヤーに、比較できる画像がありません。".into());
+        return Err(i18n::t(
+            "同じタイムライン位置の上側レイヤーに、比較できる画像がありません。",
+        ));
     }
     for (layer, key_frame) in candidates {
         let target = bucket::position_image(doc, key_frame, layer).map_err(|e| e.to_string())?;
@@ -1570,20 +1588,26 @@ pub fn same_image_replacement(s: &mut Session) -> Result<Option<String>, String>
         }
         s.colors.touched = true;
         if registered == 0 {
-            return Err("一致する画像は見つかりましたが、登録できる使用色がありません。".into());
+            return Err(i18n::t(
+                "一致する画像は見つかりましたが、登録できる使用色がありません。",
+            ));
         }
-        return Ok(Some(format!(
-            "上側レイヤー「{name}」から{registered}色を置換色に登録しました。"
+        return Ok(Some(i18n::tf(
+            "上側レイヤー「{name}」から{registered}色を置換色に登録しました。",
+            &[("name", &name), ("registered", &registered)],
         )));
     }
-    Err("上側レイヤーの画像とピクセルが一致していないため、置換色には登録できません。\n画像サイズ、透明度、色領域の形が同じか確認してください。".into())
+    Err(i18n::t("上側レイヤーの画像とピクセルが一致していないため、置換色には登録できません。\n画像サイズ、透明度、色領域の形が同じか確認してください。"))
 }
 
 /// MainLineRepaint（`line_ops.main_line_repaint`、計算は pma-core の
 /// `Document::main_line_repaint`）。使用色パネルで選んだ色を LINE へ、残りを Paint へ分け、
 /// 元のレイヤーを隠す。履歴は Qt の DocUndo と同じ「全体編集」。
 pub fn main_line_repaint(s: &mut Session) -> Result<Option<String>, String> {
-    let p = s.project.as_ref().ok_or("作品を開いていません")?;
+    let p = s
+        .project
+        .as_ref()
+        .ok_or_else(|| i18n::t("作品を開いていません"))?;
     if p.document.frame_order().is_empty() {
         return Ok(None);
     }
@@ -1591,13 +1615,13 @@ pub fn main_line_repaint(s: &mut Session) -> Result<Option<String>, String> {
     selected.sort_unstable();
     selected.dedup();
     if selected.is_empty() {
-        return Err("使用色欄で分離したい色を1色以上選択してください。".into());
+        return Err(i18n::t("使用色欄で分離したい色を1色以上選択してください。"));
     }
     let (_, layer) = crate::session::current_index(&p.document);
     if !p.document.line_colours_present(layer, &selected) {
-        return Err(
-            "選択した使用色が選択レイヤー内に見つかりませんでした。\n処理は適用しません。".into(),
-        );
+        return Err(i18n::t(
+            "選択した使用色が選択レイヤー内に見つかりませんでした。\n処理は適用しません。",
+        ));
     }
     s.edit_with(Some("全体編集"), |doc, _| {
         let done = doc
@@ -1605,9 +1629,9 @@ pub fn main_line_repaint(s: &mut Session) -> Result<Option<String>, String> {
             .map_err(|e| e.to_string())?;
         Ok(((), done.is_some()))
     })?;
-    Ok(Some(
-        "LINE／Paintを作成し、元レイヤーを非表示にしました。".into(),
-    ))
+    Ok(Some(i18n::t(
+        "LINE／Paintを作成し、元レイヤーを非表示にしました。",
+    )))
 }
 
 // ---------------------------------------------------------------------------
@@ -1658,9 +1682,9 @@ pub fn select_auto(s: &mut Session, x: f64, y: f64, mode: &str) -> Result<bool, 
     };
     match contiguous_region(&image, x.floor() as i64, y.floor() as i64, options) {
         ContiguousResult::OutOfBounds => Ok(false),
-        ContiguousResult::OpenToEdge => {
-            Err("領域がキャンバス端まで開いているため選択しませんでした。".into())
-        }
+        ContiguousResult::OpenToEdge => Err(i18n::t(
+            "領域がキャンバス端まで開いているため選択しませんでした。",
+        )),
         ContiguousResult::Region(region) => {
             let mode = match mode {
                 "add" => CombineMode::Add,
@@ -1739,7 +1763,10 @@ pub fn eyedropper(s: &mut Session, x: f64, y: f64, source: &str) -> Result<Optio
 
 // 【色のパネル】スポイトの拾い方だけ（描画色は変えない）。カラーピッカー・置換色のスポイトも使う。
 pub fn sample_color(s: &Session, x: f64, y: f64, source: &str) -> Result<Option<Picked>, String> {
-    let p = s.project.as_ref().ok_or("作品を開いていません")?;
+    let p = s
+        .project
+        .as_ref()
+        .ok_or_else(|| i18n::t("作品を開いていません"))?;
     let doc = &p.document;
     let (w, h) = doc.size();
     if x < 0.0 || y < 0.0 || x >= w as f64 || y >= h as f64 {

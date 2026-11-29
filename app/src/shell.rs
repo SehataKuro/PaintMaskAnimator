@@ -203,6 +203,7 @@ pub fn shell_init(
     let info = {
         let mut sh = shell.lock().unwrap();
         sh.language = i18n::resolve(&sh.prefs.language(), &languages);
+        i18n::set_language(&sh.language);
         ShellInfo {
             language: sh.language.clone(),
             catalogue: i18n::catalogue_json(&sh.language),
@@ -452,7 +453,7 @@ pub fn project_new(
         s.new_document(clamp(width), clamp(height))?;
         Ok::<_, String>(match &paper_path {
             Some(Some(path)) => crate::imports::insert_layout_paper(s, path).err(),
-            Some(None) => Some("レイアウト用紙の画像を読み込めませんでした。".into()),
+            Some(None) => Some(i18n::t("レイアウト用紙の画像を読み込めませんでした。")),
             None => None,
         })
     })?;
@@ -527,7 +528,7 @@ pub async fn pick_open_path(app: AppHandle, title: String, filter: String) -> Op
         .set_title(title)
         .add_filter(filter, &["pman"])
         // 【読み込み：Group B】Qt の open_dialog と同じく、旧形式の .oap も選べる。
-        .add_filter("旧Oekaki Animation Project", &["oap"])
+        .add_filter(i18n::t("旧Oekaki Animation Project"), &["oap"])
         .blocking_pick_file()
         .and_then(|p| p.into_path().ok())
         .map(|p| p.display().to_string())
@@ -677,7 +678,7 @@ pub fn open_url(url: String) -> Result<(), String> {
         "https://api.github.com/repos/SehataKuro/PaintMaskAnimator",
     ];
     if !ALLOWED.iter().any(|p| url.starts_with(p)) || url.contains(['"', '\'', ' ', '\n']) {
-        return Err("開けない URL です".into());
+        return Err(i18n::t("開けない URL です"));
     }
     #[cfg(target_os = "macos")]
     let result = std::process::Command::new("open").arg(&url).spawn();

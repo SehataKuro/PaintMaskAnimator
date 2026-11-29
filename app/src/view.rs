@@ -11,6 +11,7 @@
 //! どれも画面の見え方だけを変え、文書・書き出し・履歴には影響しない（Qt と同じ）。
 //! ズーム・回転・反転は画面（ui/viewer.js）の頂点の変換だけで行う。
 
+use crate::i18n;
 use crate::prefs::{self, Prefs};
 use crate::session::{current_index, Session, Shared};
 use crate::shell::ShellShared;
@@ -488,7 +489,10 @@ fn canvas_png(app: &tauri::AppHandle) -> Result<Vec<u8>, String> {
     let (document, frame, options) = {
         let state = app.state::<Shared>();
         let s = state.lock().unwrap();
-        let project = s.project.as_ref().ok_or("作品を開いていません")?;
+        let project = s
+            .project
+            .as_ref()
+            .ok_or_else(|| i18n::t("作品を開いていません"))?;
         let (frame, _) = current_index(&project.document);
         (
             project.document.clone(),
@@ -597,7 +601,10 @@ pub async fn view_copy_canvas(app: tauri::AppHandle) -> Result<(), String> {
     let (document, frame, options) = {
         let state = app.state::<Shared>();
         let s = state.lock().unwrap();
-        let project = s.project.as_ref().ok_or("作品を開いていません")?;
+        let project = s
+            .project
+            .as_ref()
+            .ok_or_else(|| i18n::t("作品を開いていません"))?;
         let (frame, _) = current_index(&project.document);
         (
             project.document.clone(),

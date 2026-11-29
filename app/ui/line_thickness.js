@@ -6,7 +6,7 @@ import { notify } from "./tool_properties.js";
 import { tr } from "./i18n.js";
 
 const { invoke } = window.__TAURI__.core;
-const TITLE = "太さを調整";
+const TITLE = tr("太さを調整");
 
 /// 選んだ線の色（親色・子色）で始める。
 export async function adjustLineThickness(colors) {
@@ -18,7 +18,7 @@ export async function adjustLineThickness(colors) {
     const [kind, ...rest] = text.split(":");
     const body = rest.join(":") || text;
     if (kind === "status") notify(tr(body));
-    else await message(tr(TITLE), tr(kind === "info" || kind === "warn" ? body : text));
+    else await message(TITLE, tr(kind === "info" || kind === "warn" ? body : text));
     return;
   }
   // 値はしきい値（1〜254）。見せる太さは 255 − しきい値で、右ほど太い（Qt の setInvertedAppearance）。
@@ -34,7 +34,7 @@ export async function adjustLineThickness(colors) {
     el("div", { style: "display:flex;align-items:center;gap:6px" }, slider, label),
   );
   const ok = await openDialog({
-    title: tr(TITLE),
+    title: TITLE,
     body,
     buttons: [
       { label: tr("OK"), value: true, primary: true },
@@ -46,6 +46,6 @@ export async function adjustLineThickness(colors) {
     const status = await invoke("line_thickness_finish", { accept: !!ok, value: Number(slider.value) });
     if (status) notify(tr(status));
   } catch (e) {
-    await message(tr(TITLE), tr(String(e)));
+    await message(TITLE, tr(String(e)));
   }
 }

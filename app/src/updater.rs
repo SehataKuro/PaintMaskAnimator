@@ -12,6 +12,7 @@
 //! リリースに要し、アプリを置き換える仕組みなので、今のリリース（署名なしの .dmg・Setup.exe を
 //! 置くだけ）と、Qt 版の「インストーラを起動して終える」動きに合わない。
 
+use crate::i18n;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -56,7 +57,7 @@ fn installer_suffix() -> Option<&'static str> {
 /// インストーラの URL と名前を確かめる。名前は URL の最後の部分と同じで、区切りを含まず、
 /// この OS のインストーラの拡張子で終わること。
 pub fn check_asset(url: &str, name: &str, suffix: &str) -> Result<(), String> {
-    let bad = || "公式のリリースのインストーラではありません。".to_string();
+    let bad = || i18n::t("公式のリリースのインストーラではありません。");
     let rest = url.strip_prefix(&download_prefix()).ok_or_else(bad)?;
     let (tag, file) = rest.split_once('/').ok_or_else(bad)?;
     let plain = |s: &str| {
@@ -85,7 +86,7 @@ fn agent() -> ureq::Agent {
 }
 
 fn http_error(status: u16) -> String {
-    format!("HTTPエラー: {status}")
+    i18n::tf("HTTPエラー: {code}", &[("code", &status)])
 }
 
 /// 最新リリースの資産に `url` が載っているか（API を読み直す）。
@@ -94,7 +95,7 @@ fn listed_in_latest(agent: &ureq::Agent, url: &str) -> Result<bool, String> {
         .get(&release_api())
         .header("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| format!("ネットワークエラー: {e}"))?;
+        .map_err(|e| i18n::tf("ネットワークエラー: {reason}", &[("reason", &e)]))?;
     if response.status() != 200 {
         return Err(http_error(response.status().as_u16()));
     }
@@ -128,19 +129,19 @@ fn download(
     let mut response = None;
     for _ in 0..6 {
         if !allowed_hop(&current) {
-            return Err("GitHub 以外の場所へ転送されました。".into());
+            return Err(i18n::t("GitHub 以外の場所へ転送されました。"));
         }
         let r = agent
             .get(&current)
             .header("Accept", "application/octet-stream")
             .call()
-            .map_err(|e| format!("ネットワークエラー: {e}"))?;
+            .map_err(|e| i18n::tf("ネットワークエラー: {reason}", &[("reason", &e)]))?;
         if r.status().is_redirection() {
             current = r
                 .headers()
                 .get("location")
                 .and_then(|v| v.to_str().ok())
-                .ok_or("転送先がありません。")?
+                .ok_or_else(|| i18n::t("転送先がありません。"))?
                 .to_string();
             continue;
         }
@@ -150,7 +151,7 @@ fn download(
         response = Some(r);
         break;
     }
-    let response = response.ok_or("転送が多すぎます。")?;
+    let response = response.ok_or_else(|| i18n::t("転送が多すぎます。"))?;
     let total = response
         .headers()
         .get("content-length")
@@ -189,7 +190,7 @@ fn download(
     }
     if total > 0 && downloaded != total {
         let _ = std::fs::remove_file(&part);
-        return Err("ダウンロードが途中で終わりました。".into());
+        return Err(i18n::t("ダウンロードが途中で終わりました。"));
     }
     std::fs::rename(&part, dest).map_err(|e| e.to_string())
 }
@@ -209,10 +210,11 @@ pub struct Progress {
 /// ダウンロードを始める（終わりは `update-download` の事件の done）。
 #[tauri::command]
 pub fn update_download(app: tauri::AppHandle, url: String, name: String) -> Result<(), String> {
-    let suffix = installer_suffix().ok_or("この OS のインストーラはありません。")?;
+    let suffix =
+        installer_suffix().ok_or_else(|| i18n::t("この OS のインストーラはありません。"))?;
     check_asset(&url, &name, suffix)?;
     if RUNNING.swap(true, Ordering::SeqCst) {
-        return Err("ダウンロードの途中です。".into());
+        return Err(i18n::t("ダウンロードの途中です。"));
     }
     CANCEL.store(false, Ordering::SeqCst);
     *DOWNLOADED.lock().unwrap() = None;
@@ -222,7 +224,7 @@ pub fn update_download(app: tauri::AppHandle, url: String, name: String) -> Resu
         let mut last = std::time::Instant::now();
         let result = listed_in_latest(&agent, &url).and_then(|listed| {
             if !listed {
-                return Err("最新のリリースにこのインストーラがありません。".into());
+                return Err(i18n::t("最新のリリースにこのインストーラがありません。"));
             }
             download(&agent, &url, &dest, |downloaded, total| {
                 if last.elapsed() >= Duration::from_millis(100) {
@@ -275,7 +277,7 @@ pub fn update_launch() -> Result<(), String> {
         .unwrap()
         .clone()
         .filter(|p| p.is_file())
-        .ok_or("ダウンロードしたインストーラがありません。")?;
+        .ok_or_else(|| i18n::t("ダウンロードしたインストーラがありません。"))?;
     #[cfg(target_os = "macos")]
     let result = std::process::Command::new("/usr/bin/open")
         .arg(&path)

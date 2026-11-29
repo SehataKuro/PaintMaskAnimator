@@ -17,6 +17,7 @@
 // 使用色パネル（colors.rs）。
 use crate::colors::ColorUi;
 use crate::history::{Listing, Undo};
+use crate::i18n;
 use crate::timeline::{Playhead, TimelineUi};
 use pma_core::brush::stroke::{BrushSettings, BrushStroke, PointerSample};
 use pma_core::compose;
@@ -226,7 +227,8 @@ impl Session {
     }
 
     pub fn open(&mut self, path: &Path) -> Result<(), String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("ファイルを読めませんでした：{e}"))?;
+        let bytes = std::fs::read(path)
+            .map_err(|e| i18n::tf("ファイルを読めませんでした：{e}", &[("e", &e)]))?;
         let OpenedProject {
             document,
             metadata,
@@ -323,11 +325,14 @@ impl Session {
     }
 
     pub fn save(&mut self, path: Option<&Path>) -> Result<PathBuf, String> {
-        let project = self.project.as_mut().ok_or("作品を開いていません")?;
+        let project = self
+            .project
+            .as_mut()
+            .ok_or_else(|| i18n::t("作品を開いていません"))?;
         let path = path
             .map(Path::to_path_buf)
             .or_else(|| project.path.clone())
-            .ok_or("保存先がありません")?;
+            .ok_or_else(|| i18n::t("保存先がありません"))?;
         // 使用色パネル（colors.rs）：描画色・使用色フォルダー・カラーチャートを作品へ書く。
         self.colors
             .store(&self.tools.settings, &mut project.metadata);
@@ -342,8 +347,10 @@ impl Session {
         .map_err(|e| e.message())?;
         // 途中で失敗しても元のファイルを壊さないよう、隣に書いてから置き換える。
         let tmp = path.with_extension("pman.tmp");
-        std::fs::write(&tmp, &bytes).map_err(|e| format!("保存できませんでした：{e}"))?;
-        std::fs::rename(&tmp, &path).map_err(|e| format!("保存できませんでした：{e}"))?;
+        std::fs::write(&tmp, &bytes)
+            .map_err(|e| i18n::tf("保存できませんでした：{e}", &[("e", &e)]))?;
+        std::fs::rename(&tmp, &path)
+            .map_err(|e| i18n::tf("保存できませんでした：{e}", &[("e", &e)]))?;
         project.path = Some(path.clone());
         Ok(path)
     }
@@ -416,12 +423,15 @@ impl Session {
         f: impl FnOnce(&mut Document, &mut TimelineUi) -> Result<(T, bool), String>,
     ) -> Result<T, String> {
         if self.active.is_some() {
-            return Err("線を描いている途中です".into());
+            return Err(i18n::t("線を描いている途中です"));
         }
         // 【変形：transform.rs】変形の途中にほかの編集をするときは、変形を取り消してから
         // （変形の確定・取り消しは始める前の文書へ戻すので、あいだの編集が消えないように）。
         crate::transform::cancel(self)?;
-        let p = self.project.as_mut().ok_or("作品を開いていません")?;
+        let p = self
+            .project
+            .as_mut()
+            .ok_or_else(|| i18n::t("作品を開いていません"))?;
         let before = p.document.clone();
         let ui = self.timeline.save();
         match f(&mut p.document, &mut self.timeline) {
@@ -706,7 +716,10 @@ impl Session {
             label,
             ..
         } = active;
-        let p = self.project.as_mut().ok_or("作品を開いていません")?;
+        let p = self
+            .project
+            .as_mut()
+            .ok_or_else(|| i18n::t("作品を開いていません"))?;
         let Some(undo) = result.undo else {
             // どこにも描かなかった：文書を押す前に戻す。
             p.document = before;

@@ -13,6 +13,7 @@ import { toolFlags, notify, openPressureDialog } from "./tool_properties.js";
 import { bucketDown, bucketMove, bucketUp, skewerClick, replaceColor, dustApply } from "./paint_ops.js";
 // 【オニオン：onion.js】合わせる操作のドラッグと Ctrl＋クリック（#60）。
 import { onionStore, onionInteraction, toggleOnionSettings } from "./onion.js";
+import { tr } from "./i18n.js";
 import { runBuiltinAction } from "./actions.js"; // 【アクション】MainLineRepaint
 
 const { invoke } = window.__TAURI__.core;
@@ -255,18 +256,18 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
     const cols = spin(s.transform_mesh_x);
     const rows = spin(s.transform_mesh_y);
     const content = el("div", { class: "pma-form" },
-      el("label", { class: "pma-row" }, el("span", { text: "横の格子数" }), cols),
-      el("label", { class: "pma-row" }, el("span", { text: "縦の格子数" }), rows));
+      el("label", { class: "pma-row" }, el("span", { text: tr("横の格子数") }), cols),
+      el("label", { class: "pma-row" }, el("span", { text: tr("縦の格子数") }), rows));
     const clamp = (v) => Math.max(2, Math.min(12, Math.round(Number(v) || 2)));
-    openDialog("メッシュ格子数", content, [
-      { label: "キャンセル" },
+    openDialog(tr("メッシュ格子数"), content, [
+      { label: tr("キャンセル") },
       {
         label: "OK",
         primary: true,
         action: async () => {
           const [c, r] = [clamp(cols.value), clamp(rows.value)];
           await toolStore.set({ transform_mesh_x: c, transform_mesh_y: r });
-          if (!toolStore.view?.transform) notify(`次回のメッシュ変形を 横${c}×縦${r} 格子に設定しました。`);
+          if (!toolStore.view?.transform) notify(tr("次回のメッシュ変形を 横{cols}×縦{rows} 格子に設定しました。", { cols: c, rows: r }));
         },
       },
     ]);
@@ -615,7 +616,7 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
     },
     a_swap_main_sub: () => {
       toolStore.set({ color_mode: settings().color_mode === "main" ? "sub" : "main" });
-      notify("メインカラーとサブカラーを切り替えました。");
+      notify(tr("メインカラーとサブカラーを切り替えました。"));
     },
     a_choose_background: async () => {
       const rgb = await pickColor(settings().background_color);

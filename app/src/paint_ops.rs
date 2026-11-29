@@ -14,6 +14,7 @@
 //!   いれば書かない。
 //! - 知らせは `paint-status` の事件で送る（画面は下の帯に出す）。
 
+use crate::i18n::{t, tf};
 use crate::session::{current_index, pack_rect, Session, Shared};
 use crate::tools::{drawing_label, Settings};
 use pma_core::auto_plan::{self, AutoBucketOptions, LayerOutcome};
@@ -101,7 +102,7 @@ impl Labels {
             let rate = self.fps.max(1) as usize;
             format!("{}+{}", (frame + 1) / rate, (frame + 1) % rate)
         } else {
-            format!("{}コマ目", frame + 1)
+            tf("{frame}コマ目", &[("frame", &(frame + 1))])
         }
     }
 }
@@ -163,7 +164,11 @@ fn union(a: Option<Rect>, b: Rect) -> Option<Rect> {
 }
 
 fn document(s: &Session) -> Result<&Document, String> {
-    Ok(&s.project.as_ref().ok_or("作品を開いていません")?.document)
+    Ok(&s
+        .project
+        .as_ref()
+        .ok_or_else(|| t("作品を開いていません"))?
+        .document)
 }
 
 fn full_rect(s: &Session) -> Option<Rect> {
@@ -207,15 +212,14 @@ fn move_to(s: &mut Session, frame: usize, layer: usize) -> Result<(), String> {
 }
 
 /// 塗れなかった理由のうち、知らせる価値があるもの（`_bucket_failure_message`）。
-pub fn failure_message(reason: Reason) -> Option<&'static str> {
-    match reason {
-        Reason::OutsideSelection => Some("選択範囲の外側なので塗りを開始しませんでした。"),
-        Reason::OpenRegion => {
-            Some("領域がキャンバス端まで開いているため、塗りを開始しませんでした。")
-        }
-        Reason::NotTarget => Some("クリックした場所は「対象色」で塗る対象にしていない色です。"),
-        _ => None,
-    }
+pub fn failure_message(reason: Reason) -> Option<String> {
+    let text = match reason {
+        Reason::OutsideSelection => "選択範囲の外側なので塗りを開始しませんでした。",
+        Reason::OpenRegion => "領域がキャンバス端まで開いているため、塗りを開始しませんでした。",
+        Reason::NotTarget => "クリックした場所は「対象色」で塗る対象にしていない色です。",
+        _ => return None,
+    };
+    Some(t(text))
 }
 
 /// ツールパネルの設定からバケツの設定を作る（`bucket_options` と `BucketOptions.from_tools`）。
@@ -296,7 +300,7 @@ pub fn bucket_begin(s: &mut Session, x: f64, y: f64, shift: bool) -> Result<Feed
     };
     if let Some(reason) = step.failure {
         if let Some(message) = failure_message(reason) {
-            feedback.message = Some(message.into());
+            feedback.message = Some(message);
         }
     }
     collect_edits(s, &mut feedback, step.edits);
@@ -404,15 +408,17 @@ fn skewer_view(s: &Session, labels: &Labels, message: Option<String>) -> SkewerV
 /// `_skewer_pending_message`。
 fn pending_message(guess: bool, position: &str) -> String {
     if guess {
-        format!(
+        tf(
             "串刺し塗り：{position}は自信がありません。推測した範囲を青で表示しています\
              （Enter：この範囲で塗る／クリック：塗る場所を指定／Esc：このコマを飛ばす\
-             ／Shift+Esc：この向きの残りを飛ばす）。"
+             ／Shift+Esc：この向きの残りを飛ばす）。",
+            &[("position", &position)],
         )
     } else {
-        format!(
+        tf(
             "串刺し塗り：{position}は追いかけきれませんでした。塗る場所をクリックしてください\
-             （Esc：このコマを飛ばす／Shift+Esc：この向きの残りを飛ばす）。"
+             （Esc：このコマを飛ばす／Shift+Esc：この向きの残りを飛ばす）。",
+            &[("position", &position)],
         )
     }
 }
@@ -423,7 +429,7 @@ const SKEWER_NOTHING: &str = "串刺し塗りの対象になるコマがあり�
 /// 途中の串刺し塗りを捨てる（`abort_skewer_fill`）。捨てたら知らせの言葉を返す。
 pub fn abort_skewer(s: &mut Session, message: Option<&str>) -> Option<String> {
     s.tools.paint.skewer.take()?;
-    Some(message.unwrap_or("串刺し塗りを取り消しました。").into())
+    Some(t(message.unwrap_or("串刺し塗りを取り消しました。")))
 }
 
 /// 串刺し塗りのクリック（`flood_fill_over_frames`）。指定待ちなら、その指定として扱う。
@@ -457,9 +463,9 @@ pub fn skewer_click(
     .map_err(err)?;
     let message = match start {
         SkewerStart::Ignored => None,
-        SkewerStart::NoArtwork => Some("串刺し塗り：このコマには塗れる絵がありません。".into()),
+        SkewerStart::NoArtwork => Some(t("串刺し塗り：このコマには塗れる絵がありません。")),
         SkewerStart::Failed(reason) => {
-            Some(failure_message(reason).unwrap_or(SKEWER_NOTHING).into())
+            Some(failure_message(reason).unwrap_or_else(|| t(SKEWER_NOTHING)))
         }
         SkewerStart::Started(mut skewer) => {
             let status = skewer.advance(document(s)?).map_err(err)?;
@@ -476,7 +482,7 @@ fn skewer_event(
     labels: &Labels,
 ) -> Result<SkewerView, String> {
     match event {
-        SkewerEvent::Invalidated => Ok(skewer_view(s, labels, Some(SKEWER_CHANGED.into()))),
+        SkewerEvent::Invalidated => Ok(skewer_view(s, labels, Some(t(SKEWER_CHANGED)))),
         SkewerEvent::Ignored => {
             s.tools.paint.skewer = Some(skewer);
             Ok(skewer_view(s, labels, None))
@@ -488,7 +494,7 @@ fn skewer_event(
         }
         SkewerEvent::Failed(reason) => {
             s.tools.paint.skewer = Some(skewer);
-            let message = failure_message(reason).map(String::from);
+            let message = failure_message(reason);
             Ok(skewer_view(s, labels, message))
         }
         SkewerEvent::Advanced(status) => skewer_status(s, skewer, status, labels),
@@ -528,20 +534,26 @@ fn skewer_apply(s: &mut Session, skewer: SkewerFill) -> Result<String, String> {
     let (_, layer) = current_index(doc);
     move_to(s, origin, layer)?;
     Ok(match applied {
-        None | Some(SkewerApplied::Invalidated) => SKEWER_CHANGED.into(),
+        None | Some(SkewerApplied::Invalidated) => t(SKEWER_CHANGED),
         Some(SkewerApplied::Done {
             changed_cells,
             skipped,
             ..
         }) => {
             if changed_cells == 0 {
-                SKEWER_NOTHING.into()
+                t(SKEWER_NOTHING)
             } else if skipped > 0 {
                 s.touch_pixels();
-                format!("串刺し塗り：{changed_cells} コマを塗り、{skipped} コマは対象外でした。")
+                tf(
+                    "串刺し塗り：{filled} コマを塗り、{skipped} コマは対象外でした。",
+                    &[("filled", &changed_cells), ("skipped", &skipped)],
+                )
             } else {
                 s.touch_pixels();
-                format!("串刺し塗り：{changed_cells} コマを塗りました。")
+                tf(
+                    "串刺し塗り：{filled} コマを塗りました。",
+                    &[("filled", &changed_cells)],
+                )
             }
         }
     })
@@ -614,7 +626,7 @@ pub fn replace_color(
     let (frame, layer) = current_index(doc);
     let target = s.tools.settings.paint_rgb();
     let request = bucket::replace_color_request(doc, frame, layer, target, (x, y)).map_err(err)?;
-    let say = |m: &str| Ok((ReplaceView::default(), Feedback::say(m)));
+    let say = |m: &str| Ok((ReplaceView::default(), Feedback::say(t(m))));
     match request {
         Err(ReplaceRefusal::OutOfBounds) => Ok((
             ReplaceView::default(),
@@ -707,15 +719,15 @@ pub fn dust_apply(s: &mut Session, region: Option<Vec<u8>>) -> Result<Feedback, 
     let selected_only = settings.dust_selected_only;
     let selected = used_selection(s);
     if selected_only && selected.is_empty() {
-        return Ok(Feedback::say("使用色パネルで対象色を選択してください。"));
+        return Ok(Feedback::say(t("使用色パネルで対象色を選択してください。")));
     }
     let doc = document(s)?;
     let (frame, layer) = current_index(doc);
     let cells = scope::scope_cells(doc, frame, layer, settings.dust_all_frames).map_err(err)?;
     if cells.is_empty() {
-        return Ok(Feedback::say(
+        return Ok(Feedback::say(t(
             "選択レイヤーに処理できるキーフレームがありません。",
-        ));
+        )));
     }
     let options = dust::DustOptions {
         mode,
@@ -729,18 +741,26 @@ pub fn dust_apply(s: &mut Session, region: Option<Vec<u8>>) -> Result<Feedback, 
         Ok(((), outcome.changed_pixels > 0))
     })?;
     if outcome.changed_pixels == 0 {
-        let text = if selected_only { "選択色の" } else { "" };
-        return Ok(Feedback::say(format!(
-            "指定サイズ以内の{text}{label}対象は見つかりませんでした。"
+        let text = if selected_only {
+            t("選択色の")
+        } else {
+            String::new()
+        };
+        return Ok(Feedback::say(tf(
+            "指定サイズ以内の{text}{label}対象は見つかりませんでした。",
+            &[("text", &text), ("label", &t(label))],
         )));
     }
     s.touch_pixels();
     Ok(Feedback {
         rect: full_rect(s),
-        message: Some(format!(
-            "選択レイヤーの{}コマで{}ピクセルへ{label}を適用しました。",
-            outcome.changed_cells,
-            thousands(outcome.changed_pixels)
+        message: Some(tf(
+            "選択レイヤーの{cells}コマで{pixels:,}ピクセルへ{label}を適用しました。",
+            &[
+                ("cells", &outcome.changed_cells),
+                ("pixels:,", &thousands(outcome.changed_pixels)),
+                ("label", &t(label)),
+            ],
         )),
         colors: Vec::new(),
     })
@@ -760,9 +780,9 @@ pub fn tidy_with_tool(s: &mut Session, region: Option<Vec<u8>>) -> Result<Feedba
         line_tidy::tidy_line_colours(&image, &selected)
     };
     if colours.is_empty() {
-        return Ok(Feedback::say(
+        return Ok(Feedback::say(t(
             "線整え：整える線の色がありません。使用色パネルで線の色を選んでください。",
-        ));
+        )));
     }
     let region = region.or_else(|| selection_mask(s));
     let diagonal = match settings.line_tidy_diagonal.as_deref() {
@@ -785,14 +805,18 @@ pub fn tidy_with_tool(s: &mut Session, region: Option<Vec<u8>>) -> Result<Feedba
         Ok(((), outcome.scope.changed_cells > 0))
     })?;
     if outcome.scope.changed_cells == 0 {
-        return Ok(Feedback::say("線整え：直す所はありませんでした。"));
+        return Ok(Feedback::say(t("線整え：直す所はありませんでした。")));
     }
     s.touch_pixels();
     Ok(Feedback {
         rect: full_rect(s),
-        message: Some(format!(
-            "線整え：{}セルで{}px足し、{}px消しました。",
-            outcome.scope.changed_cells, outcome.added, outcome.removed
+        message: Some(tf(
+            "線整え：{cells}セルで{added}px足し、{removed}px消しました。",
+            &[
+                ("cells", &outcome.scope.changed_cells),
+                ("added", &outcome.added),
+                ("removed", &outcome.removed),
+            ],
         )),
         colors: Vec::new(),
     })
@@ -834,7 +858,7 @@ pub fn auto_paint_dialog(
     let (frame, layer) = current_index(doc);
     let cells = layer_cells(doc, layer).map_err(err)?;
     if cells.len() < 2 {
-        return Ok(Err("塗れるセルが2つ以上ありません。".into()));
+        return Ok(Err(t("塗れるセルが2つ以上ありません。")));
     }
     let key = reference_scan::key_frame(doc, frame, layer).map_err(err)?;
     let current = key
@@ -903,7 +927,7 @@ pub struct FindingList {
 
 fn color_label(rgb: Option<Rgb>) -> String {
     match rgb {
-        None => "透明".into(),
+        None => t("透明"),
         Some(rgb) => format!("#{}", hex(rgb)),
     }
 }
@@ -911,18 +935,19 @@ fn color_label(rgb: Option<Rgb>) -> String {
 /// `ReferenceCheckDialog._describe`。
 fn describe(finding: &Finding) -> String {
     match finding.kind {
-        FindingKind::Missing => "見本の色がありません".into(),
-        FindingKind::Extra => "見本に無い色があります".into(),
-        FindingKind::Unpainted => "塗り残し（決めきれず塗っていません）".into(),
-        FindingKind::NewPart => "新しく出てきた部分（手本に無い形なので塗っていません）".into(),
-        FindingKind::UndecidedLine => {
-            "色を決められなかった色トレス線（線のまま残しています）".into()
-        }
-        FindingKind::Suspect => format!(
-            "塗り間違いかも：前後のセルでは {}",
-            color_label(finding.expected)
+        FindingKind::Missing => t("見本の色がありません"),
+        FindingKind::Extra => t("見本に無い色があります"),
+        FindingKind::Unpainted => t("塗り残し（決めきれず塗っていません）"),
+        FindingKind::NewPart => t("新しく出てきた部分（手本に無い形なので塗っていません）"),
+        FindingKind::UndecidedLine => t("色を決められなかった色トレス線（線のまま残しています）"),
+        FindingKind::Suspect => tf(
+            "塗り間違いかも：前後のセルでは {color}",
+            &[("color", &color_label(finding.expected))],
         ),
-        FindingKind::Mismatch => format!("前後のコマでは {}", color_label(finding.expected)),
+        FindingKind::Mismatch => tf(
+            "前後のコマでは {color}",
+            &[("color", &color_label(finding.expected))],
+        ),
     }
 }
 
@@ -937,13 +962,20 @@ fn finding_list(
         let colors: Vec<String> = reference_only
             .iter()
             .map(|(rgb, missing, compared)| {
-                format!(
-                    "{}（{missing}/{compared}セルに無し）",
-                    color_label(Some(*rgb))
+                tf(
+                    "{color}（{missing}/{compared}セルに無し）",
+                    &[
+                        ("color", &color_label(Some(*rgb))),
+                        ("missing", missing),
+                        ("compared", compared),
+                    ],
                 )
             })
             .collect();
-        format!("見本だけにある色：{}", colors.join("、"))
+        tf(
+            "見本だけにある色：{colors}",
+            &[("colors", &colors.join(&t("、")))],
+        )
     });
     FindingList {
         title: title.into(),
@@ -1090,19 +1122,19 @@ fn nothing_painted_reason(doc: &Document, layer: usize, references: &[usize]) ->
         .min()
         .unwrap_or(0);
     if least < 16.max(width * height / 5000) {
-        return format!(
-            "線として認識できる画素がほとんどありません。主線は RGB の各値が {} 以下の\
+        return tf(
+            "線として認識できる画素がほとんどありません。主線は RGB の各値が {limit} 以下の\
              濃い色、色トレス線は赤・緑・青などの原色のときだけ境界になります。",
-            bucket::LINE_MAX
+            &[("limit", &bucket::LINE_MAX)],
         );
     }
     if !targets.iter().any(|t| t.chunks_exact(4).any(|p| p[3] == 0)) {
-        let mut reason = String::from("塗るセルに、まだ塗っていない（透明な）所がありません。");
+        let mut reason = t("塗るセルに、まだ塗っていない（透明な）所がありません。");
         if !any_initial {
-            reason.push_str(
+            reason.push_str(&t(
                 "色塗り前の初期状態を保持していれば、塗りかけのセルも塗り直せます\
                  （メニューの「今の絵を初期状態として保持」）。",
-            );
+            ));
         }
         return reason;
     }
@@ -1114,23 +1146,26 @@ fn progress_label(done: usize, total: usize, count: usize, started: std::time::I
     let value = done.min(total);
     let percent = value * 100 / total;
     let label = if done >= total {
-        "自動塗りの計算が終わりました".to_string()
+        t("自動塗りの計算が終わりました")
     } else {
-        format!(
-            "{}回目：対象{count}セルを塗っています",
-            done / count.max(1) + 1
+        tf(
+            "{round}回目：対象{count}セルを塗っています",
+            &[("round", &(done / count.max(1) + 1)), ("count", &count)],
         )
     };
     let timing = if value > 0 {
         let elapsed = started.elapsed().as_secs_f64();
         let remaining = (elapsed / value as f64 * (total - value) as f64).ceil() as u64;
-        format!(
-            "全体 {percent}％・残り約{}分{:02}秒",
-            remaining / 60,
-            remaining % 60
+        tf(
+            "全体 {percent}％・残り約{minutes}分{seconds:02d}秒",
+            &[
+                ("percent", &percent),
+                ("minutes", &(remaining / 60)),
+                ("seconds:02d", &format!("{:02}", remaining % 60)),
+            ],
         )
     } else {
-        "全体 0％・残り時間を計算中".into()
+        t("全体 0％・残り時間を計算中")
     };
     format!("{label}\n{timing}")
 }
@@ -1143,7 +1178,7 @@ pub fn auto_paint_start(app: &tauri::AppHandle, references: Vec<usize>) -> Resul
     let (doc, layer, options, revision, cancel, labels) = {
         let mut s = state.lock().unwrap();
         if s.tools.paint.job.is_some() {
-            return Err("ほかの計算が動いています".into());
+            return Err(t("ほかの計算が動いています"));
         }
         let doc = document(&s)?.clone();
         let (_, layer) = current_index(&doc);
@@ -1209,9 +1244,9 @@ fn finish_auto_paint(
 ) -> JobEvent {
     let done = |m: String| JobEvent::done("auto_paint", Some(m), None);
     let (writes, notes, rounds, used) = match outcome {
-        Err(e) => return done(format!("自動で塗れませんでした：{e}")),
-        Ok(LayerOutcome::TooFewCells) => return done("塗れるセルが2つ以上ありません。".into()),
-        Ok(LayerOutcome::Cancelled) => return done("自動で塗るのを中止しました。".into()),
+        Err(e) => return done(tf("自動で塗れませんでした：{e}", &[("e", &e)])),
+        Ok(LayerOutcome::TooFewCells) => return done(t("塗れるセルが2つ以上ありません。")),
+        Ok(LayerOutcome::Cancelled) => return done(t("自動で塗るのを中止しました。")),
         Ok(LayerOutcome::Done {
             writes,
             notes,
@@ -1221,14 +1256,16 @@ fn finish_auto_paint(
         }) => (writes, notes, rounds, references),
     };
     if writes.is_empty() {
-        let mut message = String::from("自動で塗る：塗るところはありませんでした。");
+        let mut message = t("自動で塗る：塗るところはありませんでした。");
         message.push_str(&nothing_painted_reason(doc, layer, references));
         return done(message);
     }
     let changed_cells = writes.len();
     let result = crate::with_session(app, "paint", |s| {
         if s.content_revision() != revision {
-            return Err("計算の間に絵が変わったので、自動で塗るのを取りやめました。".to_string());
+            return Err(t(
+                "計算の間に絵が変わったので、自動で塗るのを取りやめました。",
+            ));
         }
         s.edit_with(Some("自動で塗る"), |doc, _| {
             auto_plan::apply_writes(doc, &writes).map_err(err)?;
@@ -1241,21 +1278,26 @@ fn finish_auto_paint(
     if let Err(e) = result {
         return done(e);
     }
-    let mut message = format!("自動で塗る：{changed_cells}セルを塗りました。");
+    let mut message = tf(
+        "自動で塗る：{cells}セルを塗りました。",
+        &[("cells", &changed_cells)],
+    );
     if rounds > 1 {
-        message.push_str(&format!(
-            "見本を{}セルに増やして{}回塗り直しました。",
-            used.len(),
-            rounds - 1
+        message.push_str(&tf(
+            "見本を{added}セルに増やして{rounds}回塗り直しました。",
+            &[("added", &used.len()), ("rounds", &(rounds - 1))],
         ));
     }
     let list = (!notes.is_empty()).then(|| {
-        message.push_str(&format!("確かめたい所が{}か所あります。", notes.len()));
+        message.push_str(&tf(
+            "確かめたい所が{count}か所あります。",
+            &[("count", &notes.len())],
+        ));
         finding_list(
             &notes,
             labels,
-            "自動で塗った、確かめたい所",
-            AUTO_INTRO.into(),
+            &t("自動で塗った、確かめたい所"),
+            t(AUTO_INTRO),
             &[],
         )
     });
@@ -1268,7 +1310,7 @@ pub fn reference_check_start(app: &tauri::AppHandle) -> Result<(), String> {
     let (doc, frame, layer, cancel, labels) = {
         let mut s = state.lock().unwrap();
         if s.tools.paint.job.is_some() {
-            return Err("ほかの計算が動いています".into());
+            return Err(t("ほかの計算が動いています"));
         }
         let doc = document(&s)?.clone();
         let (frame, layer) = current_index(&doc);
@@ -1281,11 +1323,11 @@ pub fn reference_check_start(app: &tauri::AppHandle) -> Result<(), String> {
         let emitter = app.clone();
         let mut report = |done: usize, total: usize| {
             let cells = total / 2;
-            let label = if done < cells {
+            let label = t(if done < cells {
                 "色を数えています"
             } else {
                 "前後のコマと比べています"
-            };
+            });
             let _ = emitter.emit(
                 "paint-job",
                 JobEvent {
@@ -1293,7 +1335,7 @@ pub fn reference_check_start(app: &tauri::AppHandle) -> Result<(), String> {
                     phase: "progress",
                     value: done,
                     total: total.max(1),
-                    label: label.into(),
+                    label,
                     message: None,
                     list: None,
                 },
@@ -1309,9 +1351,13 @@ pub fn reference_check_start(app: &tauri::AppHandle) -> Result<(), String> {
                 cancel: Some(&cancel),
             },
         );
-        let done = |m: &str| JobEvent::done("reference_check", Some(m.into()), None);
+        let done = |m: &str| JobEvent::done("reference_check", Some(t(m)), None);
         let event = match outcome {
-            Err(e) => done(&format!("チェックできませんでした：{e}")),
+            Err(e) => JobEvent::done(
+                "reference_check",
+                Some(tf("チェックできませんでした：{e}", &[("e", &e)])),
+                None,
+            ),
             Ok(CheckOutcome::NoReference) => {
                 done("見本にするセル（塗ってあるコマ）を表示してから実行してください。")
             }
@@ -1329,14 +1375,14 @@ pub fn reference_check_start(app: &tauri::AppHandle) -> Result<(), String> {
                         .iter()
                         .map(|e| (e.frame, e.layer, e.finding.clone()))
                         .collect();
-                    let intro = format!(
-                        "見本：{}。行を選ぶと、そのコマへ移って場所を選択します。",
-                        labels.position(reference_frame)
+                    let intro = tf(
+                        "見本：{frame}。行を選ぶと、そのコマへ移って場所を選択します。",
+                        &[("frame", &labels.position(reference_frame))],
                     );
                     let list = finding_list(
                         &entries,
                         &labels,
-                        "見本との違いチェック",
+                        &t("見本との違いチェック"),
                         intro,
                         &report.reference_only,
                     );
@@ -1344,7 +1390,10 @@ pub fn reference_check_start(app: &tauri::AppHandle) -> Result<(), String> {
                     app.state::<Shared>().lock().unwrap().tools.paint.findings = entries;
                     JobEvent::done(
                         "reference_check",
-                        Some(format!("{count}件の候補が見つかりました。")),
+                        Some(tf(
+                            "{count}件の候補が見つかりました。",
+                            &[("count", &count)],
+                        )),
                         Some(list),
                     )
                 }

@@ -11,7 +11,7 @@ import { message, ask, prompt, newDocumentDialog, memoWindow, updateMemoWindow, 
 import { createKeyHandler, shortcutDialog } from "./shortcuts.js";
 import { preferencesDialog } from "./preferences.js";
 import {
-  panelStates, togglePanel, resetLayout, saveLayout, loadLayout, loadQtLayout, onLayoutChange, setLayoutTheme, translateTitles,
+  panelStates, togglePanel, resetLayout, saveLayout, loadLayout, loadQtLayout, onLayoutChange, setLayoutTheme,
 } from "./layout.js";
 
 const REPO = "SehataKuro/PaintMaskAnimator";
@@ -69,7 +69,6 @@ function isTextField(node) {
 export async function initShell({ invoke, listen, hooks, startup }) {
   const info = await invoke("shell_init", { languages: [...(navigator.languages ?? [navigator.language])] });
   setCatalogue(info.language, info.catalogue);
-  if (info.language !== "ja") translateTitles(tr);
   let prefs = info.prefs;
   const selftest = Boolean(startup?.pen_selftest || startup?.playback_selftest || startup?.tools_selftest);
   const status = (text) => hooks.status?.(text);
@@ -415,7 +414,7 @@ export async function initShell({ invoke, listen, hooks, startup }) {
   // ---- 操作 ----
   function clickTimeline(title) {
     const panel = hooks.timelinePanel?.();
-    const button = panel && [...panel.querySelectorAll("button")].find((b) => b.title.startsWith(title));
+    const button = panel && [...panel.querySelectorAll("button")].find((b) => (b.dataset.tip ?? b.title).startsWith(title));
     if (!button || button.disabled) return false;
     button.click();
     return true;

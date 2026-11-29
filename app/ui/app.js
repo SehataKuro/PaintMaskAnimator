@@ -8,6 +8,7 @@
 // 線の点は画像の座標にして1フレーム分ずつ Rust へ送り、変わった範囲の画素を受け取って
 // テクスチャへ書き戻す。
 import { Viewer } from "./viewer.js";
+import { tr } from "./i18n.js";
 import { createLayout } from "./layout.js";
 // タイムラインのパネル（timeline.js）。
 import { createTimelinePanel } from "./timeline.js";
@@ -117,7 +118,7 @@ async function pump() {
       await call(queue.shift());
     }
   } catch (e) {
-    statusLine.textContent = `描けませんでした：${e}`;
+    statusLine.textContent = tr("描けませんでした：{error}", { error: e });
   } finally {
     sending = false;
   }
@@ -125,9 +126,14 @@ async function pump() {
 
 let viewText = "";
 function showStatus(device, pressure, tiltX, tiltY) {
-  const name = { mouse: "マウス", pen: "ペン", eraser: "消しゴム" }[device] ?? device;
+  const name = { mouse: tr("マウス"), pen: tr("ペン"), eraser: tr("消しゴム") }[device] ?? device;
   statusLine.textContent =
-    `入力：${name}　筆圧 ${pressure.toFixed(3)}　傾き ${tiltX.toFixed(2)}, ${tiltY.toFixed(2)}　${viewText}`;
+    `${tr("入力：{name}　筆圧 {pressure}　傾き {tiltX}, {tiltY}", {
+      name,
+      pressure: pressure.toFixed(3),
+      tiltX: tiltX.toFixed(2),
+      tiltY: tiltY.toFixed(2),
+    })}　${viewText}`;
 }
 viewer.onchange = () => showSummary();
 // 【キャンバスの見え方】下のバー（拡大・回転・反転・書き出し・見え方のチェック）。
@@ -318,10 +324,16 @@ async function runPenSelftest() {
 let summary = null;
 function showSummary() {
   if (!summary) return;
-  const name = summary.path ? summary.path.split(/[\\/]/).pop() : "（未保存）";
+  const name = summary.path ? summary.path.split(/[\\/]/).pop() : tr("（未保存）");
   // 【アプリの外枠】窓の題名は shell.js が付ける（Qt と同じ形）。
   void name;
-  viewText = `${summary.frames ? `コマ ${summary.frame + 1}/${summary.frames}　` : ""}表示 ${(viewer.zoom * 100).toFixed(0)}%　回転 ${viewer.rotation.toFixed(0)}°`;
+  const frames = summary.frames
+    ? `${tr("コマ {frame}/{frames}", { frame: summary.frame + 1, frames: summary.frames })}　`
+    : "";
+  viewText = `${frames}${tr("表示 {zoom}%　回転 {rotation}°", {
+    zoom: (viewer.zoom * 100).toFixed(0),
+    rotation: viewer.rotation.toFixed(0),
+  })}`;
   showStatus("mouse", 0, 0, 0);
 }
 
@@ -366,7 +378,7 @@ async function scheduleReload(fit = false) {
       await reloadCanvas(f);
     } while (reloadAgain);
   } catch (e) {
-    statusLine.textContent = `表示を読めませんでした：${e}`;
+    statusLine.textContent = tr("表示を読めませんでした：{error}", { error: e });
   } finally {
     reloading = false;
   }
@@ -413,7 +425,7 @@ async function openProject(path) {
     // 開けたら document-changed（source が open）で全体を表示し直す。
     await invoke("open_project", { path });
   } catch (e) {
-    statusLine.textContent = `開けませんでした：${e}`;
+    statusLine.textContent = tr("開けませんでした：{error}", { error: e });
   }
 }
 
@@ -564,6 +576,6 @@ async function main() {
 }
 
 main().catch((e) => {
-  statusLine.textContent = `起動できなかった：${e}`;
+  statusLine.textContent = tr("起動できなかった：{error}", { error: e });
   invoke("report", { line: `起動できなかった：${e}` });
 });

@@ -11,6 +11,7 @@
 // - ファイル・フォルダーを落として開く。見え方は config.json の last_paint_session.subview に残す。
 
 import { activeColor, drawingOp, paletteOp, showMessage, state as colorState } from "./color_state.js";
+import { tr } from "./i18n.js";
 import { fitDefaultSizes, togglePanel, onLayoutChange, panelStates } from "./layout.js";
 
 const { invoke } = window.__TAURI__.core;
@@ -56,11 +57,11 @@ class SubView {
 
     const root = (this.root = node("div", { class: "sv-panel" }));
     const bar = node("div", { class: "sv-bar" });
-    this.prev = node("button", { title: "前の画像" }, "◀");
-    this.next = node("button", { title: "次の画像" }, "▶");
-    const open = node("button", { title: "画像を開く" }, "開く");
-    const fit = node("button", { title: "全体を表示" }, "全体");
-    this.name = node("span", { class: "sv-name" }, "画像またはフォルダをドロップ");
+    this.prev = node("button", { title: tr("前の画像") }, "◀");
+    this.next = node("button", { title: tr("次の画像") }, "▶");
+    const open = node("button", { title: tr("画像を開く") }, tr("開く"));
+    const fit = node("button", { title: tr("全体を表示") }, tr("全体"));
+    this.name = node("span", { class: "sv-name" }, tr("画像またはフォルダをドロップ"));
     bar.append(this.prev, this.next, open, fit, this.name);
 
     this.canvas = node("canvas", { class: "sv-canvas", tabindex: "-1" });
@@ -70,12 +71,12 @@ class SubView {
     const controls = node("div", { class: "sv-controls" });
     this.zoomSlider = node("input", { type: "range", min: "5", max: "1600", value: "100" });
     this.zoomLabel = node("span", { class: "sv-value" }, "100%");
-    const zoom100 = node("button", {}, "100%表示");
+    const zoom100 = node("button", {}, tr("100%表示"));
     this.rotationSlider = node("input", { type: "range", min: "-180", max: "180", value: "0" });
     this.rotationLabel = node("span", { class: "sv-value" }, "0°");
     const rotation0 = node("button", {}, "0°");
-    controls.append(node("span", {}, "拡大"), this.zoomSlider, this.zoomLabel, zoom100,
-      node("span", {}, "回転"), this.rotationSlider, this.rotationLabel, rotation0);
+    controls.append(node("span", {}, tr("拡大")), this.zoomSlider, this.zoomLabel, zoom100,
+      node("span", {}, tr("回転")), this.rotationSlider, this.rotationLabel, rotation0);
     root.append(bar, box, controls);
 
     this.prev.addEventListener("click", () => this.step(-1));
@@ -114,7 +115,7 @@ class SubView {
     const target = listing.files[listing.index];
     const image = await this.read(target);
     if (!image) {
-      this.name.textContent = `読み込めません: ${baseName(target)}`;
+      this.name.textContent = tr("読み込めません: {name}", { name: baseName(target) });
       return false;
     }
     this.files = listing.files;
@@ -264,8 +265,9 @@ class SubView {
       g.font = "13px system-ui, sans-serif";
       g.textAlign = "center";
       g.textBaseline = "middle";
-      g.fillText("画像またはフォルダを", width / 2, height / 2 - 9);
-      g.fillText("ここにドロップ", width / 2, height / 2 + 9);
+      const [first, second = ""] = tr("画像またはフォルダを\nここにドロップ").split("\n");
+      g.fillText(first, width / 2, height / 2 - 9);
+      g.fillText(second, width / 2, height / 2 + 9);
       return;
     }
     g.imageSmoothingEnabled = false;
@@ -302,7 +304,7 @@ class SubView {
     g.lineTo(cx, cy + 7);
     g.stroke();
     const top = cy + radius + 5;
-    const swatches = [[cx - 40, this.pick.before, "前"], [cx + 2, this.pick.after, "後"]];
+    const swatches = [[cx - 40, this.pick.before, tr("前")], [cx + 2, this.pick.after, tr("後")]];
     g.lineWidth = 1;
     g.font = "12px system-ui, sans-serif";
     g.textAlign = "center";
@@ -434,7 +436,7 @@ class SubView {
       await drawingOp({ op: "set_active", color });
       await paletteOp({ op: "focus_matching", rgb: color });
     }
-    showMessage(`サブビューから ${hex(color)} を取得しました`, { ms: 2500 });
+    showMessage(tr("サブビューから {color} を取得しました", { color: hex(color) }), { ms: 2500 });
   }
 
   /// Space・Ctrl（macOS は ⌘）はサブビューにフォーカスがあるあいだ、ここで受ける

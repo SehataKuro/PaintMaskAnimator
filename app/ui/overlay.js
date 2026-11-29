@@ -8,6 +8,7 @@
 // 形の座標はすべて画像の座標で持ち、描くときに viewer で画面の座標へ直す。
 import { toolStore } from "./tools.js";
 import { setTip } from "./tooltip.js";
+import { tr } from "./i18n.js";
 
 const { invoke } = window.__TAURI__.core;
 
@@ -26,8 +27,8 @@ export class Overlay {
     this.clearButton = document.createElement("button");
     this.clearButton.type = "button";
     this.clearButton.className = "pma-clear-selection";
-    this.clearButton.textContent = "選択解除";
-    setTip(this.clearButton, "現在の選択範囲を解除します。");
+    this.clearButton.textContent = tr("選択解除");
+    setTip(this.clearButton, tr("現在の選択範囲を解除します。"));
     this.clearButton.addEventListener("click", () => invoke("selection_edit", { args: { kind: "clear" } }));
     host.appendChild(this.clearButton);
     toolStore.subscribe((view) => {

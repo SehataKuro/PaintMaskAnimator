@@ -15,6 +15,8 @@
 // - 画像の座標：画像の左上を原点にした画素
 "use strict";
 
+import { tr } from "./i18n.js";
+
 const VERTEX = `#version 300 es
 in vec2 corner;            // 0〜1 の四隅
 uniform vec2 imageSize;    // 画像の画素数
@@ -55,7 +57,7 @@ function compile(gl, type, source) {
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
   if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    throw new Error(gl.getShaderInfoLog(shader) ?? "シェーダーを組めなかった");
+    throw new Error(gl.getShaderInfoLog(shader) ?? tr("シェーダーを組めなかった"));
   }
   return shader;
 }
@@ -64,14 +66,14 @@ export class Viewer {
   constructor(canvas) {
     this.canvas = canvas;
     const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, premultipliedAlpha: false });
-    if (!gl) throw new Error("WebGL2 が使えない");
+    if (!gl) throw new Error(tr("WebGL2 が使えない"));
     this.gl = gl;
     const program = gl.createProgram();
     gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
     gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT));
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(program) ?? "シェーダーをつなげなかった");
+      throw new Error(gl.getProgramInfoLog(program) ?? tr("シェーダーをつなげなかった"));
     }
     this.program = program;
     this.uniforms = {
