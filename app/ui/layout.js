@@ -23,7 +23,12 @@ export const PANELS = [
   ["timeline", "タイムライン"],
 ];
 
-const title = (id) => PANELS.find(([p]) => p === id)?.[1] ?? id;
+/// 題名は今の言語で出す（保存した配置の中の題名は使わない）。
+const title = (id) => tr(PANELS.find(([p]) => p === id)?.[1] ?? id);
+
+function retitle() {
+  for (const [id] of PANELS) api.getPanel(id)?.api.setTitle(title(id));
+}
 
 function headerAction(group) {
   const holder = document.createElement("div");
@@ -111,7 +116,7 @@ const DEFAULT_POSITIONS = [
 ];
 
 const made = new Map();
-let titleOf = (id) => title(id);
+const titleOf = title;
 
 function addPanel(id, position) {
   return api.addPanel({ id, component: id, title: titleOf(id), position });
@@ -159,6 +164,7 @@ export function saveLayout() {
 export function loadLayout(layout) {
   try {
     api.fromJSON(layout);
+    retitle();
     return true;
   } catch {
     return false;
@@ -230,6 +236,7 @@ export function loadQtLayout(ws) {
     console.error(e);
     try {
       api.fromJSON(before);
+      retitle();
     } catch {
       resetLayout();
     }
@@ -266,12 +273,6 @@ function syncPopoutTheme(group, tries = 20) {
   to.style.cssText = from.style.cssText;
 }
 
-/// パネルの題名を訳す。
-export function translateTitles(tr) {
-  titleOf = (id) => tr(title(id));
-  for (const [id] of PANELS) api.getPanel(id)?.api.setTitle(titleOf(id));
-}
-
 /// 【Group C】既定の幅と高さに戻す（パネルを外すと dockview が列を等分するので、
 /// 起動のときにサブビューを閉じたあとに使う）。
 export function fitDefaultSizes() {
@@ -303,6 +304,6 @@ function sizeDefaults() {
 function placeholder(id) {
   const el = document.createElement("div");
   el.className = "panel placeholder";
-  el.textContent = tr("{title}（これから作る）", { title: tr(title(id)) });
+  el.textContent = tr("{title}（これから作る）", { title: title(id) });
   return el;
 }
