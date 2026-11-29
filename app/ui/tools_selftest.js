@@ -4,6 +4,7 @@
 // OS のメニュー（menu-action）→ shell.js → `pma-action` → canvas_tools.js の順に届く。
 // それぞれ1回だけ届き、引き受けられ（「まだ移していません」を出さない）、結果が合うかを調べる。
 import { toolStore } from "./tools.js";
+import { tr } from "./i18n.js";
 import { showPasteDialog } from "./time_remap.js"; // 【タイムリマップの貼り付け】
 import { onionStore } from "./onion.js"; // 【オニオン】右ボタンのドラッグ
 
@@ -48,6 +49,8 @@ export async function runToolsSelftest({ shell, canvas, viewer }) {
   const line = { kind: "line", start: [w * 0.3, h * 0.5], end: [w * 0.7, h * 0.5], control: null, brushLine: false };
   const undoCount = async () => (await invoke("history")).undo.length;
   const lastLabel = async () => (await invoke("history")).undo.at(-1) ?? "";
+  // 線の履歴の名前（Rust が今の言語で付ける。英語でも確かめられるよう、訳の頭で見る）。
+  const drawnLabel = (label) => label.startsWith(tr("描画（{layer_name} の {number}番）").split("{")[0]) || label === "描画";
   // 小さな見本（4×3）でも線が残るよう、保存してある入り抜き・太さに頼らない。
   const lineKeys = ["line_taper_in", "line_taper_out", "brush_size", "color_mode"];
   const savedLine = Object.fromEntries(lineKeys.map((k) => [k, toolStore.settings[k]]));
@@ -58,7 +61,7 @@ export async function runToolsSelftest({ shell, canvas, viewer }) {
   const written = new DataView(await invoke("tool_line", { start: line.start, end: line.end, control: null, brushLine: false }));
   const writtenRect = [0, 4, 8, 12].map((o) => written.getUint32(o, true));
   const lineOk = previewRect[2] > 0 && previewRect.join() === writtenRect.join()
-    && (await undoCount()) === undo0 + 1 && (await lastLabel()).startsWith("描画");
+    && (await undoCount()) === undo0 + 1 && drawnLabel(await lastLabel());
   await toolStore.set(savedLine);
 
   // 変形：メニューの「選択範囲：自由変形」→ 中をドラッグ → Enter（変形を確定）。履歴は1つ。
@@ -76,7 +79,7 @@ export async function runToolsSelftest({ shell, canvas, viewer }) {
   await shell.run("a_transform_commit", "menu", true);
   await wait(300);
   const transformOk = began && grabbed && moved && !toolStore.view.transform && !toolStore.view.selection
-    && (await undoCount()) === undo1 + 1 && (await lastLabel()).startsWith("描画");
+    && (await undoCount()) === undo1 + 1 && drawnLabel(await lastLabel());
 
   // オニオン（onion.rs）：タイムラインの ON と設定の窓の値が Rust に届き、ずらしの
   // ドラッグ（設定の窓の「X・Yシフト」のあとのキャンバスのドラッグ）で値が動く。
@@ -158,7 +161,7 @@ export async function runToolsSelftest({ shell, canvas, viewer }) {
   const ok = before.tool === "lasso" && before.selection
     && afterP === "brush" && counts["tool:brush"] === 1
     && viaKeyOnly === 0 && counts.a_selection_clear === 1 && !afterD
-    && unclaimed.length === 0 && !toast.includes("まだ移していません")
+    && unclaimed.length === 0 && !toast.includes(tr("この機能はまだ移していません：{name}").split("{")[0])
     && (counts["tool:dust"] ?? 0) === 0
     && lineOk && transformOk && counts.a_transform_commit === 1 && onionOk && onionRightOk && remapOk && tweenOk;
   await invoke("report", {

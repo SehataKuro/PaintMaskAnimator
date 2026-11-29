@@ -354,7 +354,12 @@ impl Session {
         PaletteView {
             loaded: self.project.is_some(),
             rows,
-            count_text: palette.count_text(),
+            // pma-core の count_text（「{n}色」か「100色以上」）と同じ文を、今の言語で作る。
+            count_text: if palette.exceeded {
+                t("100色以上")
+            } else {
+                tf("{len}色", &[("len", &palette.colors().len())])
+            },
             selected_count: palette.selected().len(),
             focus: palette.focus().map(hex),
             replace_mode: palette.replace_mode,
@@ -363,7 +368,7 @@ impl Session {
             replacement_count: palette.replacements_to_apply().len(),
             replace_target_count: replace_targets(palette).len(),
             restricted: !palette.edit_range().is_unrestricted(),
-            chart_summary: c.chart.summary(),
+            chart_summary: chart_summary(&c.chart),
             folders: palette
                 .categories()
                 .iter()
@@ -1176,7 +1181,7 @@ impl ColorUi {
             })
             .collect();
         ChartView {
-            summary: chart.summary(),
+            summary: chart_summary(chart),
             tiles,
             tags,
         }
@@ -1313,6 +1318,21 @@ fn pick_file(title: &str, filter: (&str, &str), save_name: Option<&str>) -> Opti
         Some(name) => dialog.set_file_name(name).save_file(),
         None => dialog.pick_file(),
     }
+}
+
+/// チャートの数（pma-core の Chart::summary と同じ文を、今の言語で作る）。
+fn chart_summary(chart: &Chart) -> String {
+    if chart.tiles.is_empty() {
+        return t("未登録");
+    }
+    let children: usize = chart.tiles.iter().map(|t| t.children.len()).sum();
+    tf(
+        "{group_count}グループ・{child_count}子色",
+        &[
+            ("group_count", &chart.tiles.len()),
+            ("child_count", &children),
+        ],
+    )
 }
 
 /// 「保存できませんでした。」の知らせ。
