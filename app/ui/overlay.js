@@ -12,6 +12,24 @@ import { tr } from "./i18n.js";
 
 const { invoke } = window.__TAURI__.core;
 
+/// ルーペの線と文字の色：白と暗い色のうち、`rgb` の上でコントラストの高いほう（Qt の
+/// loupe_ui_color。WCAG のコントラスト比で選ぶ）。
+const LOUPE_LIGHT = "#ffffff";
+const LOUPE_DARK = "#1e1e1e";
+function luminance([r, g, b]) {
+  const ch = (v) => {
+    v /= 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
+}
+function loupeUiColor(rgb) {
+  const l = luminance(rgb);
+  const light = 1.05 / (l + 0.05);
+  const dark = (l + 0.05) / (luminance([0x1e, 0x1e, 0x1e]) + 0.05);
+  return light >= dark ? LOUPE_LIGHT : LOUPE_DARK;
+}
+
 export class Overlay {
   constructor(host, viewer) {
     this.viewer = viewer;
@@ -53,6 +71,13 @@ export class Overlay {
   /// 変形の今の形で描いた画素（{x, y, image}。null で消す）。
   setTransformPreview(preview) {
     this.transformPreview = preview;
+    this.requestDraw();
+  }
+
+  /// スポイトのルーペ（#112）。{point（画像の座標）, patch（LOUPE 四方の RGBA）, before, after}。
+  /// null で消す。Qt 版は画面を取り込んでいたが、Rust が表示の画像から切り出した画素を描く。
+  setLoupe(loupe) {
+    this.loupe = loupe;
     this.requestDraw();
   }
 
@@ -136,6 +161,7 @@ export class Overlay {
       // 確定と同じ画素（直線・図形の #117）。画像の画素をそのまま拡大して重ねる。
       this.drawImagePixels(ctx, dpr, p.image, p.x, p.y, 1);
     }
+    if (this.loupe) this.drawLoupe(ctx, rect.width, rect.height);
     if (this.cursor) {
       const { x, y, radius } = this.cursor;
       ctx.save();
@@ -150,6 +176,69 @@ export class Overlay {
       ctx.stroke();
       ctx.restore();
     }
+  }
+
+  /// ルーペ（サブビューと同じ見た目：半径 42 の丸に 10 倍、下に前・後の色）。
+  drawLoupe(ctx, width, height) {
+    const { point, patch, before, after } = this.loupe;
+    const size = Math.round(Math.sqrt(patch.length / 4));
+    if (!size) return;
+    if (this.loupeData !== patch) {
+      // 白地に重ねる（スポイトは透明を背景＝白として拾う）。
+      this.loupeData = patch;
+      this.loupeImage ??= document.createElement("canvas");
+      this.loupeImage.width = size;
+      this.loupeImage.height = size;
+      const g = this.loupeImage.getContext("2d");
+      const pixels = new ImageData(new Uint8ClampedArray(patch), size, size);
+      const top = document.createElement("canvas");
+      top.width = size;
+      top.height = size;
+      top.getContext("2d").putImageData(pixels, 0, 0);
+      g.fillStyle = "#ffffff";
+      g.fillRect(0, 0, size, size);
+      g.drawImage(top, 0, 0);
+    }
+    const at = this.toScreen([Math.floor(point[0]) + 0.5, Math.floor(point[1]) + 0.5]);
+    const radius = 42;
+    const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+    const cx = clamp(at.x + 58, radius + 4, width - radius - 4);
+    const cy = clamp(at.y - 58, radius + 4, height - radius - 30);
+    const scale = 10;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(this.loupeImage, cx - (size * scale) / 2, cy - (size * scale) / 2, size * scale, size * scale);
+    ctx.restore();
+    // 輪と十字は拾う色の明るさに合わせ、前・後の文字と枠はそれぞれの色に合わせる（Qt の
+    // loupe_ui_color）。
+    ctx.save();
+    ctx.strokeStyle = loupeUiColor(after);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.moveTo(cx - 8, cy);
+    ctx.lineTo(cx + 8, cy);
+    ctx.moveTo(cx, cy - 8);
+    ctx.lineTo(cx, cy + 8);
+    ctx.stroke();
+    const top = cy + radius + 5;
+    ctx.lineWidth = 1;
+    ctx.font = "12px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const [left, color, label] of [[cx - 40, before, tr("前")], [cx + 2, after, tr("後")]]) {
+      const [r, g, b] = color;
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(left, top, 38, 20);
+      ctx.strokeStyle = loupeUiColor(color);
+      ctx.strokeRect(left + 0.5, top + 0.5, 38, 20);
+      ctx.fillStyle = loupeUiColor(color);
+      ctx.fillText(label, left + 19, top + 10);
+    }
+    ctx.restore();
   }
 
   /// 変形の枠・メッシュの格子・回転のつまみ・ハンドル（Qt の paintEvent と同じ色と大きさ）。

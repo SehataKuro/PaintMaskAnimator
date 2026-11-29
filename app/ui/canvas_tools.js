@@ -69,6 +69,7 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
     if (next !== holdTool) {
       holdTool = next;
       active = null;
+      if (loupeBefore && !rightDrag) endLoupe();
       if (!curve) clearPreview();
       updateCursor();
     }
@@ -115,12 +116,56 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
 
   const select = (args) => run("selection_edit", { args });
 
+  // スポイトのドラッグ（#112）：拾っている途中は、前の拾いが返るまで次を送らず、最後の位置
+  // だけを残す（速く動かしても要求が積もらない）。設定ファイルへは離したときだけ書く。
   let lastSample = null;
-  function sample(p, force) {
+  let sampling = false;
+  let queuedSample = null;
+  function sample(p, force, save = false) {
     const key = `${Math.floor(p[0])},${Math.floor(p[1])}`;
     if (!force && key === lastSample) return;
     lastSample = key;
-    if (insideImage(p)) run("tool_eyedropper", { x: p[0], y: p[1], source: "display" });
+    // 絵の外で離したときも送る（Rust は色を拾わず、途中で拾った色の設定だけを書く）。
+    if (!insideImage(p) && !save) return;
+    // 押している間はルーペ（拡大と前・後の色）を出す。離したときは出さない。
+    const args = { x: p[0], y: p[1], source: "display", save, loupe: !save };
+    if (!loupeBefore && !save) loupeBefore = drawingColor();
+    if (sampling) {
+      queuedSample = { ...args, save: save || Boolean(queuedSample?.save), loupe: !save && !queuedSample?.save };
+      return;
+    }
+    sampling = true;
+    (async () => {
+      let next = args;
+      while (next) {
+        const picked = await run("tool_eyedropper", next);
+        const point = [next.x, next.y];
+        next = queuedSample;
+        queuedSample = null;
+        if (picked?.loupe && loupeBefore && !next?.save) {
+          overlay.setLoupe({
+            point,
+            patch: picked.loupe,
+            before: loupeBefore,
+            after: picked.background ? [255, 255, 255] : picked.rgb,
+          });
+        }
+      }
+      sampling = false;
+      if (!loupeBefore) overlay.setLoupe(null);
+    })();
+  }
+  // ルーペの「前」：押したときの描画色（透明のモードは白）。
+  let loupeBefore = null;
+  function drawingColor() {
+    const s = settings();
+    if (!s || s.color_mode === "transparent") return [255, 255, 255];
+    return s.color_mode === "sub" ? s.color_sub : s.color_main;
+  }
+  function endLoupe() {
+    loupeBefore = null;
+    queuedSample = queuedSample && { ...queuedSample, loupe: false };
+    overlay.setLoupe(null);
   }
 
   // 直線・図形の確定前の見た目（#117）：確定と同じ画素を Rust（tools.rs の
@@ -372,7 +417,8 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
       viewer.setRotation(viewer.rotation + (x - a.x) * 0.35);
       a.x = x;
     } else if (a.kind === "eyedropper") {
-      sample(p, phase === "up");
+      sample(p, phase === "up", phase === "up");
+      if (phase === "up") endLoupe();
     } else if (a.kind === "line") {
       a.end = p;
       linePreview(a);
@@ -481,7 +527,12 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
   };
   canvas.addEventListener("pointerup", (e) => {
     if (onionRightEnd(e)) return;
-    if (e.button === 2) rightDrag = false;
+    if (e.button === 2 && rightDrag) {
+      rightDrag = false;
+      const r = canvas.getBoundingClientRect();
+      sample(toImage(e.clientX - r.left, e.clientY - r.top), true, true);
+      endLoupe();
+    }
   });
   canvas.addEventListener("pointercancel", onionRightEnd);
   // ショートカット設定で変えた押している間のキーを読み直す。
