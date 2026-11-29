@@ -9,6 +9,12 @@
 <dict>
 	<key>CFBundleDisplayName</key>
 	<string>PaintMaskAnimator</string>
+	<!-- 日本語・英語を持つと宣言する。無いと、ファイルを開く窓などの macOS の部品が英語になる。 -->
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>ja</string>
+	</array>
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
