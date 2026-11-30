@@ -267,6 +267,8 @@ pub enum RowView {
         in_category: bool,
         enabled: bool,
         locked: bool,
+        /// 実線として登録した色（#114）。
+        solid: bool,
         selected: bool,
         focus: bool,
         /// 置換色（置き換えモードで出す）。
@@ -336,6 +338,7 @@ impl Session {
                     in_category,
                     enabled: palette.is_enabled(rgb),
                     locked: palette.is_locked(rgb),
+                    solid: palette.is_line(rgb),
                     selected: palette.is_selected(rgb),
                     focus: palette.focus() == Some(rgb),
                     replacement: palette.replacement(rgb).map(hex),
@@ -471,6 +474,11 @@ pub enum PaletteOp {
     },
     LockOthers {
         rgb: [u8; 3],
+    },
+    /// 実線として登録・解除（#114）。右クリックした色が選択の中なら選択した色すべて。
+    SetSolid {
+        rgb: [u8; 3],
+        on: bool,
     },
     /// 色を色へ落とす。`ratio` は行の高さに対する位置（0..1）。
     Drop {
@@ -686,6 +694,15 @@ impl Session {
             PaletteOp::UnlockAll => p.unlock_all(),
             PaletteOp::SetLocked { rgb: c, locked } => p.set_locked(rgb(c), locked),
             PaletteOp::LockOthers { rgb: c } => p.lock_others(rgb(c)),
+            PaletteOp::SetSolid { rgb: c, on } => {
+                let clicked = rgb(c);
+                let colors = if p.is_selected(clicked) {
+                    p.selected().to_vec()
+                } else {
+                    vec![clicked]
+                };
+                p.set_lines(&colors, on)
+            }
             PaletteOp::Drop {
                 dragged,
                 target,
@@ -834,18 +851,26 @@ impl Session {
             ));
         }
         let mapping = selected.iter().map(|&s| (s, BACKGROUND)).collect();
-        let out = self.palette_remap(mapping, Remap::Delete)?;
+        // 実線の色は白へ統合せず、線の下の塗りで埋める（白抜けを出さない。#114）。
+        let lines = self.colors.palette.line_colors();
+        let out = self.palette_remap_with(mapping, Remap::Delete, &lines)?;
         if !out.changed {
             return Ok(out);
         }
         self.colors.palette.clear_selection_after_delete();
-        Ok(Outcome::message(
+        let solid = selected.iter().filter(|rgb| lines.contains(rgb)).count();
+        let message = if solid > 0 {
+            tf(
+                "{len}色を消しました（実線の{solid}色は、線の下の塗りで埋めました）。",
+                &[("len", &selected.len()), ("solid", &solid)],
+            )
+        } else {
             tf(
                 "{len}色を #FFFFFF へ統合しました。",
                 &[("len", &selected.len())],
-            ),
-            true,
-        ))
+            )
+        };
+        Ok(Outcome::message(message, true))
     }
 
     fn palette_select_pixels(&mut self, c: Option<[u8; 3]>) -> Result<Outcome, String> {
@@ -974,6 +999,17 @@ impl Session {
         mapping: BTreeMap<Rgb, Rgb>,
         remap: Remap,
     ) -> Result<Outcome, String> {
+        self.palette_remap_with(mapping, remap, &[])
+    }
+
+    /// [`Self::palette_remap`]。色削除では、`lines`（登録した実線の色）に入る色を白へ
+    /// 統合せず、線の下の塗りで埋める（#114）。
+    fn palette_remap_with(
+        &mut self,
+        mapping: BTreeMap<Rgb, Rgb>,
+        remap: Remap,
+        lines: &[Rgb],
+    ) -> Result<Outcome, String> {
         if mapping.is_empty() {
             let message = match remap {
                 Remap::Replace => "置換色が登録されていません。",
@@ -1008,9 +1044,27 @@ impl Session {
             .map(|m| m.bits().to_vec());
         // 画像を変えるところは edit_with を通す（描いている途中は断り、失敗したら戻す）。
         // 履歴は使用色パネルの状態を添えて、ここで積む。
+        // 消す色のうち実線のものは、線の下の塗りで埋める。残りは今までどおり置き換える。
+        let under: Vec<Rgb> = match remap {
+            Remap::Delete => mapping
+                .keys()
+                .copied()
+                .filter(|rgb| lines.contains(rgb))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let rest: BTreeMap<Rgb, Rgb> = mapping
+            .iter()
+            .filter(|(rgb, _)| !under.contains(rgb))
+            .map(|(&a, &b)| (a, b))
+            .collect();
         let result = self.edit_with(None, |doc, _| {
-            let result = pixels::remap_layer(doc, layer, &mapping, mask.as_deref())
+            let filled = pixels::fill_under_lines(doc, layer, &under, lines, mask.as_deref())
                 .map_err(crate::i18n::err)?;
+            let mut result = pixels::remap_layer(doc, layer, &rest, mask.as_deref())
+                .map_err(crate::i18n::err)?;
+            result.pixels += filled.pixels;
+            result.cells = result.cells.max(filled.cells);
             let changed = result.pixels > 0;
             Ok((result, changed))
         })?;

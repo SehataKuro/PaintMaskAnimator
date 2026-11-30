@@ -344,3 +344,66 @@ fn sync_passes_selection_and_replacements_to_paint_and_bucket_replace_shares_the
     assert!(s.colors.palette.contains((0, 0, 0)));
     assert!(!s.colors.palette.contains(a));
 }
+
+/// 選択レイヤーの今のコマの絵。
+fn layer_pixels(s: &Session) -> (usize, Vec<[u8; 4]>) {
+    let doc = &s.project.as_ref().unwrap().document;
+    let (frame, layer) = crate::session::current_index(doc);
+    let layers = pma_core::compose::frame_layers(doc, frame).unwrap();
+    let image = layers[layer].as_ref().unwrap().image.unwrap();
+    let pixels = image
+        .rgba()
+        .chunks_exact(4)
+        .map(|p| [p[0], p[1], p[2], p[3]])
+        .collect();
+    (image.width(), pixels)
+}
+
+#[test]
+fn deleting_a_solid_line_fills_the_paint_under_it() {
+    let (mut s, a, b) = with_two_colors();
+    let is = |p: &[u8; 4], c: Rgb| p[3] > 0 && (p[0], p[1], p[2]) == c;
+    let (width, before) = layer_pixels(&s);
+    // a のうち、b と隣り合う画素がいくつあるか。
+    let touching = (0..before.len())
+        .filter(|&i| is(&before[i], a))
+        .filter(|&i| {
+            let (x, y) = ((i % width) as i64, (i / width) as i64);
+            [(-1, 0), (1, 0), (0, -1), (0, 1)].iter().any(|(dx, dy)| {
+                let (nx, ny) = (x + dx, y + dy);
+                nx >= 0
+                    && ny >= 0
+                    && (nx as usize) < width
+                    && before
+                        .get(ny as usize * width + nx as usize)
+                        .is_some_and(|p| is(p, b))
+            })
+        })
+        .count();
+    let count_b = |pixels: &[[u8; 4]]| pixels.iter().filter(|p| is(p, b)).count();
+
+    let out = s
+        .palette_op(PaletteOp::SetSolid {
+            rgb: rgb3(a),
+            on: true,
+        })
+        .unwrap();
+    assert!(out.changed);
+    assert!(s.palette_view().rows.iter().any(|row| matches!(
+        row,
+        RowView::Color { rgb, solid: true, .. } if *rgb == rgb3(a)
+    )));
+    assert_eq!(undo_labels(&s).last().unwrap(), "実線として登録");
+
+    let out = s.palette_op(PaletteOp::Delete { rgb: rgb3(a) }).unwrap();
+    assert!(out.changed);
+    assert!(out.message.unwrap().contains("線の下の塗り"));
+    let (_, after) = layer_pixels(&s);
+    assert!(!after.iter().any(|p| is(p, a)));
+    if touching > 0 {
+        assert!(count_b(&after) > count_b(&before));
+    }
+    sync(&mut s);
+    assert!(!s.colors.palette.contains(a));
+    assert!(s.colors.palette.line_colors().is_empty());
+}

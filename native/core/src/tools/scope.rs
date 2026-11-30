@@ -176,6 +176,26 @@ pub fn replace_colors(
     })
 }
 
+/// 実線の色（`targets`）の画素を、実線の下の塗りで埋める（実線を消すとき。#114）。
+/// `lines` は登録した実線の色すべてで、塗りの元にしない。`selection` があればその中だけ。
+pub fn fill_under_lines(
+    document: &mut Document,
+    cells: &[Cell],
+    targets: &[Rgb],
+    lines: &[Rgb],
+    selection: Option<&[u8]>,
+    progress: &mut Progress<'_>,
+) -> Result<ScopeOutcome, Error> {
+    apply_over_cells(document, cells, progress, |_, image| {
+        let mask = selection
+            .filter(|s| s.len() == image.width() * image.height())
+            .and_then(|s| selection_ref(Some(s), image));
+        Ok(edited(image_ops::under_line::fill_under(
+            image, targets, lines, mask,
+        )?))
+    })
+}
+
 /// ゴミ取り・塗り抜け・線周りのノイズ（`remove_dust_fill_surrounding`）を `cells` にかける。
 pub fn remove_dust(
     document: &mut Document,

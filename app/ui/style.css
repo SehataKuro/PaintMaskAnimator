@@ -602,6 +602,7 @@ input[type="number"], .cw-code, .cp-hex {
 }
 .cu-code { font-family: Menlo, Consolas, monospace; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
 .cu-code.rep { color: var(--text-muted); }
+.cu-solid { flex: none; margin: 0 -2px; padding: 0 2px; border: 1px solid var(--text-muted); border-radius: 3px; font-size: 10px; line-height: 14px; color: var(--text-muted); }
 .cu-arrow { color: var(--text-muted); }
 .cu-check { flex: none; width: 24px; height: 100%; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .cu-check.disabled { cursor: default; opacity: 0.3; }

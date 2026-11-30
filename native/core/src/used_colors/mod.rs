@@ -90,6 +90,8 @@ pub struct Snapshot {
     pub groups: BTreeMap<Rgb, Rgb>,
     pub enabled: BTreeMap<Rgb, bool>,
     pub locked: BTreeSet<Rgb>,
+    /// 実線として登録した色（#114）。
+    pub lines: BTreeSet<Rgb>,
     pub selected: Vec<Rgb>,
     pub focus: Option<Rgb>,
     pub category_order: Vec<String>,
@@ -105,6 +107,7 @@ impl Snapshot {
             || self.groups != other.groups
             || self.enabled != other.enabled
             || self.locked != other.locked
+            || self.lines != other.lines
             || self.category_order != other.category_order
             || self.category_colors != other.category_colors
             || self.replacements != other.replacements
@@ -158,6 +161,8 @@ pub struct UsedColors {
     pub exceeded: bool,
     enabled: BTreeMap<Rgb, bool>,
     locked: BTreeSet<Rgb>,
+    /// 実線として登録した色（#114）。色が絵から一時的に消えても登録は残す（フォルダーと同じ）。
+    lines: BTreeSet<Rgb>,
     selected: Vec<Rgb>,
     focus: Option<Rgb>,
     anchor: Option<Rgb>,
@@ -193,6 +198,7 @@ impl Default for UsedColors {
             exceeded: false,
             enabled,
             locked: BTreeSet::new(),
+            lines: BTreeSet::new(),
             selected: Vec::new(),
             focus: None,
             anchor: None,
@@ -238,6 +244,16 @@ impl UsedColors {
 
     pub fn is_locked(&self, rgb: Rgb) -> bool {
         self.locked.contains(&rgb)
+    }
+
+    /// 実線として登録した色か（#114）。
+    pub fn is_line(&self, rgb: Rgb) -> bool {
+        self.lines.contains(&rgb)
+    }
+
+    /// 実線として登録した色（#114）。並びは色の値の順。
+    pub fn line_colors(&self) -> Vec<Rgb> {
+        self.lines.iter().copied().collect()
     }
 
     pub fn is_selected(&self, rgb: Rgb) -> bool {
@@ -367,6 +383,7 @@ impl UsedColors {
             groups: self.child_to_parent.clone(),
             enabled: self.enabled.clone(),
             locked: self.locked.clone(),
+            lines: self.lines.clone(),
             selected: self.selected.clone(),
             focus: self.focus,
             category_order: self.category_order.clone(),
@@ -472,6 +489,13 @@ impl UsedColors {
             .iter()
             .copied()
             .filter(|rgb| existing.contains(rgb) || *rgb == BACKGROUND)
+            .collect();
+
+        self.lines = snapshot
+            .lines
+            .iter()
+            .copied()
+            .filter(|&rgb| rgb != BACKGROUND)
             .collect();
 
         self.replacements = snapshot
@@ -597,6 +621,12 @@ impl UsedColors {
             .collect();
         self.enabled.insert(BACKGROUND, true);
         self.locked = self.locked.iter().map(|&rgb| remap(rgb)).collect();
+        self.lines = self
+            .lines
+            .iter()
+            .map(|&rgb| remap(rgb))
+            .filter(|&rgb| rgb != BACKGROUND)
+            .collect();
         let mut selected = Vec::new();
         for &rgb in &self.selected {
             let rgb = remap(rgb);
