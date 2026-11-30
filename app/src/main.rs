@@ -15,6 +15,7 @@
 
 // 描画色・カラーサークル・カラースライダー・使用色・カラーチャート（colors.rs）。
 mod colors;
+mod cut_source; // 読み込んだカットフォルダーの名前の付け方とリテイク（#120）。
 mod draw_mode; // 描画モード・描画範囲（issue #103）。
 mod export; // 書き出し（export.rs）。
 mod file_open; // OS から渡されたファイル（file_open.rs）。
