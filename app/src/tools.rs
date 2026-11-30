@@ -204,7 +204,10 @@ pub struct Settings {
     pub dust_all_frames: bool,
     pub line_tidy_shape: String,
     pub line_tidy_brush_size: i64,
-    pub line_tidy_diagonal: Option<String>,
+    /// 線整えの線の幅（0.1px 単位、10〜30）。
+    pub line_tidy_width: i64,
+    /// 線整えの整えの強さ（0〜100）。
+    pub line_tidy_strength: i64,
 
     // 選択範囲の変形
     pub transform_mesh_x: i64,
@@ -286,7 +289,8 @@ impl Default for Settings {
             dust_all_frames: false,
             line_tidy_shape: "brush".into(),
             line_tidy_brush_size: 24,
-            line_tidy_diagonal: Some("add".into()),
+            line_tidy_width: 15,
+            line_tidy_strength: 50,
             transform_mesh_x: 4,
             transform_mesh_y: 4,
             transform_quality: true,
@@ -377,6 +381,8 @@ impl Settings {
         self.fill_opacity = self.fill_opacity.clamp(1, 100);
         self.dust_size = self.dust_size.clamp(1, 100);
         self.line_tidy_brush_size = self.line_tidy_brush_size.clamp(2, 200);
+        self.line_tidy_width = self.line_tidy_width.clamp(10, 30);
+        self.line_tidy_strength = self.line_tidy_strength.clamp(0, 100);
         self.transform_mesh_x = self.transform_mesh_x.clamp(2, 12);
         self.transform_mesh_y = self.transform_mesh_y.clamp(2, 12);
         self.transform_line_width = self.transform_line_width.clamp(1, 254);

@@ -8,7 +8,7 @@
 
 use crate::i18n::{t, tf};
 use crate::session::{current_index, Session, Shared};
-use pma_core::image_ops::line_tidy::{self, Diagonal, PreviewOptions};
+use pma_core::image_ops::line_tidy::{self, band::BandOptions, PreviewOptions};
 use pma_core::image_ops::MaskRef;
 use pma_core::reference_scan::Progress;
 use pma_core::tools::{bucket, scope};
@@ -179,21 +179,28 @@ pub fn edit_initial_state(
 // 線整え…（tidy_lines_dialog）
 // ---------------------------------------------------------------------------
 
-/// 窓の選び：2×2の45°の線（add / remove / null）と範囲。
+/// 窓の選び：線の幅（0.1px 単位）・整えの強さ・範囲・アンチの見え方（プレビューだけ）。
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct TidyForm {
-    pub diagonal: Option<String>,
+    pub width: i64,
+    pub strength: i64,
     pub all_frames: bool,
     pub in_selection: bool,
+    #[serde(default)]
+    pub anti: bool,
+}
+
+/// 設定の値（線の幅は 0.1px 単位）から、帯で整える選びを作る。範囲の外は丸める。
+pub fn band_options(width: i64, strength: i64) -> BandOptions {
+    BandOptions {
+        width: width.clamp(10, 30) as f32 / 10.0,
+        strength: strength.clamp(0, 100) as u8,
+    }
 }
 
 impl TidyForm {
-    fn diagonal(&self) -> Diagonal {
-        match self.diagonal.as_deref() {
-            Some("add") => Diagonal::Add,
-            Some("remove") => Diagonal::Remove,
-            _ => Diagonal::Keep,
-        }
+    fn method(&self) -> BandOptions {
+        band_options(self.width, self.strength)
     }
 }
 
@@ -204,6 +211,9 @@ pub struct TidyDialog {
     pub message: Option<String>,
     /// 選択範囲がある（範囲の既定を「選択範囲（今のコマ）」にする）。
     pub has_selection: bool,
+    /// 前回の線の幅（0.1px 単位）と整えの強さ。
+    pub width: i64,
+    pub strength: i64,
 }
 
 /// 線整えの対象色（`tidy_line_colours`）：使用色パネルで選んだ色。無ければ今のコマの線の色。
@@ -228,6 +238,8 @@ pub fn edit_tidy_dialog(session: State<Shared>) -> Result<TidyDialog, String> {
     Ok(TidyDialog {
         message: colours.is_empty().then(|| t(NO_COLOURS)),
         has_selection: s.tools.selection.selection().is_some(),
+        width: s.tools.settings.line_tidy_width,
+        strength: s.tools.settings.line_tidy_strength,
     })
 }
 
@@ -260,9 +272,12 @@ pub fn edit_tidy_preview(session: State<Shared>, form: TidyForm) -> Result<Respo
     let preview = line_tidy::tidy_preview(
         &image,
         &colours,
-        form.diagonal(),
+        form.method(),
         mask,
-        PreviewOptions::default(),
+        PreviewOptions {
+            anti: form.anti,
+            ..PreviewOptions::default()
+        },
     )
     .map_err(err)?;
     let mut out = Vec::new();
@@ -298,7 +313,7 @@ pub fn tidy_lines(s: &mut Session, form: &TidyForm) -> Result<String, String> {
             doc,
             &cells,
             &colours,
-            form.diagonal(),
+            form.method().into(),
             region.as_deref(),
             &mut Progress::default(),
         )
@@ -359,5 +374,52 @@ mod tests {
             Some("色塗り前の初期状態を保持していません。")
         );
         assert!(s.history().undo.is_empty());
+    }
+
+    #[test]
+    fn band_options_come_from_tenths_and_are_clamped() {
+        let o = band_options(15, 50);
+        assert_eq!((o.width, o.strength), (1.5, 50));
+        let o = band_options(99, -5);
+        assert_eq!((o.width, o.strength), (3.0, 0));
+    }
+
+    #[test]
+    fn the_dialog_tidies_a_drawn_line_with_the_band_and_records_one_undo() {
+        use crate::session::{Point, StrokeTool};
+        let mut s = sample();
+        let tool = StrokeTool {
+            size: Some(3.0),
+            color: Some([0, 0, 0]),
+            eraser: false,
+            stabilizer: Some(0),
+            zoom: 1.0,
+        };
+        let pt = |x: f64, y: f64| Point {
+            x,
+            y,
+            pressure: 1.0,
+            pen: false,
+            time: 0.0,
+        };
+        s.stroke_begin(&tool, pt(8.5, 10.5)).unwrap();
+        s.stroke_move(&[pt(40.5, 22.5), pt(70.5, 30.5)]).unwrap();
+        s.stroke_end(None).unwrap();
+        crate::colors::sync(&mut s);
+        let undo = s.history().undo.len();
+        let form = |strength| TidyForm {
+            width: 15,
+            strength,
+            all_frames: false,
+            in_selection: false,
+            anti: false,
+        };
+        // 強さ 0 は何も変えない。
+        tidy_lines(&mut s, &form(0)).unwrap();
+        assert_eq!(s.history().undo.len(), undo);
+        // 強さ 100 で幅 1.5 に描き直す（3px の線は細くなる）。
+        let message = tidy_lines(&mut s, &form(100)).unwrap();
+        assert!(message.contains("消しました"), "{message}");
+        assert_eq!(s.history().undo.len(), undo + 1);
     }
 }

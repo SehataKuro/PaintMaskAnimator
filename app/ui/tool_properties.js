@@ -329,8 +329,10 @@ export function createToolPropertiesPanel() {
   const tidyBrush = (t, s, f) => tidy(t, s, f) && s.line_tidy_shape === "brush";
   const tidySizeLabel = add(box, label(""), tidyBrush);
   add(box, range("line_tidy_brush_size", 2, 200, { onInput: (v) => (tidySizeLabel.textContent = tr("ブラシの太さ：{value} px", { value: v })) }), tidyBrush);
-  add(box, label(tr("2×2の45°の線")), tidy);
-  add(box, combo("line_tidy_diagonal", [[tr("足して太さをそろえる"), "add"], [tr("消して1画素幅にする"), "remove"], [tr("直さない"), null]]), tidy);
+  const tidyWidthLabel = add(box, label(""), tidy);
+  add(box, range("line_tidy_width", 10, 30, { onInput: (v) => (tidyWidthLabel.textContent = tr("線の幅：{value:.1f} px", { "value:.1f": (v / 10).toFixed(1) })) }), tidy);
+  const tidyStrengthLabel = add(box, label(""), tidy);
+  add(box, range("line_tidy_strength", 0, 100, { onInput: (v) => (tidyStrengthLabel.textContent = tr("整えの強さ：{value}", { value: v })) }), tidy);
   add(box, el("div", { class: "pma-note", text: tr("なぞった所だけ整えます。下のボタンは、選択範囲があればその中、無ければコマ全体を整えます。") }), tidy);
   add(box, check("dust_selected_only", tr("選択色を対象"), tr("使用色パネルで選択している色だけを対象にします。色ごとに独立判定するため、別色と隣接していても小さな選択色を削除できます。")), dust);
   add(box, check("dust_all_frames", tr("選択レイヤーのすべてのコマに適用")), dust);

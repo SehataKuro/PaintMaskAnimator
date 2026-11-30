@@ -221,14 +221,14 @@ pub fn tidy_lines(
     document: &mut Document,
     cells: &[Cell],
     colours: &[Rgb],
-    diagonal: line_tidy::Diagonal,
+    method: line_tidy::Method,
     region: Option<&[u8]>,
     progress: &mut Progress<'_>,
 ) -> Result<TidyOutcome, Error> {
     let (added, removed) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let scope = apply_over_cells(document, cells, progress, |_, image| {
         let mask = selection_ref(region, image);
-        let result = line_tidy::tidy_lines(image, colours, diagonal, mask)?;
+        let result = line_tidy::tidy_lines(image, colours, method, mask)?;
         added.fetch_add(result.added, Ordering::Relaxed);
         removed.fetch_add(result.removed, Ordering::Relaxed);
         Ok(result
@@ -446,7 +446,7 @@ mod tests {
                 &mut doc,
                 &cells,
                 &[[0, 0, 0]],
-                line_tidy::Diagonal::Add,
+                line_tidy::Diagonal::Add.into(),
                 None,
                 &mut Progress::default(),
             )

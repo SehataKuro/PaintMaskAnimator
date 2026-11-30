@@ -905,11 +905,8 @@ pub fn tidy_with_tool(s: &mut Session, region: Option<Vec<u8>>) -> Result<Feedba
         )));
     }
     let region = region.or_else(|| selection_mask(s));
-    let diagonal = match settings.line_tidy_diagonal.as_deref() {
-        Some("add") => line_tidy::Diagonal::Add,
-        Some("remove") => line_tidy::Diagonal::Remove,
-        _ => line_tidy::Diagonal::Keep,
-    };
+    let method =
+        crate::edit_ops::band_options(settings.line_tidy_width, settings.line_tidy_strength);
     let cells = scope::scope_cells(doc, frame, layer, settings.dust_all_frames).map_err(err)?;
     let mut outcome = scope::TidyOutcome::default();
     s.edit_with(Some("線整え"), |doc, _| {
@@ -917,7 +914,7 @@ pub fn tidy_with_tool(s: &mut Session, region: Option<Vec<u8>>) -> Result<Feedba
             doc,
             &cells,
             &colours,
-            diagonal,
+            method.into(),
             region.as_deref(),
             &mut Progress::default(),
         )

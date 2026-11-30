@@ -6,6 +6,7 @@ const { invoke } = window.__TAURI__.core;
 import { el, openDialog, ask } from "./dialogs.js";
 import { notify } from "./tool_properties.js";
 import { tr } from "./i18n.js";
+import { toolStore } from "./tools.js";
 
 let applyRect = () => {};
 
@@ -71,14 +72,30 @@ async function tidyLines() {
   const summary = el("div", {});
   const picture = el("canvas", { style: { maxWidth: "640px", maxHeight: "480px", imageRendering: "pixelated" } });
   const note = el("div", { class: "sh-message", style: { maxWidth: "640px" } }, tr(
-    "段と段が角だけで接している所に1画素足して上下左右でつなぎ、線の側面から1画素だけ突き出た所と、段の重なりが厚くなった所の1画素を消します。線の先端・交差・直角の角は変えません。",
+    "線の中心線から、線の幅で描いた理想の帯へ近づけます。強さが弱いと大きく外れた所（離れた1画素、ふちの出っぱり・凹み、角の足し忘れ）だけ、強いと帯にほぼそのまま描き直します。線は上下左右でつながったまま保ち、鋭い角・入り抜き・分岐は変えません。",
   ));
-  const diagonal = el("select", {
-    title: tr("2×2の塊が角でつながった45°の線の直し方。足すと各行が同じ画素数で1列ずつずれる階段に、消すと1画素幅の45°の線になります。"),
-  });
-  for (const [label, value] of [[tr("足して太さをそろえる"), "add"], [tr("消して1画素幅にする"), "remove"], [tr("直さない"), ""]]) {
-    diagonal.append(el("option", { value }, label));
-  }
+  // スライダーと値の表示。値は次回も使えるように、OK でツールの設定へ覚える。
+  const slider = (min, max, value, text) => {
+    const input = el("input", { type: "range", min, max, step: 1, class: "pma-range", value });
+    const shown = el("span", {});
+    const show = () => (shown.textContent = text(Number(input.value)));
+    input.addEventListener("input", show);
+    input.value = value;
+    show();
+    return [input, shown];
+  };
+  // スライダーと値を1行に並べる。
+  const row = (input, shown) => {
+    input.style.flex = "1";
+    shown.style.minWidth = "4em";
+    return el("span", { style: { display: "flex", alignItems: "center", gap: "8px" } }, input, shown);
+  };
+  const [width, widthText] = slider(10, 30, info.width, (v) => `${(v / 10).toFixed(1)} px`);
+  const [strength, strengthText] = slider(0, 100, info.strength, (v) => String(v));
+  width.title = tr("理想の帯の太さ（1.0〜3.0px）。");
+  strength.title = tr("今の線を、理想の帯にどこまで近づけるか（0〜100）。");
+  const anti = el("input", { type: "checkbox" });
+  const antiLabel = el("label", { title: tr("整えた結果に簡易アンチ（ぼかし）をかけた見え方にします。撮影のアンチの目安で、本物の結果とは違います。") }, anti, " ", tr("アンチの見え方"));
   // (すべてのコマか, 選択範囲の中だけか)
   const scopes = [[false, false], [true, false], [false, true], [true, true]];
   const scope = el("select", {});
@@ -91,7 +108,7 @@ async function tidyLines() {
   else scope.title = tr("選択範囲を作ると、その中だけを整えられます。");
   const form = () => {
     const [allFrames, inSelection] = scopes[Number(scope.value)];
-    return { diagonal: diagonal.value || null, all_frames: allFrames, in_selection: inSelection };
+    return { width: Number(width.value), strength: Number(strength.value), all_frames: allFrames, in_selection: inSelection, anti: anti.checked };
   };
   let request = 0;
   const refresh = async () => {
@@ -101,7 +118,9 @@ async function tidyLines() {
     const head = new DataView(buffer, 0, 16);
     const [added, removed, w, h] = [0, 4, 8, 12].map((o) => head.getUint32(o, true));
     if (w && h) {
-      summary.textContent = tr("今のコマ：足す {added}px（赤）／消す {removed}px（青）", { added, removed });
+      summary.textContent = anti.checked
+        ? tr("今のコマ：足す {added}px／消す {removed}px（アンチの見え方）", { added, removed })
+        : tr("今のコマ：足す {added}px（赤）／消す {removed}px（青）", { added, removed });
       picture.width = w;
       picture.height = h;
       picture.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(buffer, 16, w * h * 4), w, h), 0, 0);
@@ -111,16 +130,21 @@ async function tidyLines() {
       picture.style.display = "none";
     }
   };
-  diagonal.addEventListener("change", refresh);
+  // スライダーは動かすたびに描き直す（重なった問い合わせは古いほうを捨てる）。
+  width.addEventListener("input", refresh);
+  strength.addEventListener("input", refresh);
+  anti.addEventListener("change", refresh);
   scope.addEventListener("change", refresh);
   const body = el("div", { style: { display: "flex", flexDirection: "column", gap: "8px" } },
     summary,
     picture,
     note,
     el("div", { class: "sh-form" },
-      el("span", { class: "sh-label" }, tr("2×2の45°の線")), diagonal,
+      el("span", { class: "sh-label" }, tr("線の幅")), row(width, widthText),
+      el("span", { class: "sh-label" }, tr("整えの強さ")), row(strength, strengthText),
       el("span", { class: "sh-label" }, tr("範囲")), scope,
     ),
+    antiLabel,
   );
   const result = openDialog({
     title: tr("線整え"),
@@ -132,7 +156,8 @@ async function tidyLines() {
   });
   refresh().catch((e) => notify(String(e)));
   if (!(await result)) return;
-  notify(await invoke("edit_tidy_apply", { form: form() }));
+  toolStore.set({ line_tidy_width: Number(width.value), line_tidy_strength: Number(strength.value) });
+  notify(await invoke("edit_tidy_apply", { form: { ...form(), anti: false } }));
 }
 
 const ACTIONS = {
