@@ -3,6 +3,8 @@
 //! Python 版 `line_tidy` の 4 つの規則（角だけで接する段をつなぐ・突き出た 1 画素を消す・
 //! 段の重なりが厚い所の 1 画素を消す・2×2 の塊が角でつながった 45° の線をそろえる）を
 //! 同じ順番で当てる。すべての画素を同時に判定するので、結果は走査の順番によらない。
+pub mod band;
+
 use super::{finish, MaskRef, PixelEdit};
 use crate::image::{Rect, RgbaImage};
 use crate::Error;
@@ -16,6 +18,27 @@ pub enum Diagonal {
     Remove,
     /// 直さない（`None`）。
     Keep,
+}
+
+/// 線整えのやり方。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Method {
+    /// 4 つの規則（Qt 版の線整え）。
+    Rules(Diagonal),
+    /// 理想の帯へ近づける（#111）。
+    Band(band::BandOptions),
+}
+
+impl From<Diagonal> for Method {
+    fn from(diagonal: Diagonal) -> Self {
+        Self::Rules(diagonal)
+    }
+}
+
+impl From<band::BandOptions> for Method {
+    fn from(options: band::BandOptions) -> Self {
+        Self::Band(options)
+    }
 }
 
 /// 行優先の真偽マスク。範囲外は偽。
@@ -428,9 +451,10 @@ pub fn tidy_lines_rgba(
     width: usize,
     height: usize,
     colours: &[[u8; 3]],
-    diagonal: Diagonal,
+    method: impl Into<Method>,
     region: Option<MaskRef<'_>>,
 ) -> TidyResult {
+    let method = method.into();
     let mut out = rgba.to_vec();
     let mut added = Mask::new(width, height);
     let mut removed = Mask::new(width, height);
@@ -448,7 +472,10 @@ pub fn tidy_lines_rgba(
         if !mask.any() {
             continue;
         }
-        let (mut add, mut remove) = tidy_mask(&mask, diagonal);
+        let (mut add, mut remove) = match method {
+            Method::Rules(diagonal) => tidy_mask(&mask, diagonal),
+            Method::Band(options) => band::band_tidy(&mask, options),
+        };
         // ほかの線の色の上には足さない（色トレス線と主線が接する所など）。
         let mut others = Mask::new(width, height);
         for &other in colours {
@@ -494,7 +521,7 @@ pub struct TidyEdit {
 pub fn tidy_lines(
     image: &RgbaImage,
     colours: &[[u8; 3]],
-    diagonal: Diagonal,
+    method: impl Into<Method>,
     region: Option<MaskRef<'_>>,
 ) -> Result<TidyEdit, Error> {
     if let Some(region) = region {
@@ -505,7 +532,7 @@ pub fn tidy_lines(
         image.width(),
         image.height(),
         colours,
-        diagonal,
+        method,
         region,
     );
     let (added, removed) = (result.added.count(), result.removed.count());
@@ -586,6 +613,9 @@ pub struct PreviewOptions {
     pub margin: usize,
     /// 拡大後の長辺の上限。
     pub limit: usize,
+    /// 足す・消す色の代わりに、整えた結果へ簡易アンチ（ぼかし）をかけた見え方にする。
+    /// 撮影のアンチの目安で、本物の結果とは違う。
+    pub anti: bool,
 }
 
 impl Default for PreviewOptions {
@@ -594,6 +624,7 @@ impl Default for PreviewOptions {
             scale: 8,
             margin: 6,
             limit: 480,
+            anti: false,
         }
     }
 }
@@ -602,7 +633,7 @@ impl Default for PreviewOptions {
 pub fn tidy_preview(
     image: &RgbaImage,
     colours: &[[u8; 3]],
-    diagonal: Diagonal,
+    method: impl Into<Method>,
     region: Option<MaskRef<'_>>,
     options: PreviewOptions,
 ) -> Result<Option<TidyPreview>, Error> {
@@ -611,7 +642,7 @@ pub fn tidy_preview(
     }
     let (width, height) = (image.width(), image.height());
     let rgba = image.rgba();
-    let result = tidy_lines_rgba(rgba, width, height, colours, diagonal, region);
+    let result = tidy_lines_rgba(rgba, width, height, colours, method, region);
     let changed = result.added.or(&result.removed);
     let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0, 0);
     for (index, _) in changed.values.iter().enumerate().filter(|(_, &v)| v) {
@@ -629,6 +660,34 @@ pub fn tidy_preview(
     let (x0, x1) = (x0.saturating_sub(margin), (x1 + margin + 1).min(width));
     let (cw, ch) = (x1 - x0, y1 - y0);
     let scale = options.scale.min(options.limit / cw.max(ch).max(1)).max(1);
+    let out = if options.anti {
+        anti_view(&result.rgba, width, (x0, y0, cw, ch), scale)
+    } else {
+        marked_view(rgba, &result, width, (x0, y0, cw, ch), scale)
+    };
+    Ok(Some(TidyPreview {
+        image: RgbaImage::from_rgba(cw * scale, ch * scale, &out)?,
+        crop: Rect {
+            x: x0,
+            y: y0,
+            width: cw,
+            height: ch,
+        },
+        scale,
+        added: result.added.count(),
+        removed: result.removed.count(),
+    }))
+}
+
+/// 元の絵に、足す画素を赤・消す画素を青で重ねて拡大する。
+fn marked_view(
+    rgba: &[u8],
+    result: &TidyResult,
+    width: usize,
+    (x0, y0, cw, ch): (usize, usize, usize, usize),
+    scale: usize,
+) -> Vec<u8> {
+    let (x1, y1) = (x0 + cw, y0 + ch);
     let mut out = Vec::with_capacity(cw * scale * ch * scale * 4);
     for y in y0..y1 {
         let mut row = Vec::with_capacity(cw * scale * 4);
@@ -657,23 +716,124 @@ pub fn tidy_preview(
             out.extend_from_slice(&row);
         }
     }
-    Ok(Some(TidyPreview {
-        image: RgbaImage::from_rgba(cw * scale, ch * scale, &out)?,
-        crop: Rect {
-            x: x0,
-            y: y0,
-            width: cw,
-            height: ch,
-        },
-        scale,
-        added: result.added.count(),
-        removed: result.removed.count(),
-    }))
+    out
+}
+
+/// 整えた絵を白の上に置き、1-2-1 のぼかしをかけて、なめらかに（双線形で）拡大する。
+fn anti_view(
+    rgba: &[u8],
+    width: usize,
+    (x0, y0, cw, ch): (usize, usize, usize, usize),
+    scale: usize,
+) -> Vec<u8> {
+    let height = rgba.len() / 4 / width.max(1);
+    let on_white = |x: usize, y: usize| -> [f32; 3] {
+        let i = (y * width + x) * 4;
+        let a = rgba[i + 3] as f32 / 255.0;
+        std::array::from_fn(|c| rgba[i + c] as f32 * a + 255.0 * (1.0 - a))
+    };
+    // 切り出した範囲を、まわりの画素も使ってぼかす。
+    let mut blurred = vec![[0f32; 3]; cw * ch];
+    for y in 0..ch {
+        for x in 0..cw {
+            let (gx, gy) = (x0 + x, y0 + y);
+            let mut sum = [0f32; 3];
+            let mut total = 0f32;
+            for dy in -1i64..=1 {
+                for dx in -1i64..=1 {
+                    let (nx, ny) = (gx as i64 + dx, gy as i64 + dy);
+                    if nx < 0 || ny < 0 || nx as usize >= width || ny as usize >= height {
+                        continue;
+                    }
+                    let w = ((2 - dx.abs()) * (2 - dy.abs())) as f32;
+                    let p = on_white(nx as usize, ny as usize);
+                    for c in 0..3 {
+                        sum[c] += p[c] * w;
+                    }
+                    total += w;
+                }
+            }
+            blurred[y * cw + x] = sum.map(|v| v / total);
+        }
+    }
+    let sample = |x: usize, y: usize| blurred[y.min(ch - 1) * cw + x.min(cw - 1)];
+    let (ow, oh) = (cw * scale, ch * scale);
+    let mut out = Vec::with_capacity(ow * oh * 4);
+    for oy in 0..oh {
+        let fy = ((oy as f32 + 0.5) / scale as f32 - 0.5).max(0.0);
+        let (y, ty) = (fy as usize, fy.fract());
+        for ox in 0..ow {
+            let fx = ((ox as f32 + 0.5) / scale as f32 - 0.5).max(0.0);
+            let (x, tx) = (fx as usize, fx.fract());
+            let (a, b) = (sample(x, y), sample(x + 1, y));
+            let (c, d) = (sample(x, y + 1), sample(x + 1, y + 1));
+            for k in 0..3 {
+                let top = a[k] + (b[k] - a[k]) * tx;
+                let bottom = c[k] + (d[k] - c[k]) * tx;
+                out.push((top + (bottom - top) * ty).round().clamp(0.0, 255.0) as u8);
+            }
+            out.push(255);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_anti_view_blurs_the_result_instead_of_marking_it() {
+        // 2px の横線に、1画素の出っぱり。帯で整えると消える。
+        let (w, h) = (30, 12);
+        let mut rgba = vec![0u8; w * h * 4];
+        let mut ink =
+            |x: usize, y: usize| rgba[(y * w + x) * 4..][..4].copy_from_slice(&[0, 0, 0, 255]);
+        for x in 2..28 {
+            ink(x, 5);
+            ink(x, 6);
+        }
+        ink(15, 4);
+        let image = RgbaImage::from_rgba(w, h, &rgba).unwrap();
+        let band = band::BandOptions {
+            width: 2.0,
+            strength: 50,
+        };
+        let marked = tidy_preview(&image, &[[0, 0, 0]], band, None, PreviewOptions::default())
+            .unwrap()
+            .unwrap();
+        let anti = tidy_preview(
+            &image,
+            &[[0, 0, 0]],
+            band,
+            None,
+            PreviewOptions {
+                anti: true,
+                ..PreviewOptions::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert!(marked.removed > 0);
+        assert_eq!(
+            (anti.image.width(), anti.image.height(), anti.removed),
+            (marked.image.width(), marked.image.height(), marked.removed)
+        );
+        let colours = |p: &TidyPreview| -> Vec<[u8; 4]> {
+            p.image
+                .rgba()
+                .chunks_exact(4)
+                .map(|c| [c[0], c[1], c[2], c[3]])
+                .collect()
+        };
+        let blue = [40, 90, 230, 255];
+        assert!(colours(&marked).contains(&blue));
+        let anti = colours(&anti);
+        assert!(!anti.contains(&blue));
+        // 灰色（白と黒の間）が出て、色みは無い。
+        assert!(anti.iter().any(|p| p[0] > 20 && p[0] < 235));
+        assert!(anti.iter().all(|p| p[0] == p[1] && p[1] == p[2]));
+    }
 
     fn mask(rows: &[&str]) -> Mask {
         let height = rows.len();

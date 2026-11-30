@@ -136,6 +136,7 @@ pub fn image_ops_tidy_preview(
         scale,
         margin,
         limit,
+        anti: false,
     };
     let preview = py
         .detach(|| line_tidy::tidy_preview(&image, &colours, diagonal, region, options))
