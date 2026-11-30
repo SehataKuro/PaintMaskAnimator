@@ -15,6 +15,7 @@
 
 // 描画色・カラーサークル・カラースライダー・使用色・カラーチャート（colors.rs）。
 mod colors;
+mod draw_mode; // 描画モード・描画範囲（issue #103）。
 mod export; // 書き出し（export.rs）。
 mod file_open; // OS から渡されたファイル（file_open.rs）。
 mod history;
@@ -441,6 +442,8 @@ fn main() {
             // ツール（tools.rs）。
             tools::tools_state,
             tools::tools_set,
+            tools::tool_draw_toggle_erase,
+            tools::tool_draw_hold,
             tools::tools_pressure_curve,
             tools::tool_lasso_fill,
             tools::tool_shape,

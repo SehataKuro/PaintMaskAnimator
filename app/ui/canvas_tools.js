@@ -7,7 +7,7 @@
 // - ブラシの線は app.js（筆圧の経路）が描く。ここはブラシ以外のツールと、ブラシの
 //   Shift＋クリックの直線、Ctrl＋Alt のドラッグでのサイズ変更を受け持つ。
 // - ツールのキー（P・G など）と、選択範囲・描画色のショートカット。
-import { toolStore, el, openDialog, selectTool, nextInGroup, groupOf, pickColor, holdKeys, refreshShortcuts } from "./tools.js";
+import { toolStore, el, openDialog, selectTool, nextInGroup, groupOf, pickColor, holdKeys, refreshShortcuts, drawBadge } from "./tools.js";
 import { toolFlags, notify, openPressureDialog } from "./tool_properties.js";
 // 塗りの操作（paint_ops.js）：バケツのなぞり塗り・串刺し塗り・色置換・線整え。
 import { bucketDown, bucketMove, bucketUp, skewerClick, replaceColor, dustApply } from "./paint_ops.js";
@@ -90,11 +90,13 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
   function showBrushCursor() {
     const s = settings();
     const t = effectiveTool();
+    // 描画モード・描画範囲が既定でないときは、カーソルに印を出す（#103）。
+    const badge = holdTool ? "" : drawBadge(toolStore.view);
     if (!hover || !s || !(t === "brush" || t === "line")) {
-      overlay.setCursor(null);
+      overlay.setCursor(hover && badge ? { x: hover.x, y: hover.y, radius: null, badge } : null);
       return;
     }
-    overlay.setCursor({ x: hover.x, y: hover.y, radius: (s.brush_size * viewer.zoom) / 2 });
+    overlay.setCursor({ x: hover.x, y: hover.y, radius: (s.brush_size * viewer.zoom) / 2, badge });
   }
 
   const toImage = (x, y) => {
@@ -635,6 +637,31 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
     selectTool(tool);
   }
 
+  // E：描画モードの消去の切り替え（#103）。ツールの一時切り替えが ON なら、長押しの間だけ
+  // 消去⇔通常を入れ替え、離したら戻す（描いている途中なら描き終わってから）。短く押したら切り替える。
+  let eraseHold = null;
+  function pressErase(source) {
+    if (eraseHold) return; // キーの自動リピート
+    const s = settings();
+    const fromKey = source === "key" && lastKey && performance.now() - lastKey.at < 500;
+    if (fromKey && s.tool_hold_enabled && toolStore.view?.draw_mode != null) {
+      eraseHold = { code: lastKey.code, at: performance.now() };
+      return invoke("tool_draw_hold", { active: true });
+    }
+    return invoke("tool_draw_toggle_erase");
+  }
+  function releaseErase(cancelled = false) {
+    const h = eraseHold;
+    eraseHold = null;
+    const long = cancelled || performance.now() - h.at >= settings().tool_hold_ms;
+    if (!long) {
+      invoke("tool_draw_hold", { active: false }).then(() => invoke("tool_draw_toggle_erase")).catch((e) => notify(String(e)));
+      return;
+    }
+    const revert = () => (active ? setTimeout(revert, 50) : invoke("tool_draw_hold", { active: false }).catch((e) => notify(String(e))));
+    revert();
+  }
+
   function brushStep(direction) {
     // 1段（約15%、最低 0.5px）。
     const current = settings().brush_size;
@@ -657,6 +684,7 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
       if (!DRAW_TOOLS.includes(s.tool)) patch.tool = s.background_color_tool;
       toolStore.set(patch);
     },
+    a_toggle_erase: (source) => pressErase(source),
     a_toggle_draw_background: () => {
       const s = settings();
       if (s.color_mode === "transparent") toolStore.set({ color_mode: ["main", "sub"].includes(previousColorMode) ? previousColorMode : "main" });
@@ -715,7 +743,7 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
     }
     const f = ACTIONS[id];
     if (!f) return false;
-    Promise.resolve(f()).catch((e) => notify(String(e)));
+    Promise.resolve(f(source)).catch((e) => notify(String(e)));
     return true;
   };
 
@@ -738,6 +766,7 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
       updateHold();
       return;
     }
+    if (eraseHold && e.code === eraseHold.code) releaseErase();
     if (toolHold && e.code === toolHold.code) {
       const h = toolHold;
       toolHold = null;
@@ -751,6 +780,7 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
   });
 
   window.addEventListener("blur", () => {
+    if (eraseHold) releaseErase(true);
     held.clear();
     spaceTap = null;
     updateHold();
