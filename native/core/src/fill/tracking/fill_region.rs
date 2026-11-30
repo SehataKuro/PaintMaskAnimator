@@ -58,7 +58,7 @@ pub struct TrackOutcome {
 fn target_kind(options: &PrepareOptions, reference: Category) -> TargetColor {
     match &options.target_color {
         TargetColor::All(_) => TargetColor::All(reference),
-        other => other.clone(),
+        other => *other,
     }
 }
 

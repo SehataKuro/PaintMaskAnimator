@@ -47,6 +47,52 @@ function keysOf(id) {
 }
 
 /// 押している間の操作のキー（a_hold_* → ["Shift", "Space"] など）。
+// ---- 描画モード・描画範囲（#103。Rust の draw_mode.rs） ----
+export const DRAW_MODE_TOOLS = ["brush", "shape", "line", "bucket", "lasso_fill", "skewer_fill"];
+/// 描画モードのプルダウン（区切りは見出し）。値は Rust の draw_mode と pma-core の BLEND_NAMES。
+export const DRAW_MODES = () => [
+  [tr("通常"), "normal"], [tr("消去"), "erase"],
+  [tr("暗くする"), null], [tr("乗算"), "multiply"], [tr("比較（暗）"), "darken"], [tr("焼き込みカラー"), "color_burn"], [tr("焼き込み（リニア）"), "linear_burn"],
+  [tr("明るくする"), null], [tr("スクリーン"), "screen"], [tr("比較（明）"), "lighten"], [tr("覆い焼きカラー"), "color_dodge"], [tr("加算（発光）"), "add"],
+  [tr("コントラスト"), null], [tr("オーバーレイ"), "overlay"], [tr("ソフトライト"), "soft_light"], [tr("ハードライト"), "hard_light"],
+  [tr("差をとる"), null], [tr("差の絶対値"), "difference"], [tr("除外"), "exclusion"], [tr("減算"), "subtract"], [tr("除算"), "divide"],
+  [tr("色の成分"), null], [tr("色相"), "hue"], [tr("彩度"), "saturation"], [tr("カラー"), "color"], [tr("輝度"), "luminosity"],
+];
+/// 描画範囲のプルダウン（バケツの対象色と同じ項目）。
+export const DRAW_RANGES = () => [
+  [tr("すべての色"), "all"], [tr("透明部分のみ"), "transparent"], [tr("透明に囲まれた部分"), "surrounded_by_transparent"],
+  [tr("黒部分のみ"), "black"], [tr("黒に囲まれた部分"), "surrounded_by_black"], [tr("白と透明部分のみ"), "white_transparent"],
+  [tr("白と透明に囲まれた部分"), "surrounded_by_white_transparent"], [tr("薄い半透明を透明扱い"), "faint_as_transparent"],
+  [tr("透明以外と内部の透明"), "opaque_and_inner_transparent"], [tr("透明以外は閉領域にも"), "transparent_and_closed_opaque"],
+];
+
+/// ツールの描画モード・描画範囲（今のツールは E の長押しを含む）。持たないツールは null。
+export function drawState(view, tool = view?.settings.tool) {
+  if (!view || !DRAW_MODE_TOOLS.includes(tool)) return null;
+  const o = view.settings.draw?.[tool] ?? {};
+  const mode = (tool === view.settings.tool ? view.draw_mode : null) ?? o.mode ?? "normal";
+  return { mode, range: o.range ?? "all" };
+}
+
+/// カーソル・ツールのアイコンに出す印（通常・すべての色なら空）。
+export function drawBadge(view, tool) {
+  const d = drawState(view, tool);
+  if (!d) return "";
+  let out = "";
+  if (d.mode === "erase") out += tr("消");
+  else if (d.mode !== "normal") out += tr("合");
+  if (d.range !== "all") out += tr("範");
+  return out;
+}
+
+/// 印の説明（ツールの説明に添える）。
+export function drawSummary(view, tool) {
+  const d = drawState(view, tool);
+  if (!d || (d.mode === "normal" && d.range === "all")) return "";
+  const name = (items, v) => items.find(([, value]) => value === v)?.[0] ?? v;
+  return tr("描画モード：{mode}／描画範囲：{range}", { mode: name(DRAW_MODES(), d.mode), range: name(DRAW_RANGES(), d.range) });
+}
+
 export function holdKeys() {
   const fallback = {
     a_hold_hand: ["Space"],
@@ -439,9 +485,11 @@ export function createToolsPanel() {
   }
 
   function tipFor(item) {
-    if (!item.group) return toolLabelWithKey(item.shown);
+    const summary = drawSummary(toolStore.view, item.shown);
+    const extra = summary ? `\n${summary}` : "";
+    if (!item.group) return toolLabelWithKey(item.shown) + extra;
     const names = item.members.map((m) => toolLabelWithKey(m)).join("、");
-    return tr("{tool}\n（もう一度押すか長押しで切り替え：{names}）", { tool: toolLabelWithKey(item.shown), names });
+    return tr("{tool}\n（もう一度押すか長押しで切り替え：{names}）", { tool: toolLabelWithKey(item.shown), names }) + extra;
   }
 
   function showGroupMenu(item, button) {
@@ -463,6 +511,9 @@ export function createToolsPanel() {
       const button = el("button", { type: "button", class: "pma-tool" });
       button.innerHTML = iconSvg(item.shown);
       if (item.group) button.classList.add("grouped");
+      // 描画モード・描画範囲が既定でないツールには小さな印（#103）。
+      const badge = drawBadge(view, item.shown);
+      if (badge) button.appendChild(el("span", { class: "pma-tool-badge", text: badge }));
       const active = item.members.includes(s.tool);
       if (active) button.classList.add("active");
       button.setAttribute("aria-label", toolLabel(item.shown));
