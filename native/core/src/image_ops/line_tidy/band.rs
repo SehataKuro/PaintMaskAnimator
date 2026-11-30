@@ -13,12 +13,15 @@
 //!    - 位置は、強さ 50 で理想どおり、それより弱いと大きくずれた所だけ動く。
 //!    - 太さは、強さに応じて「その所の太さ（なめらかにしたもの）」と線の幅のあいだを取る。
 //!      弱い・中くらいでは、ゆっくり変わる強弱が残る。強いと線の幅にそろう。
-//! 5. 守ること：端（入り抜き）・分岐・鋭い角のまわりは変えない。消すと線が途切れる画素は
-//!    残す。最後に、角だけで接する所へ1画素足して上下左右でつなぐ（足す側は中心線に近い方で、
-//!    1本の線の中でそろう）。
+//! 5. 交差・分岐（近い分岐点はひとまとめ）のまわりは、出ていく線を分岐の外の中心線から
+//!    まっすぐ延ばし、その帯（太さは 4. と同じく強さで決める）から外れた画素を消して、
+//!    墨溜まりを減らす。足すことはしない。近くを通る別の線は触らない。
+//! 6. 守ること：端（入り抜き）・鋭い角のまわりは変えない。分岐のまわりも 5. のほかは変えない。
+//!    消すと線が途切れる画素は残す。最後に、角だけで接する所へ1画素足して上下左右でつなぐ
+//!    （足す側は中心線に近い方で、1本の線の中でそろう）。
 
 use super::{spurs, Mask};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// 線整えの設定（スライダー2本）。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -163,6 +166,17 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
             target[i] = want[i];
         }
     }
+    // 交差・分岐のまわりの墨溜まりを減らす。
+    for junction in junctions(&skeleton, &base, &paths, guard) {
+        trim_junction(
+            &junction,
+            &base,
+            &skeleton,
+            &mut target,
+            line_width,
+            strength,
+        );
+    }
 
     // 寄せたあとに残った、側面の1画素の出っぱり（向きの切り替わる所に出やすい）と、
     // 寄せたことで線から離れた小さな点も消す。
@@ -174,7 +188,7 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
         }
     }
 
-    // 5. 消すと途切れる画素は残す。
+    // 6. 消すと途切れる画素は残す。
     for y in 0..height as i32 {
         for x in 0..width as i32 {
             let i = y as usize * width + x as usize;
@@ -187,6 +201,240 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
 
     let target = Mask::from_values(width, height, target);
     (target.and_not(mask), mask.and_not(&target))
+}
+
+/// 交差・分岐（近くの分岐点はひとまとめ）と、そこから出る線の向き。
+struct Junction {
+    /// 墨溜まりを減らす範囲（分岐点のまわり）。
+    zone: Vec<P>,
+    /// この分岐につながる中心線の画素。
+    own: HashSet<P>,
+    /// 出ていく線。
+    arms: Vec<Arm>,
+}
+
+type Segment = ((f32, f32), (f32, f32));
+
+/// 分岐から出ていく線。
+struct Arm {
+    /// 分岐の外の線の中心から、分岐の中心までまっすぐ延ばした線分。
+    segment: Segment,
+    /// 分岐の外での線の太さ（列を寄せるときと同じ向きに数える）。
+    thickness: f32,
+    /// 線分からの距離を、その向きに数えた距離へ直す倍率。
+    scale: f32,
+}
+
+fn junctions(skeleton: &Mask, base: &Mask, paths: &[Path], guard: i32) -> Vec<Junction> {
+    let lines = Grid { mask: base };
+    let grid = Grid { mask: skeleton };
+    let degree = |p: P| {
+        RING.iter()
+            .filter(|(dx, dy)| grid.on((p.0 + dx, p.1 + dy)))
+            .count()
+    };
+    let mut nodes: Vec<P> = Vec::new();
+    for y in 0..skeleton.height as i32 {
+        for x in 0..skeleton.width as i32 {
+            if grid.on((x, y)) && degree((x, y)) >= 3 {
+                nodes.push((x, y));
+            }
+        }
+    }
+    // 近い分岐点（X 字の交差は、細線化で2つの Y 字に分かれる）をまとめる。
+    let near = |a: P, b: P, r: i32| (a.0 - b.0).pow(2) + (a.1 - b.1).pow(2) <= r * r;
+    let mut group: Vec<usize> = (0..nodes.len()).collect();
+    fn root(group: &mut [usize], i: usize) -> usize {
+        let mut i = i;
+        while group[i] != i {
+            group[i] = group[group[i]];
+            i = group[i];
+        }
+        i
+    }
+    for a in 0..nodes.len() {
+        for b in a + 1..nodes.len() {
+            if near(nodes[a], nodes[b], 2 * guard) {
+                let (ra, rb) = (root(&mut group, a), root(&mut group, b));
+                group[ra] = rb;
+            }
+        }
+    }
+    let node_set: HashSet<P> = nodes.iter().copied().collect();
+    let mut clusters: HashMap<usize, Vec<P>> = HashMap::new();
+    for (i, &node) in nodes.iter().enumerate() {
+        let r = root(&mut group, i);
+        clusters.entry(r).or_default().push(node);
+    }
+
+    let radius = guard + 2;
+    let mut out = Vec::new();
+    'cluster: for members in clusters.into_values() {
+        let inside = |p: P, r: i32| members.iter().any(|&n| near(p, n, r));
+        let count = members.len() as f32;
+        let centre = (
+            members.iter().map(|p| p.0 as f32).sum::<f32>() / count,
+            members.iter().map(|p| p.1 as f32).sum::<f32>() / count,
+        );
+        let mut arms = Vec::new();
+        let mut own = HashSet::new();
+        for path in paths.iter().filter(|p| !p.closed && p.points.len() >= 2) {
+            let ends = [path.points[0], *path.points.last().unwrap()];
+            for (k, &end) in ends.iter().enumerate() {
+                if !members.contains(&end) {
+                    continue;
+                }
+                let walk: Vec<P> = if k == 0 {
+                    path.points.clone()
+                } else {
+                    path.points.iter().rev().copied().collect()
+                };
+                own.extend(walk.iter().copied().filter(|&p| inside(p, radius + 3)));
+                let outside: Vec<P> = walk
+                    .iter()
+                    .copied()
+                    .skip_while(|&p| inside(p, radius))
+                    .take(24)
+                    .collect();
+                if outside.len() < 3 {
+                    // 分岐のすぐ近くで終わる線（短い枝・入り抜き）。その分岐は変えない。
+                    let other = walk[walk.len() - 1];
+                    if !node_set.contains(&other) {
+                        continue 'cluster;
+                    }
+                    continue;
+                }
+                // 列を寄せるときと同じ向き（ゆるい線は縦、急な線は横）に、線の画素の続きを数える。
+                let (first, last) = (outside[0], outside[outside.len() - 1]);
+                let vertical = (first.0 - last.0).abs() >= (first.1 - last.1).abs();
+                let runs: Vec<((f32, f32), f32)> = outside
+                    .iter()
+                    .filter_map(|&p| {
+                        let (u, c) = if vertical { (p.0, p.1) } else { (p.1, p.0) };
+                        let (lo, hi) = run_near(&lines, vertical, u, c as f32, 1.0)?;
+                        let mid = (lo + hi) as f32 / 2.0;
+                        let centre = if vertical {
+                            (u as f32, mid)
+                        } else {
+                            (mid, u as f32)
+                        };
+                        Some((centre, (hi - lo + 1) as f32))
+                    })
+                    .collect();
+                if runs.len() < 3 {
+                    continue;
+                }
+                let n = runs.len() as f32;
+                let thickness = runs.iter().map(|r| r.1).sum::<f32>() / n;
+                let mean = (
+                    runs.iter().map(|r| r.0 .0).sum::<f32>() / n,
+                    runs.iter().map(|r| r.0 .1).sum::<f32>() / n,
+                );
+                // 線の中心の並びに、いちばん合う向き（主成分）。分岐から外へ向ける。
+                let (mut sxx, mut sxy, mut syy) = (0.0f32, 0.0f32, 0.0f32);
+                for ((x, y), _) in &runs {
+                    let (dx, dy) = (x - mean.0, y - mean.1);
+                    sxx += dx * dx;
+                    sxy += dx * dy;
+                    syy += dy * dy;
+                }
+                let angle = 0.5 * (2.0 * sxy).atan2(sxx - syy);
+                let mut dir = (angle.cos(), angle.sin());
+                let out_way = ((last.0 - first.0) as f32, (last.1 - first.1) as f32);
+                if dir.0 * out_way.0 + dir.1 * out_way.1 < 0.0 {
+                    dir = (-dir.0, -dir.1);
+                }
+                // 外の端から、分岐の中心を線へ落とした所まで。
+                let to_centre = (centre.0 - mean.0) * dir.0 + (centre.1 - mean.1) * dir.1;
+                let to_far = (last.0 as f32 - mean.0) * dir.0 + (last.1 as f32 - mean.1) * dir.1;
+                let far = (mean.0 + dir.0 * to_far, mean.1 + dir.1 * to_far);
+                let to = (mean.0 + dir.0 * to_centre, mean.1 + dir.1 * to_centre);
+                // 縦（横）に数えた距離へ直す。
+                let scale = 1.0 / dir.0.abs().max(dir.1.abs()).max(1e-3);
+                arms.push(Arm {
+                    segment: (far, to),
+                    thickness,
+                    scale,
+                });
+            }
+        }
+        if arms.len() < 2 {
+            continue;
+        }
+        let mut zone = Vec::new();
+        let (x0, x1) = (
+            members.iter().map(|p| p.0).min().unwrap() - radius,
+            members.iter().map(|p| p.0).max().unwrap() + radius,
+        );
+        let (y0, y1) = (
+            members.iter().map(|p| p.1).min().unwrap() - radius,
+            members.iter().map(|p| p.1).max().unwrap() + radius,
+        );
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                if index(skeleton, (x, y)).is_some() && inside((x, y), radius) {
+                    zone.push((x, y));
+                }
+            }
+        }
+        out.push(Junction { zone, own, arms });
+    }
+    out
+}
+
+fn segment_distance(p: (f32, f32), (a, b): Segment) -> f32 {
+    let (vx, vy) = (b.0 - a.0, b.1 - a.1);
+    let (wx, wy) = (p.0 - a.0, p.1 - a.1);
+    let t = ((wx * vx + wy * vy) / (vx * vx + vy * vy).max(1e-6)).clamp(0.0, 1.0);
+    (wx - vx * t).hypot(wy - vy * t)
+}
+
+/// 分岐のまわりで、出ていく線をまっすぐ延ばした帯から外れた画素（墨溜まり）を消す。
+/// 足すことはしない。ほかの線の画素（いちばん近い中心線がこの分岐のものでない）は触らない。
+fn trim_junction(
+    junction: &Junction,
+    base: &Mask,
+    skeleton: &Mask,
+    target: &mut [bool],
+    line_width: f32,
+    strength: f32,
+) {
+    // 残す帯の太さは、列を寄せるときと同じく、その線の太さと線の幅のあいだを強さで取る。
+    // 強さ 50 より弱いと、外れの小さい画素は残す。
+    let slack = 0.2 + (1.0 - (strength * 2.0).min(1.0));
+    let reach = (line_width.ceil() as i32) + 6;
+    for &p in &junction.zone {
+        let Some(i) = index(base, p) else { continue };
+        if !base.values[i] {
+            continue;
+        }
+        let q = (p.0 as f32, p.1 as f32);
+        let inside = junction.arms.iter().any(|arm| {
+            let width = arm.thickness + (line_width - arm.thickness) * strength;
+            segment_distance(q, arm.segment) * arm.scale <= width / 2.0 + slack
+        });
+        if inside {
+            continue;
+        }
+        // いちばん近い中心線の画素が、この分岐のものか。
+        let mut best = (i32::MAX, false);
+        for dy in -reach..=reach {
+            for dx in -reach..=reach {
+                let s = (p.0 + dx, p.1 + dy);
+                let d = dx * dx + dy * dy;
+                if d >= best.0 {
+                    continue;
+                }
+                let Some(si) = index(base, s) else { continue };
+                if skeleton.values[si] {
+                    best = (d, junction.own.contains(&s));
+                }
+            }
+        }
+        if best.1 {
+            target[i] = false;
+        }
+    }
 }
 
 /// 8 近傍でつながった `limit` 画素以下のかたまり（離れた点）。
@@ -958,5 +1206,108 @@ mod tests {
         let out = apply(&m, &band_tidy(&m, BandOptions::default()));
         assert!(out.values[5 * 30 + 24], "{}", rows(&out).join("\n"));
         assert_eq!(components4(&out), 1);
+    }
+    /// 線分 a–b からの距離が `half` 以内の画素を塗る。
+    fn stroke(m: &mut Mask, a: (f32, f32), b: (f32, f32), half: f32) {
+        for y in 0..m.height {
+            for x in 0..m.width {
+                if segment_distance((x as f32, y as f32), (a, b)) <= half {
+                    m.values[y * m.width + x] = true;
+                }
+            }
+        }
+    }
+
+    /// 2本の線の両方に `pool` 以内の画素（交わる所の墨溜まり）も塗る。
+    fn pooled(lines: &[Segment], pool: f32) -> Mask {
+        let mut m = Mask::new(48, 48);
+        for &(a, b) in lines {
+            stroke(&mut m, a, b, 0.8);
+        }
+        for y in 0..48 {
+            for x in 0..48 {
+                let q = (x as f32, y as f32);
+                let close = lines
+                    .iter()
+                    .filter(|&&l| segment_distance(q, l) <= pool)
+                    .count();
+                if close >= 2 {
+                    m.values[y * 48 + x] = true;
+                }
+            }
+        }
+        m
+    }
+
+    /// 交わる所のまわり（半径 `r`）の画素の数。
+    fn around(m: &Mask, c: (i32, i32), r: i32) -> usize {
+        let mut n = 0;
+        for y in c.1 - r..=c.1 + r {
+            for x in c.0 - r..=c.0 + r {
+                if (x - c.0).pow(2) + (y - c.1).pow(2) <= r * r && m.at(y as isize, x as isize) {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn ink_pooled_at_a_crossing_is_reduced() {
+        let lines = [((4.0, 10.0), (44.0, 30.0)), ((10.0, 44.0), (34.0, 4.0))];
+        let m = pooled(&lines, 2.6);
+        let clean = pooled(&lines, 0.0);
+        let out = apply(&m, &band_tidy(&m, BandOptions::default()));
+        // 交点は (≈23.6, ≈19.8)。
+        let (before, after, ideal) = (
+            around(&m, (24, 20), 4),
+            around(&out, (24, 20), 4),
+            around(&clean, (24, 20), 4),
+        );
+        assert!(
+            // 余分の半分以上が減る。
+            (before - after) * 2 >= before - ideal,
+            "before {before}, after {after}, ideal {ideal}\n{}",
+            rows(&out).join("\n")
+        );
+        assert_eq!(components4(&out), 1, "{}", rows(&out).join("\n"));
+    }
+
+    #[test]
+    fn ink_pooled_at_a_t_junction_is_reduced() {
+        let lines = [((4.0, 12.0), (44.0, 12.0)), ((24.0, 12.0), (24.0, 44.0))];
+        let m = pooled(&lines, 2.6);
+        let clean = pooled(&lines, 0.0);
+        let out = apply(&m, &band_tidy(&m, BandOptions::default()));
+        let (before, after, ideal) = (
+            around(&m, (24, 13), 4),
+            around(&out, (24, 13), 4),
+            around(&clean, (24, 13), 4),
+        );
+        assert!(
+            // 余分の半分以上が減る。
+            (before - after) * 2 >= before - ideal,
+            "before {before}, after {after}, ideal {ideal}\n{}",
+            rows(&out).join("\n")
+        );
+        assert_eq!(components4(&out), 1, "{}", rows(&out).join("\n"));
+    }
+
+    #[test]
+    fn a_separate_line_next_to_a_junction_is_kept() {
+        // T 字の墨溜まりのすぐ上を、1画素あけて通る別の線（つながっていない）は消さない。
+        let lines = [((4.0, 12.0), (44.0, 12.0)), ((24.0, 12.0), (24.0, 44.0))];
+        let mut m = pooled(&lines, 2.6);
+        for y in 0..10 {
+            for x in 0..48 {
+                m.values[y * 48 + x] = false;
+            }
+        }
+        for x in 4..44 {
+            m.values[8 * 48 + x] = true;
+        }
+        let out = apply(&m, &band_tidy(&m, BandOptions::default()));
+        let kept = (4..44).filter(|&x| out.values[8 * 48 + x]).count();
+        assert_eq!(kept, 40, "{}", rows(&out).join("\n"));
     }
 }
