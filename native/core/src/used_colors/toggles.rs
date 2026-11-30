@@ -279,6 +279,30 @@ impl UsedColors {
         self.edit("マスクを全体ON", |s| s.locked.clear()).1
     }
 
+    // ---- 実線（#114） ---------------------------------------------------------
+
+    /// 実線として登録する（`on`）・外す。背景は実線にできない。
+    pub fn set_lines(&mut self, colors: &[Rgb], on: bool) -> Option<Recorded> {
+        let label = if on {
+            "実線として登録"
+        } else {
+            "実線の登録を解除"
+        };
+        self.edit(label, |s| {
+            for &rgb in colors {
+                if rgb == BACKGROUND || !s.contains(rgb) {
+                    continue;
+                }
+                if on {
+                    s.lines.insert(rgb);
+                } else {
+                    s.lines.remove(&rgb);
+                }
+            }
+        })
+        .1
+    }
+
     // ---- 置換色 -------------------------------------------------------------
 
     /// 置き換えの対象（`_replace_targets`）：選択した色のうち背景以外。

@@ -14,6 +14,7 @@
 //!   いれば書かない。
 //! - 知らせは `paint-status` の事件で送る（画面は下の帯に出す）。
 
+use crate::draw_mode::Plan;
 use crate::i18n::{t, tf};
 use crate::session::{current_index, pack_rect, Session, Shared};
 use crate::tools::{drawing_label, Settings};
@@ -52,6 +53,8 @@ const WHITE: Rgb = [255, 255, 255];
 pub struct PaintState {
     drag: Option<Drag>,
     skewer: Option<Box<SkewerFill>>,
+    /// 串刺し塗りに当てる描画モード（塗り始めに決める。draw_mode.rs）。
+    skewer_plan: Plan,
     /// 使用色パネルで選んでいる色（ゴミ取りの「選択色を対象」・線整え・MainLineRepaint が
     /// 使う）。colors.rs の sync が使用色パネルの選択から写す。
     pub used_selection: Vec<Rgb>,
@@ -69,6 +72,7 @@ impl PaintState {
     pub fn reset(&mut self) {
         self.drag = None;
         self.skewer = None;
+        self.skewer_plan = Plan::default();
         self.findings.clear();
     }
 }
@@ -77,6 +81,65 @@ struct Drag {
     drag: BucketDrag,
     /// 押す前の文書（離したときに履歴へ積む）。
     before: Document,
+    /// 描画モード（押したときに決める。draw_mode.rs）：塗る色と、書いたあとに当てるもの。
+    paint: PaintSettings,
+    plan: Plan,
+}
+
+// ---------------------------------------------------------------------------
+// 描画モード・描画範囲（issue #103、draw_mode.rs）
+// ---------------------------------------------------------------------------
+
+/// 塗った矩形に描画モード・描画範囲を当てて書き直す。`before` は塗る前の絵全体、`mask` は
+/// そこから決めた描画範囲。書いた色（白の消しゴムを除く）を返す。
+fn draw_after(
+    doc: &mut Document,
+    plan: &Plan,
+    (frame, layer): (usize, usize),
+    before: &RgbaImage,
+    mask: Option<&[u8]>,
+    rect: Rect,
+) -> Result<Vec<Rgb>, String> {
+    let now = bucket::position_image(doc, frame, layer).map_err(err)?;
+    let after = now.copy_rgba_rect(rect).map_err(err)?;
+    let base = before.copy_rgba_rect(rect).map_err(err)?;
+    let out = plan.filter(&base, &after, rect, before.width(), mask);
+    doc.write_drawing_patch_with_content(frame, layer, rect, &out, true)
+        .map_err(err)?;
+    let mut colors = Vec::new();
+    for (o, b) in out.chunks_exact(4).zip(base.chunks_exact(4)) {
+        let rgb = [o[0], o[1], o[2]];
+        if o != b && o[3] != 0 && rgb != WHITE && !colors.contains(&rgb) {
+            colors.push(rgb);
+        }
+    }
+    colors.sort_unstable();
+    Ok(colors)
+}
+
+/// バケツの1回分（押した・なぞった）に描画モードを当てる。`before` はその回の前の絵
+/// （バケツは1か所塗るたびに最新の絵で範囲を決める）。
+fn draw_bucket_edits(
+    doc: &mut Document,
+    plan: &Plan,
+    before: &RgbaImage,
+    edits: &mut [bucket::BucketEdit],
+) -> Result<(), String> {
+    if plan.is_identity() {
+        return Ok(());
+    }
+    let mask = plan.range_mask(before);
+    for edit in edits {
+        edit.written_colors = draw_after(
+            doc,
+            plan,
+            (edit.frame, edit.layer),
+            before,
+            mask.as_deref(),
+            edit.rect,
+        )?;
+    }
+    Ok(())
 }
 
 /// 時間の表示（Qt の `time_display.frame_position`）。
@@ -283,12 +346,18 @@ pub fn bucket_begin(s: &mut Session, x: f64, y: f64, shift: bool) -> Result<Feed
     let (frame, layer) = current_index(doc);
     let before = doc.clone();
     let settings = bucket_settings(&s.tools.settings, shift, &s.tools.paint.replacements);
-    let paint = paint_settings(&s.tools.settings);
+    // 描画モード（draw_mode.rs）：塗る色を替え、塗ったあとに合成・描画範囲を当てる。
+    let image = bucket::position_image(doc, frame, layer).map_err(err)?;
+    let (painted, plan) = crate::draw_mode::prepare(&s.tools, "bucket", &[&image]);
+    let paint = paint_settings(&painted);
     let selection = selection_mask(s);
     let mut started = None;
     s.edit_with(None, |doc, _| {
-        let result = BucketDrag::begin(doc, frame, layer, settings, paint, selection, (x, y))
+        let mut result = BucketDrag::begin(doc, frame, layer, settings, paint, selection, (x, y))
             .map_err(err)?;
+        if let Some((_, step)) = &mut result {
+            draw_bucket_edits(doc, &plan, &image, &mut step.edits)?;
+        }
         let changed = result
             .as_ref()
             .is_some_and(|(_, step)| !step.edits.is_empty());
@@ -304,7 +373,12 @@ pub fn bucket_begin(s: &mut Session, x: f64, y: f64, shift: bool) -> Result<Feed
         }
     }
     collect_edits(s, &mut feedback, step.edits);
-    s.tools.paint.drag = Some(Drag { drag, before });
+    s.tools.paint.drag = Some(Drag {
+        drag,
+        before,
+        paint,
+        plan,
+    });
     Ok(feedback)
 }
 
@@ -331,11 +405,20 @@ pub fn bucket_extend(s: &mut Session, x: f64, y: f64, shift: bool) -> Result<Fee
     };
     drag.drag.set_settings(
         bucket_settings(&s.tools.settings, shift, &s.tools.paint.replacements),
-        paint_settings(&s.tools.settings),
+        drag.paint,
     );
     let mut edits = Vec::new();
     let result = s.edit_with(None, |doc, _| {
-        let step = drag.drag.extend(doc, (x, y)).map_err(err)?;
+        let (frame, layer) = drag.drag.target();
+        let image = if drag.plan.is_identity() {
+            None
+        } else {
+            Some(bucket::position_image(doc, frame, layer).map_err(err)?)
+        };
+        let mut step = drag.drag.extend(doc, (x, y)).map_err(err)?;
+        if let Some(image) = &image {
+            draw_bucket_edits(doc, &drag.plan, image, &mut step.edits)?;
+        }
         let changed = !step.edits.is_empty();
         edits = step.edits;
         Ok(((), changed))
@@ -450,7 +533,15 @@ pub fn skewer_click(
     let doc = document(s)?;
     let (frame, layer) = current_index(doc);
     let settings = bucket_settings(&s.tools.settings, shift, &s.tools.paint.replacements);
-    let paint = paint_settings(&s.tools.settings);
+    // 描画モード（draw_mode.rs）：目印の色は、このレイヤーのどのコマの絵にも無い色にする。
+    let images: Vec<RgbaImage> = (0..doc.frame_order().len())
+        .filter_map(|f| bucket::position_image(doc, f, layer).ok())
+        .collect();
+    let refs: Vec<&RgbaImage> = images.iter().collect();
+    let (painted, plan) = crate::draw_mode::prepare(&s.tools, "skewer_fill", &refs);
+    let paint = paint_settings(&painted);
+    s.tools.paint.skewer_plan = plan;
+    let doc = document(s)?;
     let start = SkewerFill::start(
         doc,
         frame,
@@ -524,8 +615,37 @@ fn skewer_status(
 fn skewer_apply(s: &mut Session, skewer: SkewerFill) -> Result<String, String> {
     let origin = skewer.origin_frame();
     let mut applied = None;
+    let plan = std::mem::take(&mut s.tools.paint.skewer_plan);
     s.edit_with(Some("串刺し塗り"), |doc, _| {
-        let result = skewer.apply(doc).map_err(err)?;
+        let mut result = skewer.apply(doc).map_err(err)?;
+        if let SkewerApplied::Done {
+            writes,
+            written_colors,
+            ..
+        } = &mut result
+        {
+            if !plan.is_identity() {
+                let mut colors = Vec::new();
+                for write in writes.iter() {
+                    let (frame, layer) = write.cell;
+                    // 塗る前の絵：今の絵に、書く前の画素を戻したもの。
+                    let mut before = bucket::position_image(doc, frame, layer).map_err(err)?;
+                    before.write_rgba(write.rect, &write.before).map_err(err)?;
+                    let mask = plan.range_mask(&before);
+                    colors.extend(draw_after(
+                        doc,
+                        &plan,
+                        (frame, layer),
+                        &before,
+                        mask.as_deref(),
+                        write.rect,
+                    )?);
+                }
+                colors.sort_unstable();
+                colors.dedup();
+                *written_colors = colors;
+            }
+        }
         let changed = matches!(&result, SkewerApplied::Done { writes, .. } if !writes.is_empty());
         applied = Some(result);
         Ok(((), changed))

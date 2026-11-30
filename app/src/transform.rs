@@ -149,11 +149,22 @@ pub struct Outcome {
     pub message: Option<String>,
 }
 
+/// 線として守る色：使用色パネルで選んだ色と、実線として登録した色（#114）。
+fn line_colors(s: &Session) -> Vec<[u8; 3]> {
+    let mut colors = s.tools.paint.used_selection.clone();
+    for (r, g, b) in s.colors.palette.line_colors() {
+        if !colors.contains(&[r, g, b]) {
+            colors.push([r, g, b]);
+        }
+    }
+    colors
+}
+
 fn options(s: &Session) -> TransformOptions {
     let settings = &s.tools.settings;
     TransformOptions {
         quality: settings.transform_quality,
-        line_colors: s.tools.paint.used_selection.clone(),
+        line_colors: line_colors(s),
         line_threshold: settings.transform_line_width.clamp(1, 254) as u8,
         mesh_cols: settings.transform_mesh_x.clamp(2, 12) as usize,
         mesh_rows: settings.transform_mesh_y.clamp(2, 12) as usize,
@@ -429,7 +440,7 @@ pub fn set_mesh_grid(s: &mut Session, cols: usize, rows: usize) {
 /// クオリティ変形の切り替え（`set_transform_quality`）。変形中なら、今の使用色の選択で
 /// 色の番号を作り直して描き直す。
 pub fn set_quality(s: &mut Session, quality: bool) {
-    let colors = s.tools.paint.used_selection.clone();
+    let colors = line_colors(s);
     if let Some(t) = s.tools.transform.as_mut() {
         t.line_colors = colors.len();
         t.session.set_quality(quality, colors);
@@ -772,7 +783,7 @@ fn new_tween_id() -> String {
 pub fn commit_tween(s: &mut Session) -> Result<String, String> {
     // 始めたあとにクオリティ・使用色を変えた場合も、確定するときの設定を使う。
     let quality = s.tools.settings.transform_quality;
-    let colors = s.tools.paint.used_selection.clone();
+    let colors = line_colors(s);
     let not_ready = || i18n::t("変形情報を取得できないため、トゥイーンを確定できません。");
     let Some(t) = s.tools.transform.as_mut() else {
         return Err(not_ready());

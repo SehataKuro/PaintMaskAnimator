@@ -132,10 +132,15 @@ export function createUsedColorsPanel() {
 
   function panelMenu() {
     const has = (view?.replacement_count ?? 0) > 0;
+    const picked = (view?.rows ?? []).find((r) => r.kind === "color" && r.selected && !r.background);
     return [
       { label: tr("色の選択をすべて解除"), disabled: !view?.selected_count, action: () => paletteOp({ op: "clear_selection" }) },
       { label: tr("すべての色を表示"), action: () => paletteOp({ op: "show_all" }) },
       { label: tr("すべての色の保護を外す"), action: () => paletteOp({ op: "unlock_all" }) },
+      "-",
+      // 実線の登録（#114）。選択した色すべてに。
+      { label: tr("選択した色を実線として登録"), disabled: !picked, action: () => paletteOp({ op: "set_solid", rgb: picked.rgb, on: true }) },
+      { label: tr("選択した色の実線の登録を解除"), disabled: !picked, action: () => paletteOp({ op: "set_solid", rgb: picked.rgb, on: false }) },
       "-",
       { label: tr("置換色を保存…"), disabled: !has, action: () => replacementSave() },
       { label: tr("置換色を読み込む…"), action: () => replacementLoad() },
@@ -241,7 +246,11 @@ export function createUsedColorsPanel() {
     const code = row.background ? tr("背景 {code}", { code: row.code }) : row.children ? tr("{code}（親・{count}）", { code: row.code, count: row.children }) : row.code;
     const swatchEl = el("span", { class: "cu-swatch" });
     swatchEl.style.background = row.hex;
-    const source = el("span", { class: "cu-source" }, swatchEl, el("span", { class: "cu-code" }, code));
+    // 実線として登録した色（#114）は、色見本と色の番号のあいだに小さな印を出す。
+    const solidMark = row.solid
+      ? el("span", { class: "cu-solid", title: tr("実線として登録した色です。消しても、線の下の塗りで埋まります。") }, tr("実"))
+      : null;
+    const source = el("span", { class: "cu-source" }, swatchEl, solidMark, el("span", { class: "cu-code" }, code));
     if (replaceMode && !row.background) {
       const rep = el("span", {
         class: `cu-swatch cu-replacement${row.replacement ? "" : " unset"}`,
@@ -475,8 +484,19 @@ export function createUsedColorsPanel() {
     const items = [mainColor, "-"];
     items.push({
       label: sources.length <= 1 ? tr("この色を消す") : tr("選択した{count}色を消す", { count: sources.length }),
-      title: tr("選択した使用色を #FFFFFF へ統合します。"),
+      title: sources.some((r) => r.solid)
+        ? tr("選択した使用色を消します。実線の色は、線の下の塗りで埋めます。")
+        : tr("選択した使用色を #FFFFFF へ統合します。"),
       action: () => paletteOp({ op: "delete", rgb: row.rgb }),
+    });
+    // 実線の登録（#114）。選択の中で右クリックしたら選択した色すべて。
+    const solidOn = !sources.every((r) => r.solid);
+    items.push({
+      label: solidOn
+        ? (sources.length <= 1 ? tr("実線として登録") : tr("選択した{count}色を実線として登録", { count: sources.length }))
+        : (sources.length <= 1 ? tr("実線の登録を解除") : tr("選択した{count}色の実線の登録を解除", { count: sources.length })),
+      title: tr("実線の色は、消しても白抜けにならず線の下の塗りで埋まります。変形のときも線として守ります。"),
+      action: () => paletteOp({ op: "set_solid", rgb: row.rgb, on: solidOn }),
     });
     if (inSelection && selected.length >= 2) {
       items.push({

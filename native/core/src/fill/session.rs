@@ -223,7 +223,7 @@ impl<R: AsRef<[u8]>, M: std::ops::Deref<Target = [u8]>> BucketState<R, M> {
         let (w, h) = (self.width, self.height);
         let kind = match self.options.target_color {
             TargetColor::All(_) => TargetColor::All(category),
-            ref other => other.clone(),
+            ref other => *other,
         };
         let mut target = fill_target_mask(self.rgba.as_ref(), w, h, kind);
         if let Some(s) = selection {
@@ -456,7 +456,7 @@ impl<R: AsRef<[u8]>, M: std::ops::Deref<Target = [u8]>> BucketState<R, M> {
         let seed = (y * self.width + x) * 4;
         let kind = match self.options.target_color {
             TargetColor::All(_) => TargetColor::All(category),
-            ref other => other.clone(),
+            ref other => *other,
         };
         if fill_target_mask(&self.rgba.as_ref()[seed..seed + 4], 1, 1, kind).first() == Some(&0) {
             return Ok(LocalOutcome {

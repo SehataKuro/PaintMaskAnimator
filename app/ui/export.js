@@ -382,7 +382,7 @@ async function copyTimeRemap() {
 // ---------------------------------------------------------------------------
 
 const CUT_FOLDER_KEY_VALUES = ["title", "scene", "episode", "cut"];
-const FIELD_IDS = ["title", "scene", "episode", "cut", "cell", "number"];
+const FIELD_IDS = ["title", "scene", "episode", "cut", "cell", "number", "retake"];
 const CEL_FIELDS = ["cell", "number"];
 const NUMERIC_FIELDS = ["episode", "cut", "number"];
 const DIGIT_CHOICES = [null, 2, 3, 4, 5];
@@ -396,6 +396,7 @@ function fieldLabel(name) {
     cut: tr("カット名"),
     cell: tr("セル名"),
     number: tr("セル番号"),
+    retake: tr("リテイク"),
   }[name];
 }
 
@@ -938,14 +939,25 @@ async function cutFolderDialog(doc) {
     valueEdits[name] = input;
     valuesBox.append(el("span", { class: "sh-label" }, fieldLabel(name)), input);
   }
+  // リテイク記号（#120）。空なら付けない。覚えない。
+  const imported = settings.imported ?? null;
+  const retakeInput = el("input", { type: "text", value: "", placeholder: tr("空欄なら付けない") });
+  retakeInput.title = tr("フォルダー名にはいつも、セルのファイル名には読み込んだときから変わったセルだけ、タイムシートの名前にはタイミングが変わったときだけ付けます。");
+  valueEdits.retake = retakeInput;
+  valuesBox.append(el("span", { class: "sh-label" }, fieldLabel("retake")), retakeInput);
   if (doc.cut_hint) valueEdits.cut.value = doc.cut_hint;
+  if (imported) {
+    if (imported.cut) valueEdits.cut.value = imported.cut;
+    retakeInput.value = imported.retake ?? "";
+  }
   const values = () => Object.fromEntries(Object.entries(valueEdits).map(([k, v]) => [k, v.value.trim()]));
   const sampleFor = (name) => {
     if (name === "cell") return cels[0]?.cell ?? "A";
     if (name === "number") return "1";
+    if (name === "retake") return valueEdits.retake.value.trim();
     return valueEdits[name].value.trim() || tr("未入力");
   };
-  const isMissing = (name) => !valueEdits[name].value.trim();
+  const isMissing = (name) => name !== "retake" && !valueEdits[name].value.trim();
 
   let loading = false;
   const editors = [];
@@ -1019,7 +1031,7 @@ async function cutFolderDialog(doc) {
   const addExtraButton = el("button", { type: "button" }, tr("＋ 追加"));
   addExtraButton.addEventListener("click", () => addExtra([]));
 
-  const destination = el("input", { type: "text", value: String(saved.destination ?? ""), placeholder: tr("カットフォルダーを作る場所") });
+  const destination = el("input", { type: "text", value: String(imported?.destination ?? saved.destination ?? ""), placeholder: tr("カットフォルダーを作る場所") });
   destination.addEventListener("input", () => refresh());
   const browse = el("button", { type: "button" }, tr("参照…"));
   browse.addEventListener("click", async () => {
@@ -1072,12 +1084,15 @@ async function cutFolderDialog(doc) {
   let currentPreset = null;
   const rebuildPresets = (select) => {
     presetSelect.replaceChildren();
+    if (imported) presetSelect.append(el("option", { value: "imported:" }, tr("プリセット: {name}", { name: imported.name })));
     for (const p of builtin) presetSelect.append(el("option", { value: `builtin:${p.name}` }, tr("プリセット: {name}", { name: tr(p.name) })));
     for (const name of Object.keys(userPresets)) presetSelect.append(el("option", { value: `user:${name}` }, tr("プリセット: {name}", { name })));
     presetSelect.append(el("option", { disabled: true, value: "" }, "──────────"));
     presetSelect.append(el("option", { value: "save:" }, tr("現在の構成をプリセットに保存…")));
     if (Object.keys(userPresets).length) presetSelect.append(el("option", { value: "delete:" }, tr("選択中のプリセットを削除")));
-    const match = [...presetSelect.options].find((o) => o.value.endsWith(`:${select}`) && /^(builtin|user):/.test(o.value));
+    const match = select === null
+      ? presetSelect.options[0]
+      : [...presetSelect.options].find((o) => o.value.endsWith(`:${select}`) && /^(builtin|user):/.test(o.value));
     presetSelect.value = match ? match.value : presetSelect.options[0].value;
     currentPreset = presetSelect.value;
   };
@@ -1089,6 +1104,11 @@ async function cutFolderDialog(doc) {
   presetSelect.addEventListener("change", async () => {
     const [kind, ...rest] = presetSelect.value.split(":");
     const name = rest.join(":");
+    if (kind === "imported") {
+      setLayout(imported.layout);
+      currentPreset = presetSelect.value;
+      return;
+    }
     if (kind === "builtin") {
       setLayout(builtin.find((p) => p.name === name).layout);
       currentPreset = presetSelect.value;
@@ -1193,8 +1213,9 @@ async function cutFolderDialog(doc) {
   for (const input of Object.values(valueEdits)) input.addEventListener("input", () => refresh());
   destination.style.width = "100%";
 
-  rebuildPresets(saved.preset || "PMA標準");
-  setLayout(settings.layout ?? builtin[0].layout);
+  // 読み込んだカットフォルダーがあれば、その規則を初めから選ぶ（#120）。
+  rebuildPresets(imported ? null : saved.preset || "PMA標準");
+  setLayout(imported ? imported.layout : settings.layout ?? builtin[0].layout);
   const buttons = [
     { label: tr("キャンセル"), value: false, escape: true },
     {
@@ -1215,14 +1236,17 @@ async function cutFolderDialog(doc) {
   // 覚える（Qt の remember。カット名は覚えない）。
   const remembered = values();
   delete remembered.cut;
+  delete remembered.retake;
   const settingsNow = await invoke("export_cut_folder_settings");
   const layout = currentLayout();
+  // 読み込んだフォルダーの規則はその作品だけのものなので、構成として覚えない。
+  const fromImported = Boolean(currentPreset?.startsWith("imported:"));
   const data = {
     ...(settingsNow.saved ?? {}),
-    layout,
+    ...(fromImported ? {} : { layout }),
     values: remembered,
     destination: destination.value.trim(),
-    preset: currentPreset ? currentPreset.split(":").slice(1).join(":") || null : null,
+    preset: fromImported ? saved.preset ?? null : currentPreset ? currentPreset.split(":").slice(1).join(":") || null : null,
     presets: userPresets,
   };
   await invoke("export_cut_folder_remember", { data });

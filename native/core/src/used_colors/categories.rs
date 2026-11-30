@@ -262,11 +262,17 @@ impl UsedColors {
             .iter()
             .map(|(&rgb, &on)| (hex(rgb), Json::Bool(on)))
             .collect();
-        Json::Object(vec![
+        let mut out = vec![
             ("folders".into(), Json::Array(folders)),
             ("assignments".into(), Json::Object(assignments)),
             ("enabled".into(), Json::Object(enabled)),
-        ])
+        ];
+        // 実線（#114）。無ければ書かない（0.8.0 の形のまま）。
+        if !self.lines.is_empty() {
+            let lines = self.lines.iter().map(|&rgb| Json::Str(hex(rgb))).collect();
+            out.push(("lines".into(), Json::Array(lines)));
+        }
+        Json::Object(out)
     }
 
     /// 保存した形から戻す（`restore_categories`）。表示は、いまある色だけに当てる。
@@ -274,6 +280,7 @@ impl UsedColors {
         self.category_order.clear();
         self.category_colors.clear();
         self.category_collapsed.clear();
+        self.lines.clear();
         let Some(payload @ Json::Object(_)) = payload else {
             return;
         };
@@ -299,6 +306,13 @@ impl UsedColors {
                     if self.category_order.contains(&category) {
                         self.category_colors.insert(rgb, category);
                     }
+                }
+            }
+        }
+        if let Some(Json::Array(lines)) = payload.get("lines") {
+            for entry in lines {
+                if let Some(rgb) = parse_hex(&py_str(entry)).filter(|&rgb| rgb != BACKGROUND) {
+                    self.lines.insert(rgb);
                 }
             }
         }

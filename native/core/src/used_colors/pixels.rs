@@ -218,6 +218,39 @@ pub fn remap_layer(
     })
 }
 
+/// 実線の色を消す（#114）：`targets` の画素を、実線の下の塗りで埋める。`lines` は登録した
+/// 実線の色すべて。[`remap_layer`] と同じく選択レイヤーの全コマにかける。
+pub fn fill_under_lines(
+    document: &mut Document,
+    layer: usize,
+    targets: &[Rgb],
+    lines: &[Rgb],
+    mask: Option<&[u8]>,
+) -> Result<RemapResult, Error> {
+    let targets: Vec<[u8; 3]> = targets
+        .iter()
+        .filter(|&&c| c != BACKGROUND)
+        .map(|&(r, g, b)| [r, g, b])
+        .collect();
+    if targets.is_empty() {
+        return Ok(RemapResult::default());
+    }
+    let lines: Vec<[u8; 3]> = lines.iter().map(|&(r, g, b)| [r, g, b]).collect();
+    let cells = crate::tools::scope::scope_cells(document, 0, layer, true)?;
+    let outcome = crate::tools::scope::fill_under_lines(
+        document,
+        &cells,
+        &targets,
+        &lines,
+        mask,
+        &mut crate::reference_scan::Progress::default(),
+    )?;
+    Ok(RemapResult {
+        cells: outcome.changed_cells,
+        pixels: outcome.changed_pixels,
+    })
+}
+
 // ---- Qt の QColor の HSV ------------------------------------------------------
 
 const USHRT_MAX: f32 = 65535.0;

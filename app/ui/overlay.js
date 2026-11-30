@@ -162,7 +162,8 @@ export class Overlay {
       this.drawImagePixels(ctx, dpr, p.image, p.x, p.y, 1);
     }
     if (this.loupe) this.drawLoupe(ctx, rect.width, rect.height);
-    if (this.cursor) {
+    if (this.cursor?.badge) this.drawBadge(ctx, this.cursor);
+    if (this.cursor && this.cursor.radius != null) {
       const { x, y, radius } = this.cursor;
       ctx.save();
       ctx.lineWidth = 1;
@@ -176,6 +177,24 @@ export class Overlay {
       ctx.stroke();
       ctx.restore();
     }
+  }
+
+  /// カーソルの右下の小さな印（描画モードが通常以外・描画範囲がすべての色以外。#103）。
+  drawBadge(ctx, { x, y, radius, badge }) {
+    const r = Math.max(6, (radius ?? 0) * 0.7071);
+    ctx.save();
+    ctx.font = "bold 10px system-ui, sans-serif";
+    const w = Math.ceil(ctx.measureText(badge).width) + 6;
+    const bx = x + r + 2;
+    const by = y + r + 2;
+    ctx.fillStyle = "rgba(20,20,20,0.85)";
+    ctx.fillRect(bx, by, w, 14);
+    ctx.strokeStyle = "rgba(255,255,255,0.85)";
+    ctx.strokeRect(bx + 0.5, by + 0.5, w - 1, 13);
+    ctx.fillStyle = "#fff";
+    ctx.textBaseline = "middle";
+    ctx.fillText(badge, bx + 3, by + 7.5);
+    ctx.restore();
   }
 
   /// ルーペ（サブビューと同じ見た目：半径 42 の丸に 10 倍、下に前・後の色）。

@@ -67,6 +67,8 @@ struct Snapshot {
     display: DisplayOptions,
     /// 書き出す画像の色の印（環境設定。書き出しを始めたときの値）。
     color_tag: ColorTag,
+    /// 作品の付帯情報（読み込んだカットフォルダーの情報を引く。#120）。
+    metadata: pma_core::project::json::Json,
 }
 
 fn snapshot(app: &tauri::AppHandle) -> Result<Snapshot, String> {
@@ -85,7 +87,18 @@ fn snapshot(app: &tauri::AppHandle) -> Result<Snapshot, String> {
         fps: s.timeline.fps,
         display: display_options(&s),
         color_tag,
+        metadata: project.metadata.clone(),
     })
+}
+
+/// 書き出す絵と、リテイクの印（変わったセル・タイミングが変わったか。#120）。
+fn marked_cels(
+    document: &Document,
+    metadata: &pma_core::project::json::Json,
+) -> Result<(Vec<pma_core::export::cut_folder::CelSource>, usize, bool), String> {
+    let (mut cels, skipped) = sheet::cut_folder_cels(document);
+    let sheet_changed = crate::cut_source::mark_retakes(metadata, document, &mut cels)?;
+    Ok((cels, skipped, sheet_changed))
 }
 
 /// 環境設定「書き出す画像に sRGB のカラープロファイルを埋め込む」を今読む。
@@ -341,16 +354,22 @@ pub struct ValuesIn {
     episode: String,
     #[serde(default)]
     cut: String,
+    /// リテイク記号（#120）。空なら付けない。
+    #[serde(default)]
+    retake: String,
 }
 
 impl ValuesIn {
-    fn values(&self) -> Values {
+    /// `retake_sheet`：タイムシートの名前にもリテイク記号を付けるか。
+    fn values(&self, retake_sheet: bool) -> Values {
         let text = |s: &String| Some(s.trim().to_string());
         Values {
             title: text(&self.title),
             scene: text(&self.scene),
             episode: text(&self.episode),
             cut: text(&self.cut),
+            retake: Some(self.retake.trim().to_string()).filter(|r| !r.is_empty()),
+            retake_sheet,
             ..Values::default()
         }
     }
@@ -358,7 +377,23 @@ impl ValuesIn {
 
 /// 窓を開くときの設定：保存した値（Qt の config `cut_folder_export`）と組み込みのプリセット。
 #[tauri::command]
-pub fn export_cut_folder_settings(shell: State<ShellShared>) -> Value {
+pub fn export_cut_folder_settings(shell: State<ShellShared>, session: State<Shared>) -> Value {
+    // 読み込んだカットフォルダーの規則（#120）。
+    let imported = session
+        .lock()
+        .unwrap()
+        .project
+        .as_ref()
+        .and_then(|p| crate::cut_source::load(&p.metadata))
+        .map(|source| {
+            json!({
+                "name": t("読み込んだフォルダーの規則"),
+                "layout": layout_value(&source.layout),
+                "cut": source.cut,
+                "retake": source.retake,
+                "destination": source.destination(),
+            })
+        });
     let saved = shell
         .lock()
         .unwrap()
@@ -379,6 +414,7 @@ pub fn export_cut_folder_settings(shell: State<ShellShared>) -> Value {
         "saved": saved,
         "layout": saved_layout,
         "builtin": builtin,
+        "imported": imported,
     })
 }
 
@@ -456,16 +492,17 @@ pub fn export_cut_folder_plan(
     destination: String,
 ) -> Result<PlanView, String> {
     let layout = parse_layout(&layout)?;
-    let cels = {
+    let (cels, sheet_changed) = {
         let state = app.state::<Shared>();
         let s = state.lock().unwrap();
         let project = s
             .project
             .as_ref()
             .ok_or_else(|| t("作品を開いていません"))?;
-        sheet::cut_folder_cels(&project.document).0
+        let (cels, _, sheet_changed) = marked_cels(&project.document, &project.metadata)?;
+        (cels, sheet_changed)
     };
-    let plan = plan_export(&layout, &values.values(), &cels);
+    let plan = plan_export(&layout, &values.values(sheet_changed), &cels);
     let destination = destination.trim();
     let existing = !destination.is_empty()
         && !plan.folder_name.is_empty()
@@ -685,8 +722,8 @@ pub fn export_cut_folder_start(
     let snap = snapshot(&app)?;
     let layout = parse_layout(&layout)?;
     start_job(&app, "cut_folder", move |reporter| {
-        let (cels, skipped) = sheet::cut_folder_cels(&snap.document);
-        let plan = plan_export(&layout, &values.values(), &cels);
+        let (cels, skipped, sheet_changed) = marked_cels(&snap.document, &snap.metadata)?;
+        let plan = plan_export(&layout, &values.values(sheet_changed), &cels);
         if !plan.ok() {
             return Err(t("書き出しの構成に問題があります"));
         }
@@ -969,6 +1006,100 @@ fn encode_mp4(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 書き出したカットフォルダーを読み直して、同じ規則とリテイクで書き出し直す（#120）。
+    #[test]
+    fn reloaded_cut_folder_is_written_back_with_retake_marks() {
+        use crate::session::Session;
+        use pma_core::export::cut_folder::{pma_standard_layout, Field};
+
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/fixtures/projects/v2/basic-bank-sheet.pman");
+        let mut s = Session::unloaded(8, 8);
+        s.open(&fixture).unwrap();
+        let document = s.project.as_ref().unwrap().document.clone();
+        let (cels, _) = sheet::cut_folder_cels(&document);
+        assert!(!cels.is_empty());
+        let layout = pma_standard_layout();
+        let values = Values {
+            title: Some("t".into()),
+            scene: Some("1".into()),
+            episode: Some("1".into()),
+            cut: Some("3".into()),
+            ..Values::default()
+        };
+        let plan = plan_export(&layout, &values, &cels);
+        assert!(plan.ok(), "{:?}", plan.problems);
+        let parent = std::env::temp_dir().join(format!("pma-retake-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&parent);
+        std::fs::create_dir_all(&parent).unwrap();
+        let job = pma_io::CutFolderWrite {
+            document: &document,
+            plan: &plan,
+            image_format: layout.image_format,
+            memo: "",
+            playback_range_end: None,
+            color_tag: ColorTag::default(),
+        };
+        let target = pma_io::write_cut_folder(&parent, &job, &mut |_, _| true).unwrap();
+        let name = target.file_name().unwrap().to_string_lossy().into_owned();
+
+        let (read, rules) = crate::imports_layer::read_folder(&target, &name, 24.0).unwrap();
+        assert!(rules
+            .layout
+            .folder
+            .iter()
+            .any(|t| t.field == Some(Field::Retake)));
+        assert_eq!(rules.retake, "r1");
+        let rules = crate::imports::CutRules {
+            path: target.display().to_string(),
+            rules,
+        };
+        let mut s = Session::unloaded(8, 8);
+        crate::imports_layer::replace_with_cut_folder(&mut s, &read, &name, Some(&rules)).unwrap();
+        let project = s.project.as_ref().unwrap();
+        let source = crate::cut_source::load(&project.metadata).unwrap();
+        assert_eq!(source.destination(), Some(parent.display().to_string()));
+
+        // 何も変えていなければ、印はフォルダー名だけ。
+        let (cels, _, sheet_changed) = marked_cels(&project.document, &project.metadata).unwrap();
+        assert!(cels.iter().all(|c| !c.retake));
+        assert!(!sheet_changed);
+        let input = ValuesIn {
+            cut: source.cut.clone(),
+            retake: source.retake.clone(),
+            ..ValuesIn::default()
+        };
+        let again = plan_export(&source.layout, &input.values(sheet_changed), &cels);
+        assert!(again.ok(), "{:?}", again.problems);
+        assert_eq!(again.folder_name, format!("{name}_r1"));
+        let old: Vec<String> = plan.files.iter().map(|(p, _)| p.clone()).collect();
+        let new: Vec<String> = again.files.iter().map(|(p, _)| p.clone()).collect();
+        assert_eq!(old, new);
+        assert_eq!(again.timesheet_path, plan.timesheet_path);
+
+        // 1枚の絵とタイミングが変わったことにすると、そのセルとタイムシートにも付く。
+        let mut changed = source.clone();
+        let key = (cels[0].cell.clone(), cels[0].number);
+        *changed.cels.get_mut(&key).unwrap() ^= 1;
+        changed.timing ^= 1;
+        let mut metadata = project.metadata.clone();
+        metadata.set(crate::cut_source::KEY, changed.to_json());
+        let (cels, _, sheet_changed) = marked_cels(&project.document, &metadata).unwrap();
+        assert_eq!(cels.iter().filter(|c| c.retake).count(), 1);
+        assert!(sheet_changed);
+        let marked = plan_export(&source.layout, &input.values(sheet_changed), &cels);
+        assert_eq!(
+            marked
+                .files
+                .iter()
+                .filter(|(p, _)| p.contains("_r1"))
+                .count(),
+            1
+        );
+        assert!(marked.timesheet_path.as_deref().unwrap().contains("_r1"));
+        let _ = std::fs::remove_dir_all(&parent);
+    }
 
     /// MP4 は BT.709 で YUV に直し、その印を付ける（色がずれない）。
     #[test]

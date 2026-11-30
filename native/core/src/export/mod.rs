@@ -10,6 +10,7 @@
 //! 読み戻して確かめる（`export::psd`）。
 
 pub mod cut_folder;
+pub mod cut_folder_rules;
 pub mod icc;
 pub mod movie;
 pub mod psd;

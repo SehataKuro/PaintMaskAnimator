@@ -305,6 +305,24 @@ button:hover { background: var(--hover); }
 .pma-tooltip-title { font-weight: 700; }
 .pma-tools { padding: 4px; display: flex; flex-direction: column; gap: 8px; user-select: none; -webkit-user-select: none; }
 .pma-tool-grid { display: grid; grid-template-columns: repeat(auto-fill, 30px); justify-content: center; }
+/* 描画モード・描画範囲が既定でないツールの印（#103） */
+.pma-tool-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  padding: 0 2px;
+  font-size: 8px;
+  line-height: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--accent, #3d7bfd);
+  border-radius: 3px;
+  pointer-events: none;
+}
+.pma-props .pma-draw-note {
+  font-size: 11px;
+  opacity: 0.75;
+}
 .pma-tool {
   position: relative;
   width: 30px;
@@ -602,6 +620,7 @@ input[type="number"], .cw-code, .cp-hex {
 }
 .cu-code { font-family: Menlo, Consolas, monospace; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
 .cu-code.rep { color: var(--text-muted); }
+.cu-solid { flex: none; margin: 0 -2px; padding: 0 2px; border: 1px solid var(--text-muted); border-radius: 3px; font-size: 10px; line-height: 14px; color: var(--text-muted); }
 .cu-arrow { color: var(--text-muted); }
 .cu-check { flex: none; width: 24px; height: 100%; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .cu-check.disabled { cursor: default; opacity: 0.3; }

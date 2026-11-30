@@ -225,6 +225,9 @@ pub struct Settings {
     pub tool_hold_ms: i64,
     /// 背景色のショートカット（E）を描画ツール以外で押したときのツール（brush / bucket）。
     pub background_color_tool: String,
+
+    /// 描画モード・描画範囲（ツールごと。issue #103、draw_mode.rs）。
+    pub draw: BTreeMap<String, crate::draw_mode::DrawOptions>,
 }
 
 impl Default for Settings {
@@ -298,6 +301,7 @@ impl Default for Settings {
             tool_hold_enabled: false,
             tool_hold_ms: 0,
             background_color_tool: "brush".into(),
+            draw: BTreeMap::new(),
         }
     }
 }
@@ -386,6 +390,7 @@ impl Settings {
         if !["brush", "bucket"].contains(&self.background_color_tool.as_str()) {
             self.background_color_tool = "brush".into();
         }
+        crate::draw_mode::normalize(&mut self.draw);
         if !["straight", "curve"].contains(&self.line_type.as_str()) {
             self.line_type = "straight".into();
         }
@@ -418,7 +423,7 @@ impl Settings {
     }
 
     /// `base`（main / sub）の色を、背景色のモードでなくてもその色で描く。
-    fn source_rgb(&self, sub: bool) -> [u8; 3] {
+    pub(crate) fn source_rgb(&self, sub: bool) -> [u8; 3] {
         if sub {
             self.color_sub
         } else {
@@ -442,6 +447,16 @@ pub struct ToolState {
     pub transform: Option<crate::transform::ActiveTransform>,
     /// オニオンスキンの設定と合わせる操作（onion.rs）。
     pub onion: crate::onion::OnionUi,
+    /// E を長押ししている間（消去⇔通常を一時的に入れ替える。保存しない。draw_mode.rs）。
+    pub draw_hold: bool,
+    /// 色を塗るツールが書いている間に当てる描画モード（[`painting`]）。
+    drawing: Option<Drawing>,
+}
+
+/// 書いている間の描画モードと、塗る前の絵。
+struct Drawing {
+    plan: crate::draw_mode::Plan,
+    before: RgbaImage,
 }
 
 /// 画面へ渡す選択範囲。
@@ -466,6 +481,8 @@ pub struct View {
     pub pen_pressure: Pressure,
     /// 選択範囲の変形の途中なら、その形（transform.rs）。
     pub transform: Option<crate::transform::TransformView>,
+    /// 今のツールの描画モード（E の長押しを含む）。描画モードを持たないツールは None。
+    pub draw_mode: Option<String>,
 }
 
 impl ToolState {
@@ -496,6 +513,8 @@ impl ToolState {
             can_clear_selection: self.selection.can_clear(),
             pen_pressure: self.settings.effective_pressure(),
             transform: self.transform.as_ref().map(|t| t.view()),
+            draw_mode: crate::draw_mode::has_draw_mode(&self.settings.tool)
+                .then(|| crate::draw_mode::effective_mode(self, &self.settings.tool)),
         }
     }
 
@@ -994,6 +1013,11 @@ fn write_active(
             .ok_or_else(|| i18n::t("作品を開いていません"))?;
         drawing_label(&p.document, frame, layer)
     };
+    // 色を塗るツールなら、描画モード・描画範囲を当てる（[`painting`]）。
+    let pixels = match &s.tools.drawing {
+        Some(d) => d.plan.filter_image(&d.before, &pixels, rect)?,
+        None => pixels,
+    };
     s.edit_with(Some(&label), |doc, _| {
         doc.write_drawing_patch_with_content(frame, layer, rect, &pixels, true)
             .map_err(crate::i18n::err)?;
@@ -1001,6 +1025,23 @@ fn write_active(
     })?;
     s.touch_pixels();
     Ok(Some(rect))
+}
+
+/// 色を塗るツール `tool` で書く。描画モードに合わせて描画色を替えた設定で `f` を呼び、
+/// 書く直前（[`write_active`]）に描画モード・描画範囲を当てる（draw_mode.rs）。
+fn painting<R>(
+    s: &mut Session,
+    tool: &str,
+    f: impl FnOnce(&mut Session) -> Result<R, String>,
+) -> Result<R, String> {
+    let (before, _, _) = active_image(s)?;
+    let (paint, plan) = crate::draw_mode::prepare(&s.tools, tool, &[&before]);
+    let saved = std::mem::replace(&mut s.tools.settings, paint);
+    s.tools.drawing = (!plan.is_identity()).then_some(Drawing { plan, before });
+    let out = f(s);
+    s.tools.settings = saved;
+    s.tools.drawing = None;
+    out
 }
 
 /// 面 `paint`（画素ごとの色）を選択レイヤーへ書く。
@@ -1034,6 +1075,10 @@ fn commit_overlay(
 
 /// 投げ縄塗り（`fill_lasso_polygon`）。囲んだ範囲を塗る。変わった範囲を返す。
 pub fn lasso_fill(s: &mut Session, points: &[[f64; 2]]) -> Result<Option<Rect>, String> {
+    painting(s, "lasso_fill", |s| lasso_fill_normal(s, points))
+}
+
+fn lasso_fill_normal(s: &mut Session, points: &[[f64; 2]]) -> Result<Option<Rect>, String> {
     if points.len() < 3 {
         return Ok(None);
     }
@@ -1288,6 +1333,11 @@ fn document_size(s: &Session) -> Result<(usize, usize), String> {
 
 /// 図形ツール（`commit_shape_tool`）。直線・曲線はライン（[`line`]）で描く。
 pub fn shape(s: &mut Session, start: [f64; 2], end: [f64; 2]) -> Result<Option<Rect>, String> {
+    let tool = s.tools.settings.tool.clone();
+    painting(s, &tool, |s| shape_normal(s, start, end))
+}
+
+fn shape_normal(s: &mut Session, start: [f64; 2], end: [f64; 2]) -> Result<Option<Rect>, String> {
     let size = document_size(s)?;
     match shape_drawn(&s.tools.settings, size, start, end) {
         Some(drawn) => commit_drawn(s, &drawn),
@@ -1298,6 +1348,23 @@ pub fn shape(s: &mut Session, start: [f64; 2], end: [f64; 2]) -> Result<Option<R
 /// 直線・曲線（`commit_line_tool`）。`control` があれば 2 次曲線。`brush_line` は
 /// ブラシの Shift＋クリックの直線（入り抜きを使わない）。
 pub fn line(
+    s: &mut Session,
+    start: [f64; 2],
+    end: [f64; 2],
+    control: Option<[f64; 2]>,
+    brush_line: bool,
+) -> Result<Option<Rect>, String> {
+    let tool = if brush_line {
+        "brush".to_string()
+    } else {
+        s.tools.settings.tool.clone()
+    };
+    painting(s, &tool, |s| {
+        line_normal(s, start, end, control, brush_line)
+    })
+}
+
+fn line_normal(
     s: &mut Session,
     start: [f64; 2],
     end: [f64; 2],
@@ -1326,7 +1393,15 @@ pub struct PreviewArgs {
 /// 書かない画素は透明、消しゴムの画素は白。何も書かなければ None。
 pub fn line_preview(s: &Session, args: &PreviewArgs) -> Result<Option<(Rect, Vec<u8>)>, String> {
     let size = document_size(s)?;
-    let settings = &s.tools.settings;
+    // 描画モード・描画範囲（確定と同じく当てる。draw_mode.rs）。
+    let tool = if args.brush_line {
+        "brush"
+    } else {
+        s.tools.settings.tool.as_str()
+    };
+    let (before, _, _) = active_image(s)?;
+    let (paint, plan) = crate::draw_mode::prepare(&s.tools, tool, &[&before]);
+    let settings = &paint;
     let drawn = if args.kind == "shape" {
         match shape_drawn(settings, size, args.start, args.end) {
             Some(drawn) => drawn,
@@ -1343,9 +1418,56 @@ pub fn line_preview(s: &Session, args: &PreviewArgs) -> Result<Option<(Rect, Vec
         )
     };
     let selection = tool_selection(s, size);
-    Ok(drawn
+    let preview = drawn
         .overlay
-        .preview_within(&drawn.palette, selection.as_ref()))
+        .preview_within(&drawn.palette, selection.as_ref());
+    match preview {
+        Some((rect, rgba)) if !plan.is_identity() => {
+            Ok(filtered_preview(&plan, &before, rect, &rgba)?.map(|p| (rect, p)))
+        }
+        other => Ok(other),
+    }
+}
+
+/// 確定前の見た目に描画モード・描画範囲を当てる。見た目の形（書かない画素は透明、
+/// 消しゴムの画素は白）のまま返す。何も書かなければ None。
+fn filtered_preview(
+    plan: &crate::draw_mode::Plan,
+    before: &RgbaImage,
+    rect: Rect,
+    preview: &[u8],
+) -> Result<Option<Vec<u8>>, String> {
+    let base = before.copy_rgba_rect(rect).map_err(crate::i18n::err)?;
+    let mut after = base.clone();
+    for (a, p) in after.chunks_exact_mut(4).zip(preview.chunks_exact(4)) {
+        if p[3] == 0 {
+            continue;
+        }
+        if p[..3] == brush::ERASER_RGB {
+            a.copy_from_slice(&[0, 0, 0, 0]);
+        } else {
+            a.copy_from_slice(&[p[0], p[1], p[2], 255]);
+        }
+    }
+    let out = plan.filter_image(before, &after, rect)?;
+    let mut shown = vec![0u8; out.len()];
+    let mut any = false;
+    for ((v, o), b) in shown
+        .chunks_exact_mut(4)
+        .zip(out.chunks_exact(4))
+        .zip(base.chunks_exact(4))
+    {
+        if o == b {
+            continue;
+        }
+        any = true;
+        if o[3] == 0 {
+            v.copy_from_slice(&[255, 255, 255, 255]);
+        } else {
+            v.copy_from_slice(o);
+        }
+    }
+    Ok(any.then_some(shown))
 }
 
 /// 選択範囲の中を消去（`delete_selection_contents`）。
@@ -1913,6 +2035,24 @@ pub fn tools_set(app: tauri::AppHandle, patch: Value) -> Result<View, String> {
         if before.transform_quality != quality {
             crate::transform::set_quality(s, quality);
         }
+        Ok(s.tools.view())
+    })
+}
+
+/// E：今のツールの描画モードを消去にする／消去の前のモードへ戻す（draw_mode.rs）。
+#[tauri::command]
+pub fn tool_draw_toggle_erase(app: tauri::AppHandle) -> Result<View, String> {
+    with_tools(&app, true, |s| {
+        crate::draw_mode::toggle_erase(&mut s.tools.settings);
+        Ok(s.tools.view())
+    })
+}
+
+/// E の長押し：押している間だけ、消去⇔通常を入れ替える（保存しない）。
+#[tauri::command]
+pub fn tool_draw_hold(app: tauri::AppHandle, active: bool) -> Result<View, String> {
+    with_tools(&app, false, |s| {
+        s.tools.draw_hold = active;
         Ok(s.tools.view())
     })
 }
@@ -2676,6 +2816,122 @@ mod tests {
             [90, 80, 70, 255]
         );
         assert_eq!(s.history().undo, vec![label]);
+    }
+
+    fn set_draw(s: &mut Session, tool: &str, mode: &str, range: &str) {
+        s.tools.settings.draw.insert(
+            tool.into(),
+            crate::draw_mode::DrawOptions {
+                mode: mode.into(),
+                range: range.into(),
+                ..Default::default()
+            },
+        );
+    }
+
+    #[test]
+    fn draw_mode_blends_erases_and_clips_to_the_range() {
+        // #103：投げ縄塗りを乗算にすると、塗った所が下地と合成される。
+        let mut s = big();
+        let (w, h) = size(&s);
+        let poly = [
+            [w * 0.2, h * 0.2],
+            [w * 0.8, h * 0.2],
+            [w * 0.8, h * 0.8],
+            [w * 0.2, h * 0.8],
+        ];
+        // 下地：左半分を灰色で塗る（右半分は透明のまま）。
+        s.tools.settings.color_main = [200, 200, 200];
+        let left = [[0.0, 0.0], [w * 0.5, 0.0], [w * 0.5, h], [0.0, h]];
+        lasso_fill(&mut s, &left).unwrap();
+        let (lx, rx, cy) = ((w * 0.3) as usize, (w * 0.7) as usize, (h * 0.5) as usize);
+        let right_before = pixel(&s, rx, cy);
+        // 乗算・透明な所には塗らない。
+        s.tools.settings.color_main = [128, 128, 128];
+        set_draw(&mut s, "lasso_fill", "multiply", "all");
+        s.tools
+            .settings
+            .draw
+            .get_mut("lasso_fill")
+            .unwrap()
+            .transparent_normal = false;
+        lasso_fill(&mut s, &poly).unwrap();
+        assert_eq!(pixel(&s, lx, cy), [100, 100, 100, 255]);
+        assert_eq!(pixel(&s, rx, cy), right_before, "透明な所には塗らない");
+        // 透明な所は通常で塗る（既定）。
+        s.tools
+            .settings
+            .draw
+            .get_mut("lasso_fill")
+            .unwrap()
+            .transparent_normal = true;
+        lasso_fill(&mut s, &poly).unwrap();
+        assert_eq!(pixel(&s, rx, cy), [128, 128, 128, 255]);
+
+        // 描画範囲「白と透明部分のみ」：塗ってある所には塗らない（試験の絵の地は白）。
+        let mut s = big();
+        s.tools.settings.color_main = [200, 200, 200];
+        lasso_fill(&mut s, &left).unwrap();
+        s.tools.settings.color_main = [10, 20, 30];
+        set_draw(&mut s, "lasso_fill", "normal", "white_transparent");
+        lasso_fill(&mut s, &poly).unwrap();
+        assert_eq!(pixel(&s, lx, cy), [200, 200, 200, 255]);
+        assert_eq!(pixel(&s, rx, cy), [10, 20, 30, 255]);
+
+        // 消去：描画色に関係なく消える。ほかのツールのモードは変わらない。
+        set_draw(&mut s, "lasso_fill", "erase", "all");
+        lasso_fill(&mut s, &poly).unwrap();
+        assert_eq!(pixel(&s, lx, cy)[3], 0);
+        assert_eq!(pixel(&s, rx, cy)[3], 0);
+        assert_eq!(
+            crate::draw_mode::options(&s.tools.settings, "brush").mode,
+            "normal"
+        );
+    }
+
+    #[test]
+    fn brush_stroke_uses_the_draw_mode_and_the_range_from_the_start() {
+        let mut s = big();
+        let (w, h) = size(&s);
+        let pt = |x: f64, y: f64| Point {
+            x,
+            y,
+            pressure: 1.0,
+            pen: false,
+            time: 0.0,
+        };
+        let tool = StrokeTool {
+            size: Some(6.0),
+            color: None,
+            eraser: false,
+            stabilizer: None,
+            zoom: 1.0,
+        };
+        let stroke = |s: &mut Session| {
+            s.stroke_begin(&tool, pt(w * 0.2, h * 0.5)).unwrap();
+            s.stroke_move(&[pt(w * 0.5, h * 0.5), pt(w * 0.8, h * 0.5)])
+                .unwrap();
+            s.stroke_end(Some(pt(w * 0.8, h * 0.5))).unwrap();
+        };
+        // 1本目（通常）で左から右まで引く。
+        s.tools.settings.color_main = [200, 100, 50];
+        stroke(&mut s);
+        let (cx, cy) = ((w * 0.5) as usize, (h * 0.5) as usize);
+        assert_eq!(pixel(&s, cx, cy), [200, 100, 50, 255]);
+        // 2本目は乗算で、同じ色の上に重ねても暗くなる（目印の色で塗った所を見分ける）。
+        set_draw(&mut s, "brush", "multiply", "all");
+        stroke(&mut s);
+        assert_eq!(pixel(&s, cx, cy), [157, 39, 10, 255]);
+        // 描画範囲「白と透明部分のみ」：描き始めの絵で決めるので、塗ってある線の上には描かない。
+        s.tools.settings.color_main = [0, 0, 255];
+        set_draw(&mut s, "brush", "normal", "white_transparent");
+        stroke(&mut s);
+        assert_eq!(pixel(&s, cx, cy), [157, 39, 10, 255]);
+        // E の長押し：通常のツールが押している間だけ消去になる。
+        s.tools.draw_hold = true;
+        set_draw(&mut s, "brush", "normal", "all");
+        stroke(&mut s);
+        assert_eq!(pixel(&s, cx, cy)[3], 0);
     }
 
     #[test]

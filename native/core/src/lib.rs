@@ -11,6 +11,7 @@ pub mod colors;
 pub mod compose;
 pub mod display;
 pub mod document;
+pub mod draw_mode;
 pub mod error;
 /// 書き出し（カットフォルダー・タイムシート・連番・影素材・サムネイル）。
 pub mod export;
