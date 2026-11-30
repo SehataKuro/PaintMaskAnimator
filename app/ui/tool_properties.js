@@ -3,7 +3,7 @@
 // 項目の並び・名前・範囲・出し分け（select_tool）は Qt と同じにする。値は toolStore
 // （Rust の tools.rs の Settings）に読み書きする。バケツ・串刺し塗り・変形・ゴミ取りは、
 // 計算を pma-core へ移しているところなので、ボタンは Rust の窓口（HOOK）を呼ぶだけ。
-import { toolStore, toolLabel, el, openDialog, openMenu, openToolPreferences, hex } from "./tools.js";
+import { toolStore, toolLabel, el, openDialog, openMenu, openToolPreferences, hex, DRAW_MODE_TOOLS, DRAW_MODES, DRAW_RANGES } from "./tools.js";
 import { setTip } from "./tooltip.js";
 import { PressureEditor } from "./pressure.js";
 import { tr } from "./i18n.js";
@@ -111,6 +111,61 @@ export function createToolPropertiesPanel() {
 
   // ---- 使っているツールの名前 ----
   const active = add(panel, el("div", { class: "pma-active" }), always, { update: (s) => (active.textContent = toolLabel(s.tool)) });
+
+  // ---- 描画モード・描画範囲（#103。ツールごとに覚える。Rust の draw_mode.rs） ----
+  const drawOn = (t) => DRAW_MODE_TOOLS.includes(t);
+  const drawOf = (s) => ({ mode: "normal", previous: "normal", range: "all", transparent_normal: true, white_to_fe: true, ...(s.draw?.[s.tool] ?? {}) });
+  const setDraw = (change) => {
+    const s = toolStore.settings;
+    toolStore.set({ draw: { [s.tool]: { ...drawOf(s), ...change(drawOf(s)) } } });
+  };
+  const isBlend = (mode) => mode !== "normal" && mode !== "erase";
+  const modeSelect = el("select", { class: "pma-combo" });
+  {
+    let group = null;
+    for (const [text, value] of DRAW_MODES()) {
+      if (value === null) {
+        group = el("optgroup", { label: text });
+        modeSelect.appendChild(group);
+      } else {
+        (group ?? modeSelect).appendChild(el("option", { value, text }));
+      }
+    }
+  }
+  modeSelect.addEventListener("change", () => {
+    const mode = modeSelect.value;
+    // 一覧から消去を選んだときも、E で戻る先を覚える。
+    setDraw((o) => (mode === "erase" && o.mode !== "erase" ? { mode, previous: o.mode } : { mode }));
+  });
+  setTip(modeSelect, () => {
+    const base = tr("塗るときのモードです。ツールごとに覚えます。E で「消去」と前のモードを切り替えます（長押しの間だけ切り替えることもできます）。");
+    return isBlend(modeSelect.value)
+      ? `${base}\n${tr("合成モードは下の色と混ぜた新しい色を作るので、使用色が増えたり、色ごとのマスクに影響したりします。")}`
+      : base;
+  });
+  modeSelect.update = (s, view) => {
+    // E の長押し中は、効いているモードを出す。
+    modeSelect.value = view?.draw_mode ?? drawOf(s).mode;
+  };
+  add(panel, row(el("span", { class: "pma-row-title", text: tr("描画モード") }), modeSelect), drawOn);
+  const rangeItems = DRAW_RANGES();
+  const rangeSelect = el("select", { class: "pma-combo" });
+  rangeItems.forEach(([text, value]) => rangeSelect.appendChild(el("option", { value, text })));
+  rangeSelect.addEventListener("change", () => setDraw(() => ({ range: rangeSelect.value })));
+  setTip(rangeSelect, tr("色を付けてよい所を選びます。ペンなどは描き始めの絵で、バケツは1か所塗るたびの絵で決めます。選択範囲があるときは、両方に入る所だけに塗ります。"));
+  rangeSelect.update = (s) => (rangeSelect.value = drawOf(s).range);
+  add(panel, row(el("span", { class: "pma-row-title", text: tr("描画範囲") }), rangeSelect), drawOn);
+  const drawCheck = (key, text, tip) => {
+    const input = el("input", { type: "checkbox" });
+    input.addEventListener("change", () => setDraw(() => ({ [key]: input.checked })));
+    const node = el("label", { class: "pma-check" }, input, text);
+    setTip(node, tip);
+    node.update = (s) => (input.checked = !!drawOf(s)[key]);
+    return node;
+  };
+  const blendOn = (t, s) => drawOn(t) && isBlend(toolStore.view?.draw_mode ?? drawOf(s).mode);
+  add(panel, drawCheck("transparent_normal", tr("透明な所は通常で塗る"), tr("ON：下に色のない透明な所は、描画色をそのまま塗ります。OFF：透明な所には塗りません。")), blendOn);
+  add(panel, drawCheck("white_to_fe", tr("白飛びを #FEFEFE にする"), tr("合成の結果がちょうど白（#FFFFFF）になった所を #FEFEFE にします。白は消しゴム扱いなので、OFF だとそこが透明になります。")), blendOn);
 
   // ---- ツールコマンド ----
   const box = add(panel, el("div", { class: "pma-command-box" }), (t, s, f) =>

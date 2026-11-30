@@ -313,8 +313,12 @@ pub const ACTIONS: &[Action] = &[
     a("a_select_sub", "描画色：サブを選択", &[])
         .tab(ToolCommand, "描画色：サブを選択")
         .wired(),
-    a("a_select_transparent", "描画色：背景色を選択", &["E"])
+    a("a_select_transparent", "描画色：背景色を選択", &[])
         .tab(ToolCommand, "描画色：背景色を選択")
+        .wired(),
+    // E は消しゴムに使われることが多いキーなので、消去の切り替えにする（issue #103）。
+    a("a_toggle_erase", "描画モード：消去の切り替え", &["E"])
+        .tab(ToolCommand, "描画モード：消去の切り替え")
         .wired(),
     a(
         "a_toggle_draw_background",
@@ -586,7 +590,12 @@ mod tests {
             return;
         };
         let tools = std::fs::read_to_string(root.join("toolpanel.py")).unwrap_or_default();
+        // Tauri 版で足した操作（Qt 版に無い）。
+        const TAURI_ONLY: &[&str] = &["a_toggle_erase"];
         for action in ACTIONS {
+            if TAURI_ONLY.contains(&action.id) {
+                continue;
+            }
             let label = action.label;
             if let Some(tool) = label
                 .strip_prefix("ツール：")

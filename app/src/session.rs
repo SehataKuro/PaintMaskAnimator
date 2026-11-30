@@ -47,6 +47,40 @@ struct ActiveStroke {
     frame: usize,
     layer: usize,
     label: String,
+    /// 描画モード・描画範囲（draw_mode.rs）。何も当てないなら None。
+    draw: Option<StrokeDraw>,
+}
+
+/// 線に当てる描画モード：描き始めの絵と、そこから決めた描画範囲。
+struct StrokeDraw {
+    plan: crate::draw_mode::Plan,
+    base: RgbaImage,
+    mask: Option<Vec<u8>>,
+}
+
+impl StrokeDraw {
+    fn pixels(&self, stroke: &RgbaImage, rect: Rect) -> Result<Vec<u8>, String> {
+        let after = stroke.copy_rgba_rect(rect).map_err(crate::i18n::err)?;
+        let before = self.base.copy_rgba_rect(rect).map_err(crate::i18n::err)?;
+        Ok(self.plan.filter(
+            &before,
+            &after,
+            rect,
+            self.base.width(),
+            self.mask.as_deref(),
+        ))
+    }
+}
+
+fn stroke_pixels(
+    draw: &Option<StrokeDraw>,
+    image: &RgbaImage,
+    rect: Rect,
+) -> Result<Vec<u8>, String> {
+    match draw {
+        Some(d) => d.pixels(image, rect),
+        None => image.copy_rgba_rect(rect).map_err(crate::i18n::err),
+    }
 }
 
 pub struct Session {
@@ -661,7 +695,21 @@ impl Session {
             None => RgbaImage::blank(w, h).map_err(crate::i18n::err)?,
         };
         // ツール（tools.rs）：筆圧・手ぶれ補正・マスク色・透明部分の保護・選択範囲。
-        let settings: BrushSettings = self.tools.brush_settings(tool, doc, layer, (w, h));
+        let mut settings: BrushSettings = self.tools.brush_settings(tool, doc, layer, (w, h));
+        // 描画モード・描画範囲（draw_mode.rs）。ペンの消しゴム側と、色を決めた自己確認は使わない。
+        let mut draw = None;
+        if !tool.eraser && tool.color.is_none() {
+            let (paint, plan) = crate::draw_mode::prepare(&self.tools, "brush", &[&base]);
+            settings.color = paint.paint_rgb();
+            if !plan.is_identity() {
+                let mask = plan.range_mask(&base);
+                draw = Some(StrokeDraw {
+                    plan,
+                    base: base.clone(),
+                    mask,
+                });
+            }
+        }
         let before = doc.clone();
         // 描いているあいだは表示をその場で書き換えるので、控えた合成は使えなくなる。
         self.cache.clear();
@@ -675,6 +723,7 @@ impl Session {
             frame,
             layer,
             label,
+            draw,
         });
         self.apply_stroke_rects(&rects)
     }
@@ -718,6 +767,7 @@ impl Session {
             frame,
             layer,
             label,
+            draw,
             ..
         } = active;
         let p = self
@@ -731,10 +781,7 @@ impl Session {
             self.recompose()?;
             return Ok(Some(full_rect(&self.display)));
         };
-        let pixels = result
-            .image
-            .copy_rgba_rect(undo.rect)
-            .map_err(crate::i18n::err)?;
+        let pixels = stroke_pixels(&draw, &result.image, undo.rect)?;
         p.document
             .write_drawing_patch_with_content(frame, layer, undo.rect, &pixels, true)
             .map_err(crate::i18n::err)?;
@@ -757,11 +804,7 @@ impl Session {
             let Some(rect) = clip(rect, &self.display) else {
                 continue;
             };
-            let pixels = active
-                .stroke
-                .image()
-                .copy_rgba_rect(rect)
-                .map_err(crate::i18n::err)?;
+            let pixels = stroke_pixels(&active.draw, active.stroke.image(), rect)?;
             p.document
                 .write_drawing_patch_with_content(active.frame, active.layer, rect, &pixels, true)
                 .map_err(crate::i18n::err)?;

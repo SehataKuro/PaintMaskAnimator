@@ -342,3 +342,48 @@ fn labels_thousands_and_descriptions() {
     assert_eq!(color_label(None), "透明");
     assert_eq!(dust_label("fill_holes"), "塗り抜け");
 }
+
+fn set_draw(s: &mut Session, tool: &str, mode: &str) {
+    s.tools.settings.draw.insert(
+        tool.into(),
+        crate::draw_mode::DrawOptions {
+            mode: mode.into(),
+            ..Default::default()
+        },
+    );
+}
+
+#[test]
+fn bucket_and_skewer_follow_their_own_draw_mode() {
+    // #103：バケツを乗算にすると、塗った所は下地と合成される。下地が白（背景）なら
+    // 「透明な所は通常で塗る」で描画色のまま。黒い線の上は塗らない（対象の外）。
+    let mut s = session(vec![outlined(4, 4, 8)]);
+    set_draw(&mut s, "bucket", "multiply");
+    let feedback = bucket_click(&mut s, 6.5, 6.5, false).unwrap();
+    assert_eq!(pixel(&s, 0, 6, 6), BLUE);
+    assert_eq!(
+        feedback.colors,
+        vec![[0x33, 0x55, 0xff]],
+        "目印の色は知らせない"
+    );
+    // もう一度、乗算で灰色を重ねると暗くなる。
+    s.tools.settings.color_main = [128, 128, 128];
+    let feedback = bucket_click(&mut s, 6.5, 6.5, false).unwrap();
+    assert_eq!(pixel(&s, 0, 6, 6), [0x1a, 0x2b, 0x80, 255]);
+    assert_eq!(feedback.colors, vec![[0x1a, 0x2b, 0x80]]);
+    s.undo().unwrap();
+    assert_eq!(pixel(&s, 0, 6, 6), BLUE);
+
+    // 串刺し塗りは消去：全部のコマで消える。バケツは乗算のまま。
+    let mut s = session(vec![outlined(4, 4, 8), outlined(5, 4, 8)]);
+    s.tools.settings.color_main = [0, 0, 0];
+    set_draw(&mut s, "skewer_fill", "erase");
+    skewer_click(&mut s, 7.0, 7.0, false, &Labels::default()).unwrap();
+    for frame in 0..2 {
+        assert_eq!(pixel(&s, frame, 8, 8)[3], 0, "{frame}コマ目");
+    }
+    assert_eq!(
+        crate::draw_mode::options(&s.tools.settings, "bucket").mode,
+        "normal"
+    );
+}

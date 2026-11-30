@@ -85,6 +85,7 @@ fn cels(items: Vec<Cel>) -> Vec<CelSource> {
             cell,
             number,
             frame,
+            retake: false,
         })
         .collect()
 }
