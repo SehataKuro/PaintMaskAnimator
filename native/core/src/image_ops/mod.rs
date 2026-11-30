@@ -16,6 +16,7 @@ pub mod palette_build;
 pub mod reduce;
 pub mod scan_paper;
 pub mod soft_blur;
+pub mod under_line;
 
 use crate::image::{Rect, RgbaImage};
 use crate::project::qt_alpha::qt_premultiplied_roundtrip;

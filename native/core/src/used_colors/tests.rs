@@ -416,3 +416,33 @@ fn parallel_and_sequential_scan_the_same_colors() {
     assert!(!sequential.colors.is_empty());
     assert_eq!(sequential, parallel);
 }
+
+#[test]
+fn solid_lines_are_recorded_saved_and_follow_remaps() {
+    let mut p = palette(&[K, R, G]);
+    let before = p.capture();
+    let rec = p.set_lines(&[K, BACKGROUND], true).unwrap();
+    assert_eq!(rec.label, "実線として登録");
+    assert!(p.is_line(K) && !p.is_line(BACKGROUND));
+    assert!(p.set_lines(&[K], true).is_none());
+    // 取り消しで戻る。
+    let after = p.capture();
+    assert!(after.significantly_differs(&before));
+    p.restore(&before);
+    assert!(!p.is_line(K));
+    p.restore(&after);
+    assert_eq!(p.line_colors(), vec![K]);
+    // 保存して戻す。無ければ書かない。
+    let saved = p.serialize_categories();
+    let mut q = palette(&[K, R, G]);
+    assert!(q.serialize_categories().get("lines").is_none());
+    q.restore_categories(Some(&saved));
+    assert!(q.is_line(K));
+    // 絵から一時的に消えても登録は残る。色置換では新しい色へ移り、消せば外れる。
+    p.set_colors(&[R, G], false);
+    assert!(p.is_line(K));
+    p.remap_saved_color_metadata(&[(K, G)].into_iter().collect());
+    assert_eq!(p.line_colors(), vec![G]);
+    p.remap_saved_color_metadata(&[(G, BACKGROUND)].into_iter().collect());
+    assert!(p.line_colors().is_empty());
+}
