@@ -58,10 +58,21 @@ pub struct Imports {
     pub(crate) clip: Option<pma_core::import::clip::ClipAnimation>,
     /// カットフォルダー（imports_layer.rs）：読んで、置き換えを確かめているあいだの結果と
     /// フォルダー名。
-    pub(crate) cut: Option<(pma_core::import::cut_folder::CutFolderRead, String)>,
+    pub(crate) cut: Option<(
+        pma_core::import::cut_folder::CutFolderRead,
+        String,
+        CutRules,
+    )>,
 }
 
 pub type ImportsShared = Mutex<Imports>;
+
+/// 読み込んだカットフォルダーの場所と、推定した名前の付け方（#120、cut_source.rs）。
+#[derive(Clone, Debug)]
+pub(crate) struct CutRules {
+    pub(crate) path: String,
+    pub(crate) rules: pma_core::export::cut_folder_rules::InferredRules,
+}
 
 pub(crate) struct Prepared {
     pub(crate) paths: Vec<String>,

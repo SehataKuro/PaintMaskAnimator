@@ -24,17 +24,20 @@ pub enum Field {
     Cell,
     /// セル番号。
     Number,
+    /// リテイク記号（#120）。空なら前後の文字ごと消える。
+    Retake,
 }
 
 impl Field {
     /// 候補の順（`FIELD_IDS`）。
-    pub const ALL: [Field; 6] = [
+    pub const ALL: [Field; 7] = [
         Field::Title,
         Field::Scene,
         Field::Episode,
         Field::Cut,
         Field::Cell,
         Field::Number,
+        Field::Retake,
     ];
     /// 入力欄から値が来るブロック（`VALUE_FIELDS`）。
     pub const VALUES: [Field; 4] = [Field::Title, Field::Scene, Field::Episode, Field::Cut];
@@ -48,6 +51,7 @@ impl Field {
             Field::Cut => "cut",
             Field::Cell => "cell",
             Field::Number => "number",
+            Field::Retake => "retake",
         }
     }
 
@@ -272,6 +276,10 @@ pub struct Values {
     pub cell: Option<String>,
     /// セル番号。
     pub number: Option<i64>,
+    /// リテイク記号（#120）。フォルダー名にはいつも付ける。
+    pub retake: Option<String>,
+    /// タイムシートの名前にもリテイク記号を付ける（タイミングが変わったとき）。
+    pub retake_sheet: bool,
 }
 
 impl Values {
@@ -284,6 +292,7 @@ impl Values {
             Field::Cut => self.cut.clone(),
             Field::Cell => self.cell.clone(),
             Field::Number => self.number.map(|n| n.to_string()),
+            Field::Retake => self.retake.clone(),
         }
     }
 
@@ -570,6 +579,8 @@ pub struct CelSource {
     pub number: i64,
     /// 絵を最初に見つけたコマ（画像を引くのに使う）。
     pub frame: usize,
+    /// 読み込んだときから変わったセル（ファイル名にリテイク記号を付ける。#120）。
+    pub retake: bool,
 }
 
 /// 名前が使えない理由。
@@ -737,6 +748,8 @@ pub fn plan_export(layout: &CutFolderLayout, values: &Values, cels: &[CelSource]
         let cel_values = Values {
             cell: Some(cel.cell.clone()),
             number: Some(cel.number),
+            // リテイク記号は変わったセルだけ（#120）。
+            retake: base.retake.clone().filter(|_| cel.retake),
             ..base.clone()
         };
         let directory = render(&layout.cell_folder, &cel_values);
@@ -784,7 +797,12 @@ pub fn plan_export(layout: &CutFolderLayout, values: &Values, cels: &[CelSource]
     }
 
     let timesheet_path = if layout.write_timesheet {
-        let timesheet_name = render(&layout.timesheet, &base);
+        // リテイク記号はタイミングが変わったときだけ（#120）。
+        let sheet_values = Values {
+            retake: base.retake.clone().filter(|_| values.retake_sheet),
+            ..base.clone()
+        };
+        let timesheet_name = render(&layout.timesheet, &sheet_values);
         if invalid_name_reason(&timesheet_name).is_some() || timesheet_name.contains('/') {
             problems.push(Problem::BadName(
                 timesheet_name.clone(),
@@ -941,7 +959,10 @@ fn last_digit_run(stem: &str) -> Option<(usize, usize)> {
 }
 
 /// セル画像のセル番号（ファイル名の最後の数字、`_cel_number`）。1 未満は None。
+///
+/// 末尾のリテイク記号（`A_0001_r1` の `_r1`）は数えない（#120）。
 pub fn cel_number(stem: &str) -> Option<i64> {
+    let stem = super::cut_folder_rules::split_retake(stem, true).0;
     let (start, end) = last_digit_run(stem)?;
     let number = py::decimal_to_i64(&stem[start..end])?;
     (number >= 1).then_some(number)
@@ -949,6 +970,7 @@ pub fn cel_number(stem: &str) -> Option<i64> {
 
 /// カットフォルダーの直下にあるセル画像の列名（`A_0001` → `A`、`_column_from_stem`）。
 pub fn column_from_stem(stem: &str) -> String {
+    let stem = super::cut_folder_rules::split_retake(stem, true).0;
     let head = last_digit_run(stem).map_or(stem, |(start, _)| &stem[..start]);
     py::rstrip_chars(head, "_- .").to_string()
 }
@@ -1100,6 +1122,7 @@ mod tests {
 
     fn cel(cell: &str, number: i64) -> CelSource {
         CelSource {
+            retake: false,
             layer_index: 0,
             cell: cell.into(),
             number,

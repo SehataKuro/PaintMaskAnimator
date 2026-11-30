@@ -16,6 +16,8 @@ use crate::session::{current_index, Session, Shared};
 use crate::shell::ShellShared;
 use pma_core::color_stats;
 use pma_core::document::model::Document;
+use pma_core::export::cut_folder::scan_cut_folder;
+use pma_core::export::cut_folder_rules::{infer_rules, InferredRules};
 use pma_core::export::thumbnail::qt_unpremultiply;
 use pma_core::image::RgbaImage;
 use pma_core::import::cut_folder::{read_cut_folder, CutFolderRead};
@@ -67,7 +69,15 @@ pub fn import_cut_folder(app: AppHandle, path: String) -> Result<(), String> {
                 &[("name", &name)],
             ),
         );
-        let read = read_folder(root, &name, fps);
+        let read = read_folder(root, &name, fps).map(|(read, rules)| {
+            (
+                read,
+                crate::imports::CutRules {
+                    path: path.clone(),
+                    rules,
+                },
+            )
+        });
         let event = if cancel.load(Ordering::Relaxed) {
             ImportEvent {
                 cancelled: true,
@@ -75,8 +85,8 @@ pub fn import_cut_folder(app: AppHandle, path: String) -> Result<(), String> {
             }
         } else {
             match read {
-                Ok(read) => {
-                    app.state::<ImportsShared>().lock().unwrap().cut = Some((read, name));
+                Ok((read, rules)) => {
+                    app.state::<ImportsShared>().lock().unwrap().cut = Some((read, name, rules));
                     ImportEvent::default()
                 }
                 Err(e) => ImportEvent {
@@ -96,16 +106,22 @@ pub fn import_cut_folder(app: AppHandle, path: String) -> Result<(), String> {
     Ok(())
 }
 
-/// フォルダーを一覧し、タイムシートとセル画像を読む。
-pub fn read_folder(root: &Path, name: &str, fps: f64) -> Result<CutFolderRead, String> {
-    let contents = pma_io::scan_cut_folder(root).map_err(err)?;
-    read_cut_folder(
+/// フォルダーを一覧し、タイムシートとセル画像を読む。名前の付け方も推定する（#120）。
+pub fn read_folder(
+    root: &Path,
+    name: &str,
+    fps: f64,
+) -> Result<(CutFolderRead, InferredRules), String> {
+    let entries = pma_io::list_cut_folder(root).map_err(err)?;
+    let contents = scan_cut_folder(&entries);
+    let read = read_cut_folder(
         name,
         &contents,
         &mut |relative| std::fs::read_to_string(root.join(relative)).map_err(err),
         &mut |relative| pma_io::read_image_file(&root.join(relative)).map_err(err),
         fps,
-    )
+    )?;
+    Ok((read, infer_rules(name, &entries, &contents)))
 }
 
 /// 置き換えたあとの知らせ（下の帯）と、窓に出す追記。
@@ -121,9 +137,15 @@ pub fn replace_with_cut_folder(
     s: &mut Session,
     read: &CutFolderRead,
     name: &str,
+    rules: Option<&crate::imports::CutRules>,
 ) -> Result<CutApplied, String> {
     let parsed = &read.animation;
     let archived = crate::imports_clip::replace_document(s, parsed, false)?.1;
+    // 名前の付け方と、読み込んだときの絵・タイミングを覚える（#120）。
+    if let (Some(rules), Some(p)) = (rules, &mut s.project) {
+        let source = crate::cut_source::Source::new(&rules.path, &rules.rules, &p.document)?;
+        p.metadata.set(crate::cut_source::KEY, source.to_json());
+    }
     let mut notes = read.notes.clone();
     if archived > 0 {
         notes.push(tf(
@@ -147,14 +169,14 @@ pub fn replace_with_cut_folder(
 /// 控えた結果で今の文書を置き換える。
 #[tauri::command]
 pub fn import_cut_folder_apply(app: AppHandle) -> Result<CutApplied, String> {
-    let (read, name) = app
+    let (read, name, rules) = app
         .state::<ImportsShared>()
         .lock()
         .unwrap()
         .cut
         .take()
         .ok_or_else(|| t("カットフォルダーを読み込めませんでした。"))?;
-    crate::with_session(&app, "open", |s| replace_with_cut_folder(s, &read, &name)).map_err(|e| {
+    crate::with_session(&app, "open", |s| replace_with_cut_folder(s, &read, &name, Some(&rules))).map_err(|e| {
         tf(
             "読み込み結果を反映できませんでした。現在のドキュメントは元の状態へ戻しました。\n\n{exc}",
             &[("exc", &crate::i18n::err(&e))],

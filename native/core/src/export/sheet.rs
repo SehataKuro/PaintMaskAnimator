@@ -143,6 +143,7 @@ pub fn cut_folder_cels(document: &Document) -> (Vec<CelSource>, usize) {
                     cell: name.clone(),
                     number: number.get(),
                     frame,
+                    retake: false,
                 });
             }
         }
