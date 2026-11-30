@@ -13,9 +13,10 @@
 //!    - 位置は、強さ 50 で理想どおり、それより弱いと大きくずれた所だけ動く。
 //!    - 太さは、強さに応じて「その所の太さ（なめらかにしたもの）」と線の幅のあいだを取る。
 //!      弱い・中くらいでは、ゆっくり変わる強弱が残る。強いと線の幅にそろう。
-//! 5. 交差・分岐（近い分岐点はひとまとめ）のまわりは、出ていく線を分岐の外の中心線から
-//!    まっすぐ延ばし、その帯（太さは 4. と同じく強さで決める）から外れた画素を消して、
-//!    墨溜まりを減らす。足すことはしない。近くを通る別の線は触らない。
+//! 5. 交差・分岐（近い分岐点はひとまとめ）のまわりは、出ていく線を分岐の外の線の中心から
+//!    まっすぐ延ばし（X 字の交差で向かい合う線は1本の直線として当てはめ、交点の手前と先で
+//!    ずれないようにする）、その帯へ描き直して墨溜まりを減らす。帯の太さと位置の寄せ方は
+//!    4. と同じく強さで決める。近くを通る別の線は触らない。
 //! 6. 守ること：端（入り抜き）・鋭い角のまわりは変えない。分岐のまわりも 5. のほかは変えない。
 //!    消すと線が途切れる画素は残す。最後に、角だけで接する所へ1画素足して上下左右でつなぐ
 //!    （足す側は中心線に近い方で、1本の線の中でそろう）。
@@ -130,6 +131,8 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
         }
     }
 
+    let junctions = junctions(&skeleton, &base, &paths, guard);
+
     // 3〜4. 区間ごとに、列の上端・下端を寄せる。
     let grid = Grid { mask: &base };
     let mut target: Vec<bool> = base.values.clone();
@@ -167,12 +170,15 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
         }
     }
     // 交差・分岐のまわりの墨溜まりを減らす。
-    for junction in junctions(&skeleton, &base, &paths, guard) {
+    // 分岐のまわりで帯に描き直した画素。帯どうしがつながっているので、途切れの見張りから外す。
+    let mut redrawn = vec![false; width * height];
+    for junction in &junctions {
         trim_junction(
-            &junction,
+            junction,
             &base,
             &skeleton,
             &mut target,
+            &mut redrawn,
             line_width,
             strength,
         );
@@ -192,7 +198,11 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
     for y in 0..height as i32 {
         for x in 0..width as i32 {
             let i = y as usize * width + x as usize;
-            if base.values[i] && !target[i] && breaks_connection(&target, mask, (x, y)) {
+            if base.values[i]
+                && !target[i]
+                && !(redrawn[i] && strength >= 0.5)
+                && breaks_connection(&target, mask, (x, y))
+            {
                 target[i] = true;
             }
         }
@@ -217,12 +227,15 @@ type Segment = ((f32, f32), (f32, f32));
 
 /// 分岐から出ていく線。
 struct Arm {
-    /// 分岐の外の線の中心から、分岐の中心までまっすぐ延ばした線分。
+    /// 分岐の外の線の中心から、分岐の中心までまっすぐ延ばした線分。向かいの線と
+    /// 1本の直線として通るときは、向かいの線の外の端まで。
     segment: Segment,
+    /// 分岐の外の線の中心（直線を当てはめた点）。
+    runs: Vec<(f32, f32)>,
+    /// 分岐から外へ向かう向き。
+    dir: (f32, f32),
     /// 分岐の外での線の太さ（列を寄せるときと同じ向きに数える）。
     thickness: f32,
-    /// 線分からの距離を、その向きに数えた距離へ直す倍率。
-    scale: f32,
 }
 
 fn junctions(skeleton: &Mask, base: &Mask, paths: &[Path], guard: i32) -> Vec<Junction> {
@@ -349,12 +362,11 @@ fn junctions(skeleton: &Mask, base: &Mask, paths: &[Path], guard: i32) -> Vec<Ju
                 let to_far = (last.0 as f32 - mean.0) * dir.0 + (last.1 as f32 - mean.1) * dir.1;
                 let far = (mean.0 + dir.0 * to_far, mean.1 + dir.1 * to_far);
                 let to = (mean.0 + dir.0 * to_centre, mean.1 + dir.1 * to_centre);
-                // 縦（横）に数えた距離へ直す。
-                let scale = 1.0 / dir.0.abs().max(dir.1.abs()).max(1e-3);
                 arms.push(Arm {
                     segment: (far, to),
+                    runs: runs.iter().map(|r| r.0).collect(),
+                    dir,
                     thickness,
-                    scale,
                 });
             }
         }
@@ -377,16 +389,81 @@ fn junctions(skeleton: &Mask, base: &Mask, paths: &[Path], guard: i32) -> Vec<Ju
                 }
             }
         }
+        pair_arms(&mut arms);
         out.push(Junction { zone, own, arms });
     }
     out
 }
 
-fn segment_distance(p: (f32, f32), (a, b): Segment) -> f32 {
+/// 点の並びに、いちばん合う直線（平均の点と向き）。
+fn fit_line(points: &[(f32, f32)]) -> ((f32, f32), (f32, f32)) {
+    let n = points.len().max(1) as f32;
+    let mean = (
+        points.iter().map(|p| p.0).sum::<f32>() / n,
+        points.iter().map(|p| p.1).sum::<f32>() / n,
+    );
+    let (mut sxx, mut sxy, mut syy) = (0.0f32, 0.0f32, 0.0f32);
+    for (x, y) in points {
+        let (dx, dy) = (x - mean.0, y - mean.1);
+        sxx += dx * dx;
+        sxy += dx * dy;
+        syy += dy * dy;
+    }
+    let angle = 0.5 * (2.0 * sxy).atan2(sxx - syy);
+    (mean, (angle.cos(), angle.sin()))
+}
+
+/// 向かい合う線（X 字の交差で、交点の両側にある同じ線）を、1本の直線として当てはめ直す。
+/// 交点をはさんで線がずれないようにする。
+fn pair_arms(arms: &mut [Arm]) {
+    let limit = -(30f32.to_radians().cos());
+    let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
+    for i in 0..arms.len() {
+        for j in i + 1..arms.len() {
+            let dot = arms[i].dir.0 * arms[j].dir.0 + arms[i].dir.1 * arms[j].dir.1;
+            if dot < limit {
+                pairs.push((dot, i, j));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut used = vec![false; arms.len()];
+    for (_, i, j) in pairs {
+        if used[i] || used[j] {
+            continue;
+        }
+        used[i] = true;
+        used[j] = true;
+        let points: Vec<(f32, f32)> = arms[i].runs.iter().chain(&arms[j].runs).copied().collect();
+        let (mean, dir) = fit_line(&points);
+        let project = |p: (f32, f32)| {
+            let t = (p.0 - mean.0) * dir.0 + (p.1 - mean.1) * dir.1;
+            (mean.0 + dir.0 * t, mean.1 + dir.1 * t)
+        };
+        let (a, b) = (project(arms[i].segment.0), project(arms[j].segment.0));
+        arms[i].segment = (a, b);
+        arms[j].segment = (a, b);
+    }
+}
+
+/// 線分の直線から、列を寄せるときと同じ向き（ゆるい線は縦、急な線は横）に数えた、
+/// 符号つきのずれ。線分の両端より外（0.5 画素より先）は `None`。
+fn axis_offset(p: (f32, f32), (a, b): Segment) -> Option<f32> {
     let (vx, vy) = (b.0 - a.0, b.1 - a.1);
-    let (wx, wy) = (p.0 - a.0, p.1 - a.1);
-    let t = ((wx * vx + wy * vy) / (vx * vx + vy * vy).max(1e-6)).clamp(0.0, 1.0);
-    (wx - vx * t).hypot(wy - vy * t)
+    let length2 = vx * vx + vy * vy;
+    if length2 < 1e-6 {
+        return None;
+    }
+    let t = ((p.0 - a.0) * vx + (p.1 - a.1) * vy) / length2;
+    let margin = 0.5 / length2.sqrt();
+    if t < -margin || t > 1.0 + margin {
+        return None;
+    }
+    Some(if vx.abs() >= vy.abs() {
+        p.1 - (a.1 + (p.0 - a.0) * vy / vx)
+    } else {
+        p.0 - (a.0 + (p.1 - a.1) * vx / vy)
+    })
 }
 
 /// 分岐のまわりで、出ていく線をまっすぐ延ばした帯から外れた画素（墨溜まり）を消す。
@@ -396,24 +473,34 @@ fn trim_junction(
     base: &Mask,
     skeleton: &Mask,
     target: &mut [bool],
+    redrawn: &mut [bool],
     line_width: f32,
     strength: f32,
 ) {
     // 残す帯の太さは、列を寄せるときと同じく、その線の太さと線の幅のあいだを強さで取る。
-    // 強さ 50 より弱いと、外れの小さい画素は残す。
-    let slack = 0.2 + (1.0 - (strength * 2.0).min(1.0));
+    // 強さ 50 からは帯ちょうどに描き直す（列を寄せるときと同じ）。弱いほど、帯から
+    // はみ出した画素を残す。
+    let slack = 1.0 - (strength * 2.0).min(1.0);
     let reach = (line_width.ceil() as i32) + 6;
+    // 帯を描き足すのは、強さ 50 で帯いっぱいまで。弱いと中心の近くだけ（途切れを埋める）。
+    let reach_band = (strength * 2.0).min(1.0);
     for &p in &junction.zone {
         let Some(i) = index(base, p) else { continue };
-        if !base.values[i] {
-            continue;
-        }
         let q = (p.0 as f32, p.1 as f32);
-        let inside = junction.arms.iter().any(|arm| {
-            let width = arm.thickness + (line_width - arm.thickness) * strength;
-            segment_distance(q, arm.segment) * arm.scale <= width / 2.0 + slack
-        });
-        if inside {
+        // 帯の中心からの近さ：帯の中（足す）、少しはみ出し（今あれば残す）、外（消す）。
+        let mut fill = false;
+        let mut keep = false;
+        for arm in &junction.arms {
+            let Some(o) = axis_offset(q, arm.segment) else {
+                continue;
+            };
+            let half = (arm.thickness + (line_width - arm.thickness) * strength) / 2.0;
+            // 列と同じく (中心 - 半分, 中心 + 半分] に入る画素。
+            fill |= -half * reach_band < o && o <= half * reach_band;
+            keep |= -half - slack < o && o <= half + slack;
+        }
+        let on = base.values[i];
+        if (on && keep) || (!on && !fill) {
             continue;
         }
         // いちばん近い中心線の画素が、この分岐のものか。
@@ -432,7 +519,8 @@ fn trim_junction(
             }
         }
         if best.1 {
-            target[i] = false;
+            target[i] = on && keep || !on && fill;
+            redrawn[i] = true;
         }
     }
 }
@@ -1035,6 +1123,13 @@ fn join_corners(target: &mut [bool], mask: &Mask, centre_distance: &[f32]) {
 mod tests {
     use super::*;
 
+    fn segment_distance(p: (f32, f32), (a, b): Segment) -> f32 {
+        let (vx, vy) = (b.0 - a.0, b.1 - a.1);
+        let (wx, wy) = (p.0 - a.0, p.1 - a.1);
+        let t = ((wx * vx + wy * vy) / (vx * vx + vy * vy).max(1e-6)).clamp(0.0, 1.0);
+        (wx - vx * t).hypot(wy - vy * t)
+    }
+
     fn apply(m: &Mask, (add, remove): &(Mask, Mask)) -> Mask {
         m.or(add).and_not(remove)
     }
@@ -1309,5 +1404,46 @@ mod tests {
         let out = apply(&m, &band_tidy(&m, BandOptions::default()));
         let kept = (4..44).filter(|&x| out.values[8 * 48 + x]).count();
         assert_eq!(kept, 40, "{}", rows(&out).join("\n"));
+    }
+
+    #[test]
+    fn lines_pass_straight_through_a_crossing_at_full_strength() {
+        // 強さ 100 では、交点のまわりの画素がどれも元の2本の直線の帯の上にあり、
+        // 交点の手前と先で線がずれない。
+        for lines in [
+            [((4.0, 30.0), (44.0, 10.0)), ((4.0, 4.0), (40.0, 40.0))],
+            [((4.0, 10.0), (44.0, 30.0)), ((10.0, 44.0), (34.0, 4.0))],
+        ] {
+            let m = pooled(&lines, 2.6);
+            let out = apply(
+                &m,
+                &band_tidy(
+                    &m,
+                    BandOptions {
+                        width: 1.5,
+                        strength: 100,
+                    },
+                ),
+            );
+            for y in 0..48 {
+                for x in 0..48 {
+                    if !out.values[y * 48 + x] {
+                        continue;
+                    }
+                    let q = (x as f32, y as f32);
+                    // 縦（急な線は横）に数えた、直線からの距離。
+                    let off = lines
+                        .iter()
+                        .map(|&(a, b)| {
+                            let (dx, dy) = ((b.0 - a.0).abs(), (b.1 - a.1).abs());
+                            let len = dx.hypot(dy);
+                            segment_distance(q, (a, b)) * len / dx.max(dy)
+                        })
+                        .fold(f32::INFINITY, f32::min);
+                    assert!(off <= 1.1, "({x},{y}) {off}\n{}", rows(&out).join("\n"));
+                }
+            }
+            assert_eq!(components4(&out), 1, "{}", rows(&out).join("\n"));
+        }
     }
 }
