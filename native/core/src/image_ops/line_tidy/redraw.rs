@@ -273,7 +273,24 @@ fn colours_along(points: &[(f32, f32)], mask: &Mask, colour: &[u16]) -> Vec<u16>
         .collect();
     // 始めの方で見つからなかった点は、最初に見つかった色。
     let first = out.iter().flatten().next().copied().unwrap_or(0);
-    out.iter_mut().map(|c| c.unwrap_or(first)).collect()
+    let nearest: Vec<u16> = out.iter_mut().map(|c| c.unwrap_or(first)).collect();
+    // 前後 3 点でいちばん多い色にする。色の違う線が交わる所では、交わる画素が上に引いた線の
+    // 色になっているので、そこを通る線の点だけ別の色になり、変形すると線の先から飛び出して
+    // 見える。
+    const WINDOW: usize = 3;
+    (0..nearest.len())
+        .map(|i| {
+            let around = &nearest[i.saturating_sub(WINDOW)..(i + WINDOW + 1).min(nearest.len())];
+            let mut best = (nearest[i], 0usize);
+            for &c in around {
+                let n = around.iter().filter(|&&d| d == c).count();
+                if n > best.1 || (n == best.1 && c == nearest[i]) {
+                    best = (c, n);
+                }
+            }
+            best.0
+        })
+        .collect()
 }
 
 /// 中心線の区間の端の種類。
@@ -1327,6 +1344,29 @@ mod tests {
         }
         let s = strokes_by_colour(&m, &colour);
         assert_eq!(s.rest.count(), 0);
+        // 拡大して回しても、交わる所で黒い線の画素が青にならない（青が黒い線の上へ飛び出して
+        // 見えない）。青は黒い線（元の絵で y = 20）に下から接するだけ。
+        for angle in [7.0f64, -7.0, 20.0, -33.0] {
+            let (c, sn) = (angle.to_radians().cos(), angle.to_radians().sin());
+            let (k, o) = (1.25, (30.0, 20.0));
+            let (out, owner) = s.draw_by_colour(
+                |x, y| {
+                    let (dx, dy) = (x - o.0, y - o.1);
+                    Some((o.0 + k * (dx * c - dy * sn), o.1 + k * (dx * sn + dy * c)))
+                },
+                w,
+                h,
+            );
+            let mut highest = f64::INFINITY;
+            for i in 0..w * h {
+                if out.values[i] && owner[i] == 1 {
+                    let (dx, dy) = ((i % w) as f64 - o.0, (i / w) as f64 - o.1);
+                    let y = o.1 + (-dx * sn + dy * c) / k;
+                    highest = highest.min(y);
+                }
+            }
+            assert!(highest >= 20.4, "angle {angle}: {highest}\n{}", rows(&out));
+        }
         let (out, owner) = s.draw_by_colour(|x, y| Some((x, y)), w, h);
         let row = |y: usize| {
             (0..w)
