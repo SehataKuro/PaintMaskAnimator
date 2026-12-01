@@ -10,13 +10,17 @@
 //!    ゆるい所（45° まで）は縦に、急な所は横に数え、上下左右でつないだ段の重なり（傾きの
 //!    ぶん）は引いておく。写した先でも同じ数え方で描いて角をつなぐので、回転しても
 //!    1px の線は 1px のまま。
-//! 3. 写した先で、中心線を帯として描く（帯の数え方は #111 の理想の帯と同じ）。最後に、
+//! 3. 交差・分岐のまわりは中心線が曲がり、墨溜まりで太さも測れないので、交点の手前で
+//!    切り、外の線から当てはめた直線で交点まで描く（[`straighten_junctions`]）。
+//! 4. 写した先で、中心線を帯として描く（帯の数え方は #111 の理想の帯と同じ）。最後に、
 //!    角だけで接する所へ1画素足して上下左右でつなぐ（塗りが漏れない）。
 //!
 //! 塗りつぶした塊のように中心線で表せない線のかたまりは、[`Strokes::rest`] として画素の
 //! まま残す（呼び出し側がこれまでどおり画素で変形する）。
 
-use super::band::{fill_holes, prune, slim, smooth_points, split_at_corners, thin, trace, P};
+use super::band::{
+    fill_holes, fit_line, prune, slim, smooth_points, split_at_corners, thin, trace, P,
+};
 use super::Mask;
 use std::collections::HashMap;
 
@@ -93,32 +97,39 @@ pub fn strokes(mask: &Mask) -> Strokes {
             })
             .count()
     };
-    let mut candidates: Vec<(P, Stroke)> = Vec::new();
+    let mut pieces: Vec<Piece> = Vec::new();
     for path in &paths {
         for piece in split_at_corners(&path.points, path.closed) {
             if piece.len() < 2 {
                 continue;
             }
             let (first, last) = (piece[0], *piece.last().unwrap());
-            let end = |p: P, at_path_end: bool| {
-                if path.closed || !at_path_end || degree(p) > 1 {
-                    None
-                } else if near_blob(p) {
+            let kind = |p: P, at_path_end: bool| {
+                if path.closed || !at_path_end {
+                    return End::Plain;
+                }
+                match degree(p) {
                     // ベタにつながる端は、ベタの中まで少し延ばして、変形したあとも離れない。
-                    Some(1.5)
-                } else {
-                    Some(0.0)
+                    0 | 1 if near_blob(p) => End::Free(1.5),
+                    0 | 1 => End::Free(0.0),
+                    2 => End::Plain,
+                    _ => End::Node(p),
                 }
             };
-            let end_first = end(first, first == path.points[0]);
-            let end_last = end(last, last == *path.points.last().unwrap());
+            let ends = [
+                kind(first, first == path.points[0]),
+                kind(last, last == *path.points.last().unwrap()),
+            ];
             let points = smooth_points(&piece);
             let widths = measure(&base, &points);
-            let mut stroke = Stroke { points, widths };
-            extend(&mut stroke, end_first, end_last);
-            candidates.push((first, stroke));
+            pieces.push(Piece {
+                anchor: first,
+                stroke: Stroke { points, widths },
+                ends,
+            });
         }
     }
+    let candidates = straighten_junctions(pieces, &skeleton, &degree);
 
     // かたまり（8 近傍）ごとに、中心線で描き直した形が元の形とほぼ同じかを確かめる。
     let (component, sizes) = components(&base);
@@ -194,6 +205,300 @@ pub fn strokes(mask: &Mask) -> Strokes {
         replaced: Mask::from_values(width, height, replaced),
         rest: Mask::from_values(width, height, rest),
     }
+}
+
+/// 中心線の区間の端の種類。
+#[derive(Clone, Copy, Debug)]
+enum End {
+    /// 線の端（入り抜き）。値は、さらに延ばす長さ（ベタにつながる端）。
+    Free(f32),
+    /// 分岐・交差の点（中心線の画素）。
+    Node(P),
+    /// 鋭い角で区切った所・閉じた線。
+    Plain,
+}
+
+/// なめらかにした中心線の区間。
+struct Piece {
+    /// かたまりを見分けるための、中心線の画素。
+    anchor: P,
+    stroke: Stroke,
+    /// 始めと終わりの端。
+    ends: [End; 2],
+}
+
+/// 分岐から出ていく線（交点の手前で切った所）。
+struct Arm {
+    piece: usize,
+    /// 区間の始め（偽なら終わり）の端か。
+    at_start: bool,
+    /// 切った所の点。
+    point: (f32, f32),
+    /// 切った所から外の数点（直線の当てはめに使う）。
+    near: Vec<(f32, f32)>,
+    /// 分岐から外へ向かう向き。
+    dir: (f32, f32),
+    width: f32,
+}
+
+/// 交差・分岐のまわりを直線で描き直す。
+///
+/// 細線化した中心線は、交点のまわりで曲がったりずれたりし、交点の墨溜まりで太さも
+/// 測れない。そこで、近い分岐点をひとまとめにして、そのまわり（線の太さ＋4px）の中心線を
+/// 切り、外の線から当てはめた直線で交点まで描く（線整え #111 の分岐と同じ考え方）。
+/// 向かい合う線（交点の両側の同じ線）は 1 本の直線として当てはめ、交点の手前と先で
+/// 線がずれないようにする。向かいの無い線は、ほかの直線との交点（無ければ、出ていく線が
+/// いちばん集まる点）まで延ばす。
+fn straighten_junctions(
+    mut pieces: Vec<Piece>,
+    skeleton: &Mask,
+    degree: &dyn Fn(P) -> usize,
+) -> Vec<(P, Stroke)> {
+    const GATHER: i32 = 6;
+    const NEAR: usize = 12;
+    // 分岐点を、近いものどうしひとまとめにする（升目で近くだけを見る）。
+    let mut nodes: Vec<P> = Vec::new();
+    for y in 0..skeleton.height as i32 {
+        for x in 0..skeleton.width as i32 {
+            if skeleton.at(y as isize, x as isize) && degree((x, y)) >= 3 {
+                nodes.push((x, y));
+            }
+        }
+    }
+    let mut group: Vec<usize> = (0..nodes.len()).collect();
+    fn root(group: &mut [usize], mut i: usize) -> usize {
+        while group[i] != i {
+            group[i] = group[group[i]];
+            i = group[i];
+        }
+        i
+    }
+    let mut cells: HashMap<P, Vec<usize>> = HashMap::new();
+    for (i, &(x, y)) in nodes.iter().enumerate() {
+        cells
+            .entry((x.div_euclid(GATHER), y.div_euclid(GATHER)))
+            .or_default()
+            .push(i);
+    }
+    for (i, &(x, y)) in nodes.iter().enumerate() {
+        let (cx, cy) = (x.div_euclid(GATHER), y.div_euclid(GATHER));
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                for &j in cells.get(&(cx + dx, cy + dy)).into_iter().flatten() {
+                    let (u, v) = nodes[j];
+                    if j > i && (u - x).abs().max((v - y).abs()) <= GATHER {
+                        let (a, b) = (root(&mut group, i), root(&mut group, j));
+                        group[a] = b;
+                    }
+                }
+            }
+        }
+    }
+    let mut cluster_of: HashMap<P, usize> = HashMap::new();
+    let mut members: HashMap<usize, Vec<P>> = HashMap::new();
+    for (i, &p) in nodes.iter().enumerate() {
+        let r = root(&mut group, i);
+        cluster_of.insert(p, r);
+        members.entry(r).or_default().push(p);
+    }
+    let centre_of = |c: usize| {
+        let list = &members[&c];
+        let n = list.len() as f32;
+        (
+            list.iter().map(|p| p.0 as f32).sum::<f32>() / n,
+            list.iter().map(|p| p.1 as f32).sum::<f32>() / n,
+        )
+    };
+
+    // 分岐のまわりの中心線を切る。
+    let mut arms: HashMap<usize, Vec<Arm>> = HashMap::new();
+    let mut keep = vec![true; pieces.len()];
+    for (index, piece) in pieces.iter_mut().enumerate() {
+        let mut sorted = piece.stroke.widths.clone();
+        sorted.sort_by(f32::total_cmp);
+        let radius = 4.0 + sorted[sorted.len() / 2];
+        let cut: [Option<usize>; 2] = piece.ends.map(|end| match end {
+            End::Node(p) => cluster_of.get(&p).copied(),
+            _ => None,
+        });
+        let inside = |q: (f32, f32), c: usize| {
+            let m = centre_of(c);
+            (q.0 - m.0).hypot(q.1 - m.1) < radius
+        };
+        let n = piece.stroke.points.len();
+        let mut lo = 0;
+        if let Some(c) = cut[0] {
+            while lo < n && inside(piece.stroke.points[lo], c) {
+                lo += 1;
+            }
+        }
+        let mut hi = n;
+        if let Some(c) = cut[1] {
+            while hi > lo && inside(piece.stroke.points[hi - 1], c) {
+                hi -= 1;
+            }
+        }
+        if hi < lo + 2 {
+            // 分岐のあいだをつなぐ短い区間（X 字の交差の真ん中など）。
+            keep[index] = false;
+            continue;
+        }
+        piece.stroke.points = piece.stroke.points[lo..hi].to_vec();
+        piece.stroke.widths = piece.stroke.widths[lo..hi].to_vec();
+        let n = hi - lo;
+        for (side, c) in cut.iter().enumerate() {
+            let Some(c) = *c else { continue };
+            let at_start = side == 0;
+            let near: Vec<(f32, f32)> = if at_start {
+                piece.stroke.points[..n.min(NEAR)].to_vec()
+            } else {
+                piece.stroke.points[n.saturating_sub(NEAR)..]
+                    .iter()
+                    .rev()
+                    .copied()
+                    .collect()
+            };
+            let point = near[0];
+            let (_, mut dir) = fit_line(&near);
+            let far = near[near.len() - 1];
+            if (far.0 - point.0) * dir.0 + (far.1 - point.1) * dir.1 < 0.0 {
+                dir = (-dir.0, -dir.1);
+            }
+            let widths = if at_start {
+                &piece.stroke.widths[..n.min(NEAR)]
+            } else {
+                &piece.stroke.widths[n.saturating_sub(NEAR)..]
+            };
+            let width = widths.iter().sum::<f32>() / widths.len() as f32;
+            arms.entry(c).or_default().push(Arm {
+                piece: index,
+                at_start,
+                point,
+                near,
+                dir,
+                width,
+            });
+        }
+    }
+
+    let mut out: Vec<(P, Stroke)> = Vec::new();
+    let mut clusters: Vec<usize> = arms.keys().copied().collect();
+    clusters.sort_unstable();
+    for c in clusters {
+        let list = &arms[&c];
+        let anchor = members[&c][0];
+        // 向かい合う線を組にする（いちばん向かい合うものから）。
+        let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
+        for i in 0..list.len() {
+            for j in i + 1..list.len() {
+                let dot = list[i].dir.0 * list[j].dir.0 + list[i].dir.1 * list[j].dir.1;
+                if dot < -(30f32.to_radians().cos()) {
+                    pairs.push((dot, i, j));
+                }
+            }
+        }
+        pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut used = vec![false; list.len()];
+        let mut lines: Vec<((f32, f32), (f32, f32))> = Vec::new();
+        for (_, i, j) in pairs {
+            if used[i] || used[j] {
+                continue;
+            }
+            used[i] = true;
+            used[j] = true;
+            let mut both = list[i].near.clone();
+            both.extend(&list[j].near);
+            let (mean, dir) = fit_line(&both);
+            let project = |q: (f32, f32)| {
+                let t = (q.0 - mean.0) * dir.0 + (q.1 - mean.1) * dir.1;
+                (mean.0 + dir.0 * t, mean.1 + dir.1 * t)
+            };
+            let (pi, pj) = (project(list[i].point), project(list[j].point));
+            // 切った所の点も直線の上へ寄せ、つなぎ目で段ができないようにする。
+            for (arm, p) in [(&list[i], pi), (&list[j], pj)] {
+                let stroke = &mut pieces[arm.piece].stroke;
+                if arm.at_start {
+                    stroke.points[0] = p;
+                } else {
+                    *stroke.points.last_mut().unwrap() = p;
+                }
+            }
+            out.push((
+                anchor,
+                Stroke {
+                    points: vec![pi, pj],
+                    widths: vec![list[i].width, list[j].width],
+                },
+            ));
+            lines.push((mean, dir));
+        }
+        // 向かいの無い線は、組にした直線との交点か、出ていく線がいちばん集まる点まで。
+        let single: Vec<usize> = (0..list.len()).filter(|&i| !used[i]).collect();
+        let meeting = meeting_point(single.iter().map(|&i| (list[i].point, list[i].dir)))
+            .unwrap_or_else(|| centre_of(c));
+        for i in single {
+            let arm = &list[i];
+            let inward = (-arm.dir.0, -arm.dir.1);
+            let hit = lines
+                .iter()
+                .filter_map(|&(m, d)| intersect(arm.point, inward, m, d))
+                .filter(|&s| s > 0.0)
+                .fold(None, |best: Option<f32>, s| {
+                    Some(best.map_or(s, |b| b.min(s)))
+                });
+            let target = match hit {
+                Some(s) => (arm.point.0 + inward.0 * s, arm.point.1 + inward.1 * s),
+                None => meeting,
+            };
+            out.push((
+                anchor,
+                Stroke {
+                    points: vec![arm.point, target],
+                    widths: vec![arm.width, arm.width],
+                },
+            ));
+        }
+    }
+    for (piece, keep) in pieces.into_iter().zip(keep) {
+        if !keep {
+            continue;
+        }
+        let more = |end: End| match end {
+            End::Free(more) => Some(more),
+            _ => None,
+        };
+        let mut stroke = piece.stroke;
+        extend(&mut stroke, more(piece.ends[0]), more(piece.ends[1]));
+        out.push((piece.anchor, stroke));
+    }
+    out
+}
+
+/// 点 `p` から向き `d` へ進んで、直線（点 `m`・向き `e`）と交わるまでの長さ。平行なら None。
+fn intersect(p: (f32, f32), d: (f32, f32), m: (f32, f32), e: (f32, f32)) -> Option<f32> {
+    let cross = d.0 * e.1 - d.1 * e.0;
+    if cross.abs() < 0.2 {
+        return None;
+    }
+    Some(((m.0 - p.0) * e.1 - (m.1 - p.1) * e.0) / cross)
+}
+
+/// いくつかの直線（点・向き）にいちばん近い点（距離の 2 乗の和が最小）。2 本未満か、
+/// ほぼ平行なら None。
+fn meeting_point(lines: impl Iterator<Item = ((f32, f32), (f32, f32))>) -> Option<(f32, f32)> {
+    let (mut a, mut b, mut c, mut bx, mut by, mut count) = (0.0f32, 0.0, 0.0, 0.0, 0.0, 0);
+    for (p, d) in lines {
+        // 直線に垂直な成分だけを数える：I - d dᵀ。
+        let (xx, xy, yy) = (1.0 - d.0 * d.0, -d.0 * d.1, 1.0 - d.1 * d.1);
+        a += xx;
+        b += xy;
+        c += yy;
+        bx += xx * p.0 + xy * p.1;
+        by += xy * p.0 + yy * p.1;
+        count += 1;
+    }
+    let det = a * c - b * b;
+    (count >= 2 && det.abs() > 0.05).then(|| ((c * bx - b * by) / det, (a * by - b * bx) / det))
 }
 
 /// ベタとみなす太さの半分（この半径の正方形が収まる所がベタ）。
@@ -636,5 +941,70 @@ mod tests {
         assert!(s.is_empty());
         assert_eq!(s.rest.count(), m.count());
         assert_eq!(s.replaced.count(), 0);
+    }
+
+    /// 線分 a–b からの距離。
+    fn segment_distance(p: (f32, f32), (a, b): ((f32, f32), (f32, f32))) -> f32 {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+        (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dy * t)
+    }
+
+    #[test]
+    fn crossing_lines_stay_straight_and_the_pool_is_removed_after_rotation() {
+        // 墨溜まりのある X 字・T 字を 20° 回して描き直すと、どの画素も回した元の直線から
+        // 1.1px 以内にあり（墨溜まりが残らない）、交点の手前と先で線がずれない。
+        type Seg = ((f32, f32), (f32, f32));
+        let cases: [Vec<Seg>; 2] = [
+            vec![((6.0, 16.0), (54.0, 40.0)), ((14.0, 52.0), (44.0, 6.0))],
+            vec![((6.0, 20.0), (54.0, 20.0)), ((30.0, 20.0), (30.0, 54.0))],
+        ];
+        for lines in cases {
+            let mut m = Mask::new(60, 60);
+            for y in 0..60 {
+                for x in 0..60 {
+                    let q = (x as f32, y as f32);
+                    let close: Vec<f32> = lines.iter().map(|&l| segment_distance(q, l)).collect();
+                    let on_line = close.iter().any(|&d| d <= 0.6);
+                    let pooled = close.iter().filter(|&&d| d <= 2.6).count() >= 2;
+                    if on_line || pooled {
+                        m.values[y * 60 + x] = true;
+                    }
+                }
+            }
+            let s = strokes(&m);
+            assert_eq!(s.rest.count(), 0, "{}", rows(&m));
+            let (c, sn) = (20f32.to_radians().cos(), 20f32.to_radians().sin());
+            let turn = |x: f32, y: f32| {
+                let (dx, dy) = (x - 30.0, y - 30.0);
+                (30.0 + dx * c - dy * sn, 30.0 + dx * sn + dy * c)
+            };
+            let out = s.draw(
+                |x, y| {
+                    let p = turn(x as f32, y as f32);
+                    Some((f64::from(p.0), f64::from(p.1)))
+                },
+                60,
+                60,
+            );
+            let turned: Vec<Seg> = lines
+                .iter()
+                .map(|&(a, b)| (turn(a.0, a.1), turn(b.0, b.1)))
+                .collect();
+            for y in 0..60 {
+                for x in 0..60 {
+                    if !out.values[y * 60 + x] {
+                        continue;
+                    }
+                    let q = (x as f32, y as f32);
+                    let off = turned
+                        .iter()
+                        .map(|&l| segment_distance(q, l))
+                        .fold(f32::INFINITY, f32::min);
+                    assert!(off <= 1.1, "({x},{y}) {off}\n{}", rows(&out));
+                }
+            }
+            assert_eq!(components4(&out), 1, "{}", rows(&out));
+        }
     }
 }

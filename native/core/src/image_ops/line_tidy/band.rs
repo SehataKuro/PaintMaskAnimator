@@ -433,7 +433,7 @@ fn junctions(skeleton: &Mask, base: &Mask, paths: &[Path], guard: i32) -> Vec<Ju
 }
 
 /// 点の並びに、いちばん合う直線（平均の点と向き）。
-fn fit_line(points: &[(f32, f32)]) -> ((f32, f32), (f32, f32)) {
+pub(super) fn fit_line(points: &[(f32, f32)]) -> ((f32, f32), (f32, f32)) {
     let n = points.len().max(1) as f32;
     let mean = (
         points.iter().map(|p| p.0).sum::<f32>() / n,
