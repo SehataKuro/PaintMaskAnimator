@@ -147,6 +147,9 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
         let smooth = smooth_points(piece);
         let columns = piece_columns(&smooth, &grid, line_width);
         for column in adjust_columns(columns, line_width, strength) {
+            // 太すぎる所は触らない（中心線からの距離だけ数える）。分岐の近くでは、列が隣の線に
+            // 沿って長く伸びることがあり、そこを「残す」に数えると、隣の線が太いまま残る。
+            let thick = too_thick(&column, line_width);
             let (lo, hi) = (column.lo.min(column.orig_lo), column.hi.max(column.orig_hi));
             for t in lo..=hi {
                 let p = column.at(t);
@@ -155,7 +158,7 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
                 if d < centre_distance[i] {
                     centre_distance[i] = d;
                 }
-                if protected[i] {
+                if thick || protected[i] {
                     continue;
                 }
                 touched[i] = true;
@@ -999,6 +1002,11 @@ fn run_near(
     Some((lo, hi))
 }
 
+/// 列（行）の今の線が、線の幅に比べて太すぎるか（塗りつぶした塊や、隣の線に沿った所）。
+fn too_thick(column: &Column, line_width: f32) -> bool {
+    (column.orig_hi - column.orig_lo + 1) as f32 > line_width * 2.0 + 2.0
+}
+
 /// 列ごとの上端・下端を、整えの強さで理想の帯へ寄せる。
 fn adjust_columns(mut columns: Vec<Column>, line_width: f32, strength: f32) -> Vec<Column> {
     let n = columns.len();
@@ -1017,7 +1025,7 @@ fn adjust_columns(mut columns: Vec<Column>, line_width: f32, strength: f32) -> V
     let reach = (strength * 2.0).min(1.0);
     for (column, local) in columns.iter_mut().zip(local) {
         // 太すぎる所（塗りつぶした塊など）は線ではないので触らない。
-        if (column.orig_hi - column.orig_lo + 1) as f32 > line_width * 2.0 + 2.0 {
+        if too_thick(column, line_width) {
             continue;
         }
         let width = local + (line_width - local) * strength;
@@ -1445,5 +1453,40 @@ mod tests {
             }
             assert_eq!(components4(&out), 1, "{}", rows(&out).join("\n"));
         }
+    }
+
+    #[test]
+    fn the_stem_of_a_y_junction_keeps_one_thickness() {
+        // Y 字の縦の線の太さが、分岐の近くと先とで変わらない（斜めの線の列が縦の線に
+        // 沿って伸びても、縦の線を太いまま残さない）。
+        let lines = [
+            ((6.0, 6.0), (24.0, 26.0)),
+            ((42.0, 8.0), (24.0, 26.0)),
+            ((24.0, 26.0), (24.0, 44.0)),
+        ];
+        // 元の線は 3px。
+        let mut m = pooled(&lines, 2.6);
+        for &(a, b) in &lines {
+            stroke(&mut m, a, b, 1.0);
+        }
+        let out = apply(
+            &m,
+            &band_tidy(
+                &m,
+                BandOptions {
+                    width: 1.5,
+                    strength: 100,
+                },
+            ),
+        );
+        let counts: Vec<usize> = (28..=38)
+            .map(|y| (0..48).filter(|&x| out.values[y * 48 + x]).count())
+            .collect();
+        assert!(
+            counts.iter().all(|&c| c == counts[0]),
+            "{counts:?}\n{}",
+            rows(&out).join("\n")
+        );
+        assert_eq!(components4(&out), 1, "{}", rows(&out).join("\n"));
     }
 }
