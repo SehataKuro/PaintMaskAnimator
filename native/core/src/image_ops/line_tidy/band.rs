@@ -702,12 +702,23 @@ fn thin_with(mask: &Mask, keep_ends: bool) -> Mask {
             break;
         }
     }
-    slim(m)
+    slim_with(m, keep_ends)
 }
 
 /// 2つ以上の隣を持ち、消しても隣どうしがつながったままの画素（L 字の角・3画素の三角）を
 /// 落とす。8 近傍で1本の線にする。
-pub(super) fn slim(mut m: Mask) -> Mask {
+pub(super) fn slim(m: Mask) -> Mask {
+    slim_with(m, false)
+}
+
+/// [`slim`] と同じだが、線の端（隣が 2 つだけの画素）を残す。1 画素ずつ順に落とすので、
+/// 45° の階段の線は端の画素を落とすと次の画素がまた同じ形の端になり、線が端から全部
+/// 消えてしまう。変形の描き直しで使う（線整えはこれまでどおり [`slim`]）。
+pub(super) fn slim_keeping_ends(m: Mask) -> Mask {
+    slim_with(m, true)
+}
+
+fn slim_with(mut m: Mask, keep_ends: bool) -> Mask {
     let (width, height) = (m.width as i32, m.height as i32);
     let ring = |m: &Mask, x: i32, y: i32| -> [bool; 8] {
         let mut r = [false; 8];
@@ -724,10 +735,28 @@ pub(super) fn slim(mut m: Mask) -> Mask {
                     continue;
                 }
                 let r = ring(&m, x, y);
-                if r.iter().filter(|&&v| v).count() < 2 {
+                let count = r.iter().filter(|&&v| v).count();
+                if count < 2 {
                     continue;
                 }
                 if ring_groups(&r) == 1 {
+                    // 線の端（隣が 2 つ）を落とすと、隣がまた同じ形の端になって次々に落ち、
+                    // 45° の階段の線は全部消える。そうなる端は残す（曲線の角の出っぱりは、
+                    // 落としても隣が端にならないので落とす）。
+                    if keep_ends && count == 2 {
+                        m.values[y as usize * m.width + x as usize] = false;
+                        let chain = RING.iter().zip(r).any(|(&(dx, dy), on)| {
+                            if !on {
+                                return false;
+                            }
+                            let n = ring(&m, x + dx, y + dy);
+                            n.iter().filter(|&&v| v).count() == 2 && ring_groups(&n) == 1
+                        });
+                        m.values[y as usize * m.width + x as usize] = true;
+                        if chain {
+                            continue;
+                        }
+                    }
                     m.values[y as usize * m.width + x as usize] = false;
                     changed = true;
                 }

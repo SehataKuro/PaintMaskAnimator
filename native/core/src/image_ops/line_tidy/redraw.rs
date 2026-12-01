@@ -19,7 +19,8 @@
 //! まま残す（呼び出し側がこれまでどおり画素で変形する）。
 
 use super::band::{
-    fill_holes, fit_line, prune, slim, smooth_points, split_at_corners, thin_keeping_ends, trace, P,
+    fill_holes, fit_line, prune, slim_keeping_ends, smooth_points, split_at_corners,
+    thin_keeping_ends, trace, P,
 };
 use super::Mask;
 use std::collections::HashMap;
@@ -31,6 +32,9 @@ struct Stroke {
     widths: Vec<f32>,
     /// 点ごとの線の色（呼び出し側が決めた番号）。中心線が決まってから付ける。
     colours: Vec<u16>,
+    /// 交点の外から別の線に当たるまで延ばした線。当たった線と重なる画素は取らない
+    /// （色トレス線の先が、黒い線の画素を取って黒い線を細くしない）。
+    minor: bool,
 }
 
 /// 線のマスクを中心線に分けたもの。
@@ -71,6 +75,7 @@ impl Strokes {
         let mut out = Mask::new(width, height);
         let mut centre_distance = vec![f32::INFINITY; width * height];
         let mut owner = vec![0u16; width * height];
+        let mut by_minor = vec![false; width * height];
         for stroke in &self.strokes {
             let mapped: Option<Vec<(f32, f32)>> = stroke
                 .points
@@ -89,6 +94,7 @@ impl Strokes {
                     &mut out,
                     &mut centre_distance,
                     &mut owner,
+                    (stroke.minor, &mut by_minor),
                 );
             }
         }
@@ -116,7 +122,7 @@ pub fn strokes_by_colour(mask: &Mask, colour: &[u16]) -> Strokes {
     let near_blob = |(x, y): P| {
         (-1..=1).any(|dy| (-1..=1).any(|dx| blob.at((y + dy) as isize, (x + dx) as isize)))
     };
-    let skeleton = slim(prune(thin_keeping_ends(&base), 4));
+    let skeleton = slim_keeping_ends(prune(thin_keeping_ends(&base), 4));
     let paths = trace(&skeleton);
     let degree = |(x, y): P| {
         (-1..=1)
@@ -150,20 +156,26 @@ pub fn strokes_by_colour(mask: &Mask, colour: &[u16]) -> Strokes {
                 kind(last, last == *path.points.last().unwrap()),
             ];
             let points = smooth_points(&piece);
-            let widths = measure(&base, &points);
             let colours = colours_along(&points, mask, colour);
+            let widths = measure(&base, &points, colour, &colours);
             pieces.push(Piece {
                 anchor: first,
                 stroke: Stroke {
                     points,
                     widths,
                     colours,
+                    minor: false,
                 },
                 ends,
             });
         }
     }
-    let candidates = straighten_junctions(pieces, &skeleton, &degree);
+    let remeasure = |points: &[(f32, f32)], colours: &[u16]| {
+        let points = recentre(&base, points, colour, colours);
+        let widths = measure(&base, &points, colour, colours);
+        (points, widths)
+    };
+    let candidates = straighten_junctions(pieces, &skeleton, &degree, &remeasure);
 
     // かたまり（8 近傍）ごとに、中心線で描き直した形が元の形とほぼ同じかを確かめる。
     let (component, sizes) = components(&base);
@@ -327,7 +339,15 @@ struct Arm {
     /// 切った所の線の色。交点まで描き足す線もこの色にする。
     colour: u16,
     width: f32,
+    /// 切り取った中心線の点と、そこで測った太さ（交点まで続く線の太さを保つのに使う）。
+    cut: Vec<((f32, f32), f32)>,
 }
+
+/// 点の列。
+type Line = Vec<(f32, f32)>;
+
+/// 点の列と点ごとの色から、置き直した点と太さを返す（[`straighten_junctions`] が使う）。
+type Remeasure<'a> = dyn Fn(&[(f32, f32)], &[u16]) -> (Line, Vec<f32>) + 'a;
 
 /// 交差・分岐のまわりを直線で描き直す。
 ///
@@ -341,6 +361,7 @@ fn straighten_junctions(
     mut pieces: Vec<Piece>,
     skeleton: &Mask,
     degree: &dyn Fn(P) -> usize,
+    remeasure: &Remeasure<'_>,
 ) -> Vec<(P, Stroke)> {
     const GATHER: i32 = 6;
     const NEAR: usize = 12;
@@ -426,9 +447,21 @@ fn straighten_junctions(
                 hi -= 1;
             }
         }
+        let removed: [Vec<((f32, f32), f32)>; 2] = [
+            (0..lo)
+                .map(|k| (piece.stroke.points[k], piece.stroke.widths[k]))
+                .collect(),
+            (hi..n)
+                .map(|k| (piece.stroke.points[k], piece.stroke.widths[k]))
+                .collect(),
+        ];
         if hi < lo + 2 {
-            // 分岐のあいだをつなぐ短い区間（X 字の交差の真ん中など）。
-            keep[index] = false;
+            // 切ると残らない短い区間。同じかたまりの分岐のあいだ（X 字の交差の真ん中など）
+            // なら捨てる。別々の分岐をつなぐ線（あごと襟をつなぐ首の線など）や、分岐から
+            // 出る短い線は、切らずにそのまま残す（捨てると線が消える）。
+            if cut[0].is_some() && cut[0] == cut[1] {
+                keep[index] = false;
+            }
             continue;
         }
         piece.stroke.points = piece.stroke.points[lo..hi].to_vec();
@@ -465,6 +498,7 @@ fn straighten_junctions(
                 piece.stroke.colours[n - 1]
             };
             arms.entry(c).or_default().push(Arm {
+                cut: removed[side].clone(),
                 colour,
                 piece: index,
                 at_start,
@@ -516,14 +550,99 @@ fn straighten_junctions(
         pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut used = vec![false; list.len()];
         let mut lines: Vec<((f32, f32), (f32, f32))> = Vec::new();
-        // 組にした線（点の列と、線の太さの半分）。
-        let mut bridges: Vec<(Vec<(f32, f32)>, f32)> = Vec::new();
+        // 組にした線（点の列と、点ごとの線の太さの半分）。
+        let mut bridges: Vec<(Line, Vec<f32>)> = Vec::new();
         for (_, i, j, curve) in pairs {
             if used[i] || used[j] {
                 continue;
             }
             used[i] = true;
             used[j] = true;
+            // ほかの線がみな別の色なら（黒い線に色トレス線が触れているだけなど）、同じ色の
+            // 墨溜まりは無いので、切り取った元の中心線と太さのまま通す（眉のように真ん中が
+            // 太い線を、交点で細くしない）。
+            let alone = list
+                .iter()
+                .enumerate()
+                .all(|(k, a)| k == i || k == j || a.colour != list[i].colour)
+                && list[i].colour == list[j].colour;
+            if alone {
+                let outward = |arm: &Arm| -> Vec<((f32, f32), f32)> {
+                    let mut cut = arm.cut.clone();
+                    if !arm.at_start {
+                        cut.reverse();
+                    }
+                    cut
+                };
+                let mut path: Vec<((f32, f32), f32)> = vec![(list[i].point, list[i].width)];
+                path.extend(outward(&list[i]).into_iter().rev());
+                path.extend(outward(&list[j]));
+                path.push((list[j].point, list[j].width));
+                path.dedup_by(|a, b| (a.0 .0 - b.0 .0).hypot(a.0 .1 - b.0 .1) < 0.5);
+                let mut points: Vec<(f32, f32)> = path.iter().map(|p| p.0).collect();
+                let mut widths: Vec<f32> = path.iter().map(|p| p.1).collect();
+                // 交点で分かれた両側の区間は、短いと端の細い所に引かれて太さを測り違える。
+                // 両側の区間とつなぎをひと続きにして測り直す。つなぎの中心線は、触れた
+                // 別の色の線に引かれてずれているので、同じ色の画素の真ん中へ置き直す。
+                if list[i].piece != list[j].piece && points.len() >= 2 {
+                    let oriented = |arm: &Arm, toward: bool| {
+                        let stroke = &pieces[arm.piece].stroke;
+                        let mut pts: Vec<((f32, f32), u16)> = stroke
+                            .points
+                            .iter()
+                            .copied()
+                            .zip(stroke.colours.iter().copied())
+                            .collect();
+                        // toward: 交点へ向かう順（切った端で終わる）。
+                        if arm.at_start == toward {
+                            pts.reverse();
+                        }
+                        pts
+                    };
+                    let (a, b) = (oriented(&list[i], true), oriented(&list[j], false));
+                    let middle = &points[1..points.len() - 1];
+                    let full: Vec<(f32, f32)> = a
+                        .iter()
+                        .map(|p| p.0)
+                        .chain(middle.iter().copied())
+                        .chain(b.iter().map(|p| p.0))
+                        .collect();
+                    let colours: Vec<u16> = a
+                        .iter()
+                        .map(|p| p.1)
+                        .chain(middle.iter().map(|_| list[i].colour))
+                        .chain(b.iter().map(|p| p.1))
+                        .collect();
+                    let (centred, measured) = remeasure(&full, &colours);
+                    let start = a.len() - 1;
+                    widths = measured[start..start + points.len()].to_vec();
+                    let end = start + points.len() - 1;
+                    let inner = points.len() - 1;
+                    points[1..inner].copy_from_slice(&centred[start + 1..end]);
+                    let mut wa = measured[..a.len()].to_vec();
+                    if list[i].at_start {
+                        wa.reverse();
+                    }
+                    let mut wb = measured[measured.len() - b.len()..].to_vec();
+                    if !list[j].at_start {
+                        wb.reverse();
+                    }
+                    pieces[list[i].piece].stroke.widths = wa;
+                    pieces[list[j].piece].stroke.widths = wb;
+                }
+                lines.push((curve.mean, curve.dir));
+                bridges.push((points.clone(), widths.iter().map(|w| w / 2.0).collect()));
+                out.push((
+                    anchor,
+                    Stroke {
+                        widths,
+                        colours: vec![list[i].colour; points.len()],
+                        points,
+                        minor: false,
+                    },
+                ));
+                continue;
+            }
             let (ti, tj) = (curve.along(list[i].point), curve.along(list[j].point));
             // 切った所の点も線の上へ寄せ、つなぎ目で段ができないようにする。
             for (arm, t) in [(&list[i], ti), (&list[j], tj)] {
@@ -556,13 +675,14 @@ fn straighten_junctions(
                 })
                 .collect();
             lines.push((curve.mean, curve.dir));
-            bridges.push((points.clone(), (list[i].width + list[j].width) / 4.0));
+            bridges.push((points.clone(), widths.iter().map(|w| w / 2.0).collect()));
             out.push((
                 anchor,
                 Stroke {
                     points,
                     widths,
                     colours,
+                    minor: false,
                 },
             ));
         }
@@ -581,9 +701,12 @@ fn straighten_junctions(
             };
             // 組にした線（曲線）と交わる所。届かなければ、その線の当てはめ直線と交わる所。
             let hit = nearest(&mut bridges.iter().flat_map(|(b, half)| {
-                b.windows(2).filter_map(move |seg| {
-                    intersect_segment(arm.point, inward, seg[0], seg[1]).map(|s| (s, *half))
-                })
+                b.windows(2)
+                    .zip(half.windows(2))
+                    .filter_map(move |(seg, h)| {
+                        intersect_segment(arm.point, inward, seg[0], seg[1])
+                            .map(|s| (s, h[0].max(h[1])))
+                    })
             }))
             .or_else(|| {
                 nearest(
@@ -591,7 +714,8 @@ fn straighten_junctions(
                         .iter()
                         .zip(&bridges)
                         .filter_map(|(&(m, d), (_, half))| {
-                            intersect(arm.point, inward, m, d).map(|s| (s, *half))
+                            let half = half.iter().sum::<f32>() / half.len() as f32;
+                            intersect(arm.point, inward, m, d).map(|s| (s, half))
                         }),
                 )
             });
@@ -610,6 +734,7 @@ fn straighten_junctions(
                     points: vec![arm.point, target],
                     widths: vec![arm.width, arm.width],
                     colours: vec![arm.colour, arm.colour],
+                    minor: true,
                 },
             ));
         }
@@ -852,22 +977,75 @@ fn counts_vertically(points: &[(f32, f32)], i: usize) -> bool {
     tx.abs() >= ty.abs()
 }
 
+/// 中心線の点を、その点と同じ色の線の画素の並び（ゆるい所は縦、急な所は横）の真ん中へ
+/// 置き直す。並びが見つからない点と、細い所は動かさない。
+fn recentre(
+    base: &Mask,
+    points: &[(f32, f32)],
+    colour: &[u16],
+    colours: &[u16],
+) -> Vec<(f32, f32)> {
+    const LIMIT: i32 = 8;
+    (0..points.len())
+        .map(|i| {
+            let vertical = counts_vertically(points, i);
+            let (x, y) = (points[i].0.round() as i32, points[i].1.round() as i32);
+            let same = |px: i32, py: i32| {
+                base.at(py as isize, px as isize)
+                    && colour[py as usize * base.width + px as usize] == colours[i]
+            };
+            let on = |t: i32| if vertical { same(x, t) } else { same(t, y) };
+            let c = if vertical { y } else { x };
+            // 別の色の線が重なっている所は、並びが切れて真ん中がずれるので動かさない。
+            let other = if vertical {
+                base.at(c as isize, x as isize) && !same(x, c)
+            } else {
+                base.at(y as isize, c as isize) && !same(c, y)
+            };
+            if other {
+                return points[i];
+            }
+            let Some(start) = [c, c - 1, c + 1].into_iter().find(|&t| on(t)) else {
+                return points[i];
+            };
+            let (mut lo, mut hi) = (start, start);
+            while on(lo - 1) && start - lo < LIMIT {
+                lo -= 1;
+            }
+            while on(hi + 1) && hi - start < LIMIT {
+                hi += 1;
+            }
+            // 細い線（並びが 2 画素まで）は、段ごとに真ん中が半画素ずつ揺れるだけなので
+            // 動かさない。
+            if hi - lo + 1 < 3 {
+                return points[i];
+            }
+            let now = if vertical { points[i].1 } else { points[i].0 };
+            let middle = ((lo + hi) as f32 / 2.0).clamp(now - 1.0, now + 1.0);
+            if vertical {
+                (points[i].0, middle)
+            } else {
+                (middle, points[i].1)
+            }
+        })
+        .collect()
+}
+
 /// 中心線の点ごとの線の太さ（ゆるい所は縦、急な所は横に数える）。分岐で他の線と重なる所など、
 /// 測れない所は近くの値で埋め、前後でなめらかにする。
-fn measure(base: &Mask, points: &[(f32, f32)]) -> Vec<f32> {
+fn measure(base: &Mask, points: &[(f32, f32)], colour: &[u16], colours: &[u16]) -> Vec<f32> {
     const LIMIT: i32 = 8;
     let n = points.len();
     let raw: Vec<Option<f32>> = (0..n)
         .map(|i| {
             let vertical = counts_vertically(points, i);
             let (x, y) = (points[i].0.round() as i32, points[i].1.round() as i32);
-            let on = |t: i32| {
-                if vertical {
-                    base.at(t as isize, x as isize)
-                } else {
-                    base.at(y as isize, t as isize)
-                }
+            // 数えるのは、この点と同じ色の線の画素だけ（交わる色トレス線のぶん太く測らない）。
+            let same = |px: i32, py: i32| {
+                base.at(py as isize, px as isize)
+                    && colour[py as usize * base.width + px as usize] == colours[i]
             };
+            let on = |t: i32| if vertical { same(x, t) } else { same(t, y) };
             let c = if vertical { y } else { x };
             let start = [c, c - 1, c + 1].into_iter().find(|&t| on(t))?;
             let (mut lo, mut hi) = (start, start);
@@ -964,6 +1142,7 @@ fn draw_band(
     out: &mut Mask,
     centre_distance: &mut [f32],
     owner: &mut [u16],
+    (minor, by_minor): (bool, &mut [bool]),
 ) {
     let n = points.len();
     if n == 0 {
@@ -975,9 +1154,16 @@ fn draw_band(
         if x >= 0 && y >= 0 && x < width && y < height {
             let i = y as usize * width as usize + x as usize;
             out.values[i] = true;
-            if d < centre_distance[i] {
+            // ほかの線に当たる所まで延ばした線は、ほかの線の画素を取らない。
+            let take = if minor {
+                (by_minor[i] || centre_distance[i].is_infinite()) && d < centre_distance[i]
+            } else {
+                by_minor[i] || d < centre_distance[i]
+            };
+            if take {
                 centre_distance[i] = d;
                 owner[i] = c;
+                by_minor[i] = minor;
             }
         }
     };
@@ -1519,6 +1705,110 @@ mod tests {
                 );
             }
             assert_eq!(components4(&out), 1, "{}", picture());
+        }
+    }
+
+    #[test]
+    fn a_short_line_between_two_junctions_is_kept() {
+        // あごと襟をつなぐ首の線のように、2 つの分岐のあいだの短い線（9px）は、交点の
+        // まわりを切ると何も残らないが、別々の分岐をつなぐ線なので消さない。
+        let mut m = Mask::new(60, 40);
+        for x in 5..56 {
+            m.set(10, x);
+            m.set(19, x);
+        }
+        for y in 10..20 {
+            m.set(y, 30);
+        }
+        let s = strokes(&m);
+        assert_eq!(s.rest.count(), 0, "{}", rows(&m));
+        let out = s.draw(|x, y| Some((x, y)), 60, 40);
+        for y in 12..18 {
+            assert!((29..=31).any(|x| out.at(y, x)), "y={y}\n{}", rows(&out));
+        }
+    }
+
+    #[test]
+    fn a_45_degree_stair_line_from_a_blob_is_kept() {
+        // ベタから 45° の階段の線（上下左右でつないだ 1px の線）が出て、枠の線に当たる。
+        // 細くするときに端から順に消えて、線が丸ごと無くならない。
+        let mut m = Mask::new(70, 70);
+        for y in 0..70 {
+            for x in 0..70 {
+                if (x as f32 - 15.0).hypot(y as f32 - 15.0) <= 9.0 {
+                    m.set(y, x);
+                }
+            }
+        }
+        pen(&mut m, |t| (21.0 + 39.0 * t, 21.0 + 39.0 * t));
+        for y in 5..68 {
+            m.set(y, 61);
+        }
+        let s = strokes(&m);
+        let out = s.draw(|x, y| Some((x, y)), 70, 70);
+        for k in [30isize, 40, 50] {
+            assert!(
+                (-2..=2).any(|d| out.at(k + d, k)) || s.rest.at(k, k),
+                "({k},{k})\n{}",
+                rows(&out)
+            );
+        }
+        assert!(
+            (25..58).all(|k| out.at(k, k) || out.at(k, k + 1) || out.at(k + 1, k)),
+            "{}",
+            rows(&out)
+        );
+    }
+
+    #[test]
+    fn a_thick_middle_is_kept_where_a_colour_line_touches() {
+        // 眉のように真ん中が太い黒い線（3px）の上に、赤い線の V 字の先が触れている。
+        // 交点として切っても、黒い線の真ん中は細くならない。
+        let mut m = Mask::new(40, 40);
+        let mut red = Mask::new(40, 40);
+        for x in 14..=20 {
+            m.set(21, x);
+        }
+        for x in 11..=23 {
+            m.set(22, x);
+        }
+        for x in 9..=25 {
+            m.set(23, x);
+        }
+        for x in [8, 9, 10, 24, 25, 26] {
+            m.set(24, x);
+        }
+        pen(&mut red, |t| (10.0 + 5.0 * t, 12.0 + 8.0 * t));
+        pen(&mut red, |t| (20.0 - 5.0 * t, 12.0 + 8.0 * t));
+        let all = m.zip(&red, |a, b| a || b);
+        let colour: Vec<u16> = red.values.iter().map(|&b| u16::from(b)).collect();
+        let s = strokes_by_colour(&all, &colour);
+        assert_eq!(s.rest.count(), 0, "{}", rows(&all));
+        let (out, owner) = s.draw_by_colour(|x, y| Some((x, y)), 40, 40);
+        for x in 15..=19usize {
+            let black = (19..27)
+                .filter(|&y| out.values[y * 40 + x] && owner[y * 40 + x] == 0)
+                .count();
+            let picture = (0..40)
+                .map(|y| {
+                    (0..40)
+                        .map(|x| {
+                            match (
+                                out.values[y * 40 + x],
+                                owner[y * 40 + x],
+                                all.values[y * 40 + x],
+                            ) {
+                                (true, 0, _) => '#',
+                                (true, _, _) => 'R',
+                                (false, _, true) => ',',
+                                _ => '.',
+                            }
+                        })
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(black >= 3, "x={x}: {black}\n{picture}");
         }
     }
 }
