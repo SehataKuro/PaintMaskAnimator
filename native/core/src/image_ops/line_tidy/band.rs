@@ -17,7 +17,9 @@
 //!    まっすぐ延ばし（X 字の交差で向かい合う線は1本の直線として当てはめ、交点の手前と先で
 //!    ずれないようにする）、その帯へ描き直して墨溜まりを減らす。帯の太さと位置の寄せ方は
 //!    4. と同じく強さで決める。近くを通る別の線は触らない。
-//! 6. 守ること：端（入り抜き）・鋭い角のまわりは変えない。分岐のまわりも 5. のほかは変えない。
+//! 6. 守ること：鋭い角のまわりは変えない。分岐のまわりも 5. のほかは変えない。
+//!    線の端（入り抜き）は、中心線を先へ延ばして端まで整えるが、細くするだけで太くせず、
+//!    線が短くならないよう各列に1画素は残す。
 //!    消すと線が途切れる画素は残す。最後に、角だけで接する所へ1画素足して上下左右でつなぐ
 //!    （足す側は中心線に近い方で、1本の線の中でそろう）。
 
@@ -103,31 +105,48 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
 
     let strength = options.strength();
     let guard = (line_width.ceil() as i32) + 1;
-    let mut protected = vec![false; width * height];
-    let mut protect = |(cx, cy): P| {
-        for dy in -guard..=guard {
-            for dx in -guard..=guard {
-                if dx * dx + dy * dy <= guard * guard {
+    let disk = |marks: &mut [bool], (cx, cy): P, r: i32| {
+        for dy in -r..=r {
+            for dx in -r..=r {
+                if dx * dx + dy * dy <= r * r {
                     if let Some(i) = index(mask, (cx + dx, cy + dy)) {
-                        protected[i] = true;
+                        marks[i] = true;
                     }
                 }
             }
         }
     };
-    let mut pieces: Vec<Vec<P>> = Vec::new();
+    // 線の端（入り抜き）：中心線の端で、ほかの中心線につながらない所。
+    let free_end = |(x, y): P| {
+        let around = (-1..=1)
+            .flat_map(|dy| (-1..=1).map(move |dx| (dx, dy)))
+            .filter(|&(dx, dy)| {
+                (dx, dy) != (0, 0) && skeleton.at((y + dy) as isize, (x + dx) as isize)
+            })
+            .count();
+        around <= 1
+    };
+    // 分岐・鋭い角のまわりは変えない。
+    let mut protected = vec![false; width * height];
+    // 線の端のまわりは、細くするだけで、太くしない（入り抜きの細さを保つ）。
+    let mut at_end = vec![false; width * height];
+    let mut pieces: Vec<(Vec<P>, bool, bool)> = Vec::new();
     for path in &paths {
-        if !path.closed {
-            // 端（入り抜き）と分岐。
-            protect(path.points[0]);
-            protect(*path.points.last().unwrap());
-        }
         for piece in split_at_corners(&path.points, path.closed) {
-            if piece.len() >= 2 {
-                protect(piece[0]);
-                protect(*piece.last().unwrap());
+            let (first, last) = (piece[0], *piece.last().unwrap());
+            let free_first = !path.closed && first == path.points[0] && free_end(first);
+            let free_last = !path.closed && last == *path.points.last().unwrap() && free_end(last);
+            if piece.len() >= 2 || !path.closed {
+                for (point, free) in [(first, free_first), (last, free_last)] {
+                    if free {
+                        // 中心線を先へ延ばす分（[`extend_ends`]）も含める。
+                        disk(&mut at_end, point, 2 * guard);
+                    } else {
+                        disk(&mut protected, point, guard);
+                    }
+                }
             }
-            pieces.push(piece);
+            pieces.push((piece, free_first, free_last));
         }
     }
 
@@ -140,16 +159,30 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
     let mut want = vec![false; width * height];
     // 中心線からの距離（角をつなぐ側を選ぶのに使う）。
     let mut centre_distance: Vec<f32> = vec![f32::INFINITY; width * height];
-    for piece in &pieces {
+    for (piece, free_first, free_last) in &pieces {
         if piece.len() < 3 {
             continue;
         }
-        let smooth = smooth_points(piece);
+        let smooth = extend_ends(smooth_points(piece), *free_first, *free_last, guard);
         let columns = piece_columns(&smooth, &grid, line_width);
-        for column in adjust_columns(columns, line_width, strength) {
+        for mut column in adjust_columns(columns, line_width, strength) {
             // 太すぎる所は触らない（中心線からの距離だけ数える）。分岐の近くでは、列が隣の線に
             // 沿って長く伸びることがあり、そこを「残す」に数えると、隣の線が太いまま残る。
             let thick = too_thick(&column, line_width);
+            let near_end =
+                index(mask, column.at(column.centre.round() as i32)).is_some_and(|i| at_end[i]);
+            if near_end {
+                // 線の端では、中心から離れた別の線を拾わない。
+                let c = column.centre.round() as i32;
+                if column.orig_lo > c + 1 || column.orig_hi < c - 1 {
+                    continue;
+                }
+                // 帯が今の線から外れても、今の線を1画素は残す（線が短くならない）。
+                if column.hi < column.orig_lo || column.lo > column.orig_hi {
+                    let keep = c.clamp(column.orig_lo, column.orig_hi);
+                    (column.lo, column.hi) = (keep, keep);
+                }
+            }
             let (lo, hi) = (column.lo.min(column.orig_lo), column.hi.max(column.orig_hi));
             for t in lo..=hi {
                 let p = column.at(t);
@@ -162,7 +195,8 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
                     continue;
                 }
                 touched[i] = true;
-                want[i] |= (column.lo..=column.hi).contains(&t);
+                // 端のまわりでは足さない。
+                want[i] |= (column.lo..=column.hi).contains(&t) && (base.values[i] || !at_end[i]);
             }
         }
     }
@@ -192,7 +226,7 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
     let after = Mask::from_values(width, height, target.clone());
     let stray = spurs(&after).or(&specks(&after, 2));
     for (i, &stray) in stray.values.iter().enumerate() {
-        if stray && !protected[i] {
+        if stray && !protected[i] && !at_end[i] {
             target[i] = false;
         }
     }
@@ -210,7 +244,7 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
             }
         }
     }
-    join_corners(&mut target, mask, &centre_distance);
+    join_corners(&mut target, mask, &centre_distance, &at_end);
 
     let target = Mask::from_values(width, height, target);
     (target.and_not(mask), mask.and_not(&target))
@@ -891,6 +925,40 @@ fn smooth_points(points: &[P]) -> Vec<(f32, f32)> {
     out
 }
 
+/// 線の端（`free_*`）の先へ、中心線をまっすぐ `steps` 点延ばす。中心線は細線化で
+/// 線の先より短くなるので、先の丸みまで列が届くようにする。
+fn extend_ends(
+    mut points: Vec<(f32, f32)>,
+    free_first: bool,
+    free_last: bool,
+    steps: i32,
+) -> Vec<(f32, f32)> {
+    let n = points.len();
+    let back = 3.min(n - 1);
+    let ahead = |from: (f32, f32), to: (f32, f32)| {
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        let len = dx.hypot(dy);
+        if len < 1e-6 {
+            return Vec::new();
+        }
+        let (ux, uy) = (dx / len, dy / len);
+        (1..=steps)
+            .map(|k| (to.0 + ux * k as f32, to.1 + uy * k as f32))
+            .collect::<Vec<_>>()
+    };
+    if free_last {
+        let more = ahead(points[n - 1 - back], points[n - 1]);
+        points.extend(more);
+    }
+    if free_first {
+        let mut more = ahead(points[back], points[0]);
+        more.reverse();
+        more.extend(points);
+        points = more;
+    }
+    points
+}
+
 /// 列（`vertical`＝縦に数える）か行の1本。
 #[derive(Clone, Copy, Debug)]
 struct Column {
@@ -1100,7 +1168,7 @@ fn ring_groups(ring: &[bool; 8]) -> usize {
 }
 
 /// 角だけで接する所へ1画素足し、上下左右でつなぐ。足すのは中心線に近い方。
-fn join_corners(target: &mut [bool], mask: &Mask, centre_distance: &[f32]) {
+fn join_corners(target: &mut [bool], mask: &Mask, centre_distance: &[f32], at_end: &[bool]) {
     let (width, height) = (mask.width as i32, mask.height as i32);
     let on = |t: &[bool], p: P| index(mask, p).is_some_and(|i| t[i]);
     let mut add = Vec::new();
@@ -1115,7 +1183,14 @@ fn join_corners(target: &mut [bool], mask: &Mask, centre_distance: &[f32]) {
                 if on(target, d) && !on(target, a) && !on(target, b) {
                     let da = index(mask, a).map_or(f32::INFINITY, |i| centre_distance[i]);
                     let db = index(mask, b).map_or(f32::INFINITY, |i| centre_distance[i]);
-                    add.push(if db < da { b } else { a });
+                    // 線の端のまわりでは、新しく足すより、元からある画素を戻す。
+                    let kept = |p: P| index(mask, p).is_some_and(|i| at_end[i] && mask.values[i]);
+                    add.push(match (kept(a), kept(b)) {
+                        (true, false) => a,
+                        (false, true) => b,
+                        _ if db < da => b,
+                        _ => a,
+                    });
                 }
             }
         }
@@ -1487,6 +1562,37 @@ mod tests {
             "{counts:?}\n{}",
             rows(&out).join("\n")
         );
+        assert_eq!(components4(&out), 1, "{}", rows(&out).join("\n"));
+    }
+
+    #[test]
+    fn line_ends_are_thinned_but_not_thickened() {
+        // 3px の線（左端はまっすぐ切れ、右端は 1px へ細くなる入り抜き）を、強さ 100・幅 1.5 で
+        // 整える。端まで線の幅にそろい、入り抜きは太くならず、線は短くならない。
+        let mut m = Mask::new(60, 20);
+        for x in 5..55 {
+            let rows: &[usize] = if x < 46 { &[9, 10, 11] } else { &[10] };
+            for &y in rows {
+                m.values[y * 60 + x] = true;
+            }
+        }
+        let (add, remove) = band_tidy(
+            &m,
+            BandOptions {
+                width: 1.5,
+                strength: 100,
+            },
+        );
+        let out = apply(&m, &(add.clone(), remove));
+        for x in 5..55 {
+            let column = (0..20).filter(|&y| out.values[y * 60 + x]).count();
+            assert!(
+                (1..=2).contains(&column),
+                "x {x}: {column}\n{}",
+                rows(&out).join("\n")
+            );
+        }
+        assert!((46..55).all(|x| !add.values[9 * 60 + x] && !add.values[11 * 60 + x]));
         assert_eq!(components4(&out), 1, "{}", rows(&out).join("\n"));
     }
 }
