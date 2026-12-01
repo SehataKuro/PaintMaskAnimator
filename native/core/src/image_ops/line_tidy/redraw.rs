@@ -29,6 +29,8 @@ use std::collections::HashMap;
 struct Stroke {
     points: Vec<(f32, f32)>,
     widths: Vec<f32>,
+    /// 点ごとの線の色（呼び出し側が決めた番号）。中心線が決まってから付ける。
+    colours: Vec<u16>,
 }
 
 /// 線のマスクを中心線に分けたもの。
@@ -55,8 +57,20 @@ impl Strokes {
         width: usize,
         height: usize,
     ) -> Mask {
+        self.draw_by_colour(map, width, height).0
+    }
+
+    /// [`Strokes::draw`] と同じに描き、描いた画素ごとに線の色（[`strokes_by_colour`] に
+    /// 渡した番号）も返す。色の違う線が接する所は、中心線に近い方の色にする。
+    pub fn draw_by_colour(
+        &self,
+        map: impl Fn(f64, f64) -> Option<(f64, f64)>,
+        width: usize,
+        height: usize,
+    ) -> (Mask, Vec<u16>) {
         let mut out = Mask::new(width, height);
         let mut centre_distance = vec![f32::INFINITY; width * height];
+        let mut owner = vec![0u16; width * height];
         for stroke in &self.strokes {
             let mapped: Option<Vec<(f32, f32)>> = stroke
                 .points
@@ -68,16 +82,31 @@ impl Strokes {
                 })
                 .collect();
             if let Some(points) = mapped {
-                draw_band(&points, &stroke.widths, &mut out, &mut centre_distance);
+                draw_band(
+                    &points,
+                    &stroke.widths,
+                    &stroke.colours,
+                    &mut out,
+                    &mut centre_distance,
+                    &mut owner,
+                );
             }
         }
-        join_corners(&mut out, &centre_distance);
-        out
+        join_corners(&mut out, &centre_distance, &mut owner);
+        (out, owner)
     }
 }
 
-/// 線のマスクを中心線に分ける。
+/// 線のマスクを中心線に分ける（1色の線）。
 pub fn strokes(mask: &Mask) -> Strokes {
+    strokes_by_colour(mask, &vec![0; mask.width * mask.height])
+}
+
+/// 色の違う線をまとめて中心線に分ける。`colour` は画素ごとの線の色の番号（線の画素の所だけ
+/// 見る）。色ごとに分けて取ると、色の違う線が接する所（黒い線の上に引いた色トレス線など）で
+/// どちらの線も途切れて見え、短い区間が消えてしまう。そこで、線の形はすべての色をまとめて
+/// 取り、点ごとに、いちばん近い元の線の画素の色を付ける。
+pub fn strokes_by_colour(mask: &Mask, colour: &[u16]) -> Strokes {
     let (width, height) = (mask.width, mask.height);
     let full = fill_holes(mask, 2);
     // ベタ（線より太い塊）：縦横 7px の正方形が収まる所を広げ戻したもの。画素のまま変形し、
@@ -124,7 +153,11 @@ pub fn strokes(mask: &Mask) -> Strokes {
             let widths = measure(&base, &points);
             pieces.push(Piece {
                 anchor: first,
-                stroke: Stroke { points, widths },
+                stroke: Stroke {
+                    points,
+                    widths,
+                    colours: Vec::new(),
+                },
                 ends,
             });
         }
@@ -194,6 +227,9 @@ pub fn strokes(mask: &Mask) -> Strokes {
             strokes.extend(list);
         }
     }
+    for stroke in &mut strokes {
+        stroke.colours = colours_along(&stroke.points, mask, colour);
+    }
     let replaced: Vec<bool> = (0..width * height)
         .map(|i| mask.values[i] && !blob.values[i] && component[i].is_some_and(|c| accepted[c]))
         .collect();
@@ -205,6 +241,39 @@ pub fn strokes(mask: &Mask) -> Strokes {
         replaced: Mask::from_values(width, height, replaced),
         rest: Mask::from_values(width, height, rest),
     }
+}
+
+/// 中心線の点ごとに、いちばん近い元の線の画素（3px まで）の色。見つからない点は前の点の色。
+fn colours_along(points: &[(f32, f32)], mask: &Mask, colour: &[u16]) -> Vec<u16> {
+    const REACH: i32 = 3;
+    let mut last = None;
+    let mut out: Vec<Option<u16>> = points
+        .iter()
+        .map(|&(x, y)| {
+            let (cx, cy) = (x.round() as i32, y.round() as i32);
+            let mut best: Option<(f32, u16)> = None;
+            for dy in -REACH..=REACH {
+                for dx in -REACH..=REACH {
+                    let (px, py) = (cx + dx, cy + dy);
+                    if !mask.at(py as isize, px as isize) {
+                        continue;
+                    }
+                    let d = (px as f32 - x).hypot(py as f32 - y);
+                    if best.is_none_or(|(b, _)| d < b) {
+                        best = Some((d, colour[py as usize * mask.width + px as usize]));
+                    }
+                }
+            }
+            let found = best.map(|(_, c)| c);
+            if found.is_some() {
+                last = found;
+            }
+            found.or(last)
+        })
+        .collect();
+    // 始めの方で見つからなかった点は、最初に見つかった色。
+    let first = out.iter().flatten().next().copied().unwrap_or(0);
+    out.iter_mut().map(|c| c.unwrap_or(first)).collect()
 }
 
 /// 中心線の区間の端の種類。
@@ -452,7 +521,14 @@ fn straighten_junctions(
                 .collect();
             lines.push((curve.mean, curve.dir));
             bridges.push(points.clone());
-            out.push((anchor, Stroke { points, widths }));
+            out.push((
+                anchor,
+                Stroke {
+                    points,
+                    widths,
+                    colours: Vec::new(),
+                },
+            ));
         }
         // 向かいの無い線は、組にした直線との交点か、出ていく線がいちばん集まる点まで。
         let single: Vec<usize> = (0..list.len()).filter(|&i| !used[i]).collect();
@@ -490,6 +566,7 @@ fn straighten_junctions(
                 Stroke {
                     points: vec![arm.point, target],
                     widths: vec![arm.width, arm.width],
+                    colours: Vec::new(),
                 },
             ));
         }
@@ -833,18 +910,27 @@ fn extend(stroke: &mut Stroke, first: Option<f32>, last: Option<f32>) {
 
 /// 写した中心線を帯として描く。ゆるい所は列ごと、急な所は行ごとに、中心から
 /// (中心 − 太さ/2, 中心 + 太さ/2] に中心がある画素を塗る（1 つも無ければ中心の画素）。
-fn draw_band(points: &[(f32, f32)], widths: &[f32], out: &mut Mask, centre_distance: &mut [f32]) {
+fn draw_band(
+    points: &[(f32, f32)],
+    widths: &[f32],
+    colours: &[u16],
+    out: &mut Mask,
+    centre_distance: &mut [f32],
+    owner: &mut [u16],
+) {
     let n = points.len();
     if n == 0 {
         return;
     }
+    let colour_at = |i: usize| colours.get(i).copied().unwrap_or(0);
     let (width, height) = (out.width as i32, out.height as i32);
-    let mut paint = |(x, y): P, d: f32, out: &mut Mask| {
+    let mut paint = |(x, y): P, d: f32, c: u16, out: &mut Mask| {
         if x >= 0 && y >= 0 && x < width && y < height {
             let i = y as usize * width as usize + x as usize;
             out.values[i] = true;
             if d < centre_distance[i] {
                 centre_distance[i] = d;
+                owner[i] = c;
             }
         }
     };
@@ -852,12 +938,13 @@ fn draw_band(points: &[(f32, f32)], widths: &[f32], out: &mut Mask, centre_dista
         paint(
             (points[0].0.round() as i32, points[0].1.round() as i32),
             0.0,
+            colour_at(0),
             out,
         );
         return;
     }
     // 中心線の上の画素は必ず塗る（縦と横の数え方が切り替わる所で途切れない）。
-    for pair in points.windows(2) {
+    for (i, pair) in points.windows(2).enumerate() {
         let (a, b) = (pair[0], pair[1]);
         let steps = ((b.0 - a.0).abs().max((b.1 - a.1).abs()) * 2.0)
             .ceil()
@@ -865,7 +952,8 @@ fn draw_band(points: &[(f32, f32)], widths: &[f32], out: &mut Mask, centre_dista
         for k in 0..=steps {
             let t = k as f32 / steps as f32;
             let p = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
-            paint((p.0.round() as i32, p.1.round() as i32), 0.0, out);
+            let c = colour_at(if t < 0.5 { i } else { i + 1 });
+            paint((p.0.round() as i32, p.1.round() as i32), 0.0, c, out);
         }
     }
     // 同じ列（行）を、続く線分の境目で2回描かない。U 字に戻ってきた所は描く。
@@ -908,16 +996,17 @@ fn draw_band(points: &[(f32, f32)], widths: &[f32], out: &mut Mask, centre_dista
                 lo = centre.round() as i32;
                 hi = lo;
             }
+            let c = colour_at(if t < 0.5 { i } else { i + 1 });
             for v in lo..=hi {
                 let p = if vertical { (u, v) } else { (v, u) };
-                paint(p, (v as f32 - centre).abs(), out);
+                paint(p, (v as f32 - centre).abs(), c, out);
             }
         }
     }
 }
 
 /// 角だけで接する所へ1画素足し、上下左右でつなぐ。足すのは中心線に近い方。
-fn join_corners(out: &mut Mask, centre_distance: &[f32]) {
+fn join_corners(out: &mut Mask, centre_distance: &[f32], owner: &mut [u16]) {
     let (width, height) = (out.width as isize, out.height as isize);
     let distance = |x: isize, y: isize| {
         if x >= 0 && y >= 0 && x < width && y < height {
@@ -935,16 +1024,20 @@ fn join_corners(out: &mut Mask, centre_distance: &[f32]) {
             for dx in [1, -1] {
                 let (nx, ny) = (x + dx, y + 1);
                 if out.at(ny, nx) && !out.at(y, nx) && !out.at(ny, x) {
+                    let from = owner[y as usize * width as usize + x as usize];
                     if distance(x, ny) < distance(nx, y) {
-                        add.push((x, ny));
+                        add.push((x, ny, from));
                     } else {
-                        add.push((nx, y));
+                        add.push((nx, y, from));
                     }
                 }
             }
         }
     }
-    for (x, y) in add {
+    for (x, y, from) in add {
+        if !out.at(y, x) {
+            owner[y as usize * width as usize + x as usize] = from;
+        }
         out.set(y, x);
     }
 }
@@ -1211,5 +1304,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_short_line_between_a_colour_line_and_a_junction_is_kept() {
+        // 黒い横線の上に青い影線が引かれ（交わる画素は青）、その 6px 先で黒い線が T 字に
+        // 分かれる（袖の上の線と、手のひらの線）。色ごとに分けて取ると、青と T 字のあいだの
+        // 黒い短い線が「はみ出し」とみなされて消えていた。
+        let (w, h) = (60usize, 40usize);
+        let mut m = Mask::new(w, h);
+        let mut colour = vec![0u16; w * h];
+        for x in 4..56 {
+            m.values[20 * w + x] = true;
+        }
+        for y in 4..20 {
+            m.values[y * w + 36] = true;
+        }
+        for y in 20..36 {
+            let x = 30 + (y - 20) / 6;
+            m.values[y * w + x] = true;
+            colour[y * w + x] = 1;
+        }
+        let s = strokes_by_colour(&m, &colour);
+        assert_eq!(s.rest.count(), 0);
+        let (out, owner) = s.draw_by_colour(|x, y| Some((x, y)), w, h);
+        let row = |y: usize| {
+            (0..w)
+                .map(|x| if out.values[y * w + x] { '#' } else { '.' })
+                .collect::<String>()
+        };
+        for x in 5..55 {
+            assert!(out.values[20 * w + x], "x={x}\n{}", rows(&out));
+        }
+        assert_eq!(owner[20 * w + 33], 0, "{}", row(20));
+        assert_eq!(owner[20 * w + 26], 0, "{}", row(20));
+        assert_eq!(owner[30 * w + 31], 1, "{}", rows(&out));
+        assert_eq!(components4(&out), 1, "{}", rows(&out));
     }
 }

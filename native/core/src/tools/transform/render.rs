@@ -9,7 +9,7 @@ use crate::compose::painter::{draw_image_at, Device};
 use crate::compose::{premultiply, unpremultiply, PremulImage};
 use crate::image::Rect;
 use crate::image_ops::line_tidy::is_line_colour;
-use crate::image_ops::line_tidy::redraw::{strokes, Strokes};
+use crate::image_ops::line_tidy::redraw::{strokes_by_colour, Strokes};
 use crate::image_ops::line_tidy::Mask;
 use crate::mask_transform::{
     labels_to_rgba, render_mesh, render_quad, splat_labels, ForwardMap, Homography, LabelImage,
@@ -225,7 +225,7 @@ pub struct Labels {
     pub lines: Vec<(Rgb, u16)>,
     /// 線を中心線から描き直すとき（#113）：線の色ごとの中心線（`lines` と同じ順）と、
     /// 描き直す線の画素を下の塗りで埋めた番号の画像（変形はこちらで描き、線は上に描く）。
-    pub redraw: Option<(Vec<Strokes>, Vec<u16>)>,
+    pub redraw: Option<(Strokes, Vec<u16>)>,
 }
 
 /// 元の画像（乗算済み）から番号の画像を作る（`_prepare_tp_transform_masks`）。
@@ -323,26 +323,23 @@ pub fn prepare_labels(source: &PremulImage, line_colors: &[Rgb], redraw: bool) -
     })
 }
 
-/// 線の色ごとに中心線を取り、描き直す線の画素を、いちばん近い線でない画素の番号で埋める
-/// （線の下まで塗りを広げる。変形した塗りに線を消した隙間が出ない）。
+/// 線の中心線を取り（色の違う線もまとめて。色は点ごとに付ける）、描き直す線の画素を、
+/// いちばん近い線でない画素の番号で埋める（線の下まで塗りを広げる。変形した塗りに線を
+/// 消した隙間が出ない）。
 fn redraw_lines(
     labels: &[u16],
     width: usize,
     height: usize,
     lines: &[(Rgb, u16)],
-) -> (Vec<Strokes>, Vec<u16>) {
-    let mut replaced = vec![false; labels.len()];
-    let strokes: Vec<Strokes> = lines
+) -> (Strokes, Vec<u16>) {
+    let slot: Vec<Option<usize>> = labels
         .iter()
-        .map(|&(_, id)| {
-            let values = labels.iter().map(|&l| l == id).collect();
-            let s = strokes(&Mask::from_values(width, height, values));
-            for (slot, &r) in replaced.iter_mut().zip(s.replaced.values()) {
-                *slot |= r;
-            }
-            s
-        })
+        .map(|&l| lines.iter().position(|&(_, id)| id == l))
         .collect();
+    let mask = Mask::from_values(width, height, slot.iter().map(Option::is_some).collect());
+    let colour: Vec<u16> = slot.iter().map(|s| s.unwrap_or(0) as u16).collect();
+    let strokes = strokes_by_colour(&mask, &colour);
+    let replaced = strokes.replaced.values().to_vec();
     // 線でない画素から幅優先で広げる。
     let mut fill = labels.to_vec();
     let mut queue: std::collections::VecDeque<usize> =
@@ -496,9 +493,18 @@ pub fn render_quality(
     let drawn: Vec<Mask> = match &labels.redraw {
         Some((strokes, _)) => {
             let (sw, sh) = (labels.width, labels.height);
-            strokes
-                .iter()
-                .map(|s| s.draw(|x, y| forward_point(&forward, sw, sh, x, y), width, height))
+            let (mask, owner) =
+                strokes.draw_by_colour(|x, y| forward_point(&forward, sw, sh, x, y), width, height);
+            (0..labels.lines.len())
+                .map(|slot| {
+                    let values = mask
+                        .values()
+                        .iter()
+                        .zip(&owner)
+                        .map(|(&on, &o)| on && usize::from(o) == slot)
+                        .collect();
+                    Mask::from_values(width, height, values)
+                })
                 .collect()
         }
         None => Vec::new(),
