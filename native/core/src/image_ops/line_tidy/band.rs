@@ -58,7 +58,7 @@ impl BandOptions {
     }
 }
 
-type P = (i32, i32);
+pub(super) type P = (i32, i32);
 
 struct Grid<'a> {
     mask: &'a Mask,
@@ -596,7 +596,7 @@ fn specks(mask: &Mask, limit: usize) -> Mask {
 }
 
 /// 線に囲まれた、上下左右でつながった `limit` 画素以下の穴を埋める。
-fn fill_holes(mask: &Mask, limit: usize) -> Mask {
+pub(super) fn fill_holes(mask: &Mask, limit: usize) -> Mask {
     let (width, height) = (mask.width, mask.height);
     let mut out = mask.clone();
     let mut seen = vec![false; width * height];
@@ -636,7 +636,7 @@ fn fill_holes(mask: &Mask, limit: usize) -> Mask {
 }
 
 /// Zhang–Suen の細線化のあと、L 字の角の 1 画素を落として 8 近傍で1本にする。
-fn thin(mask: &Mask) -> Mask {
+pub(super) fn thin(mask: &Mask) -> Mask {
     let mut m = mask.clone();
     let (width, height) = (m.width as i32, m.height as i32);
     let ring = |m: &Mask, x: i32, y: i32| -> [bool; 8] {
@@ -690,7 +690,7 @@ fn thin(mask: &Mask) -> Mask {
 
 /// 2つ以上の隣を持ち、消しても隣どうしがつながったままの画素（L 字の角・3画素の三角）を
 /// 落とす。8 近傍で1本の線にする。
-fn slim(mut m: Mask) -> Mask {
+pub(super) fn slim(mut m: Mask) -> Mask {
     let (width, height) = (m.width as i32, m.height as i32);
     let ring = |m: &Mask, x: i32, y: i32| -> [bool; 8] {
         let mut r = [false; 8];
@@ -724,7 +724,7 @@ fn slim(mut m: Mask) -> Mask {
 }
 
 /// 分岐から出た `limit` 画素以下の短い枝（ふちのでこぼこから出たもの）を落とす。
-fn prune(mut skeleton: Mask, limit: usize) -> Mask {
+pub(super) fn prune(mut skeleton: Mask, limit: usize) -> Mask {
     let degree = |m: &Mask, (x, y): P| {
         RING.iter()
             .filter(|(dx, dy)| m.at((y + dy) as isize, (x + dx) as isize))
@@ -776,13 +776,13 @@ fn prune(mut skeleton: Mask, limit: usize) -> Mask {
     skeleton
 }
 
-struct Path {
-    points: Vec<P>,
-    closed: bool,
+pub(super) struct Path {
+    pub(super) points: Vec<P>,
+    pub(super) closed: bool,
 }
 
 /// 中心線を、端・分岐で区切った道にたどる。
-fn trace(skeleton: &Mask) -> Vec<Path> {
+pub(super) fn trace(skeleton: &Mask) -> Vec<Path> {
     let grid = Grid { mask: skeleton };
     let neighbours = |p: P| -> Vec<P> {
         RING.iter()
@@ -867,7 +867,7 @@ fn trace(skeleton: &Mask) -> Vec<Path> {
 }
 
 /// 鋭い角（前後 3 画素の向きが 55° 以上曲がる所）で区切る。
-fn split_at_corners(points: &[P], closed: bool) -> Vec<Vec<P>> {
+pub(super) fn split_at_corners(points: &[P], closed: bool) -> Vec<Vec<P>> {
     const K: usize = 3;
     let n = points.len();
     if n < 2 * K + 1 {
@@ -906,7 +906,7 @@ fn split_at_corners(points: &[P], closed: bool) -> Vec<Vec<P>> {
 }
 
 /// 移動平均（前後 2 点）を 2 回。両端は動かさない。
-fn smooth_points(points: &[P]) -> Vec<(f32, f32)> {
+pub(super) fn smooth_points(points: &[P]) -> Vec<(f32, f32)> {
     let mut out: Vec<(f32, f32)> = points.iter().map(|&(x, y)| (x as f32, y as f32)).collect();
     let n = out.len();
     for _ in 0..2 {

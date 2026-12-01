@@ -4,6 +4,7 @@
 //! 段の重なりが厚い所の 1 画素を消す・2×2 の塊が角でつながった 45° の線をそろえる）を
 //! 同じ順番で当てる。すべての画素を同時に判定するので、結果は走査の順番によらない。
 pub mod band;
+pub mod redraw;
 
 use super::{finish, MaskRef, PixelEdit};
 use crate::image::{Rect, RgbaImage};

@@ -73,6 +73,9 @@ pub struct TransformOptions {
     pub line_colors: Vec<Rgb>,
     /// 線の太さのしきい値（`transform_line_threshold`、1〜254、既定 96）。
     pub line_threshold: u8,
+    /// クオリティ変形で、線を中心線と線の幅から描き直す（#113）。偽なら Qt 版と同じく
+    /// 線も画素の多数決で描く（Qt 版との画素の突き合わせに使う）。
+    pub redraw_lines: bool,
     /// メッシュの横の点の数（2〜12）。
     pub mesh_cols: usize,
     /// メッシュの縦の点の数（2〜12）。
@@ -85,6 +88,7 @@ impl Default for TransformOptions {
             quality: false,
             line_colors: Vec::new(),
             line_threshold: 96,
+            redraw_lines: true,
             mesh_cols: 4,
             mesh_rows: 4,
         }
@@ -207,7 +211,7 @@ impl TransformSession {
         };
         let mut quality = options.quality;
         let labels = if quality {
-            let labels = prepare_labels(&source, &options.line_colors);
+            let labels = prepare_labels(&source, &options.line_colors, options.redraw_lines);
             quality = labels.is_some();
             labels
         } else {
@@ -297,7 +301,11 @@ impl TransformSession {
         self.options.quality = quality;
         self.options.line_colors = line_colors;
         self.labels = if quality {
-            prepare_labels(&self.source, &self.options.line_colors)
+            prepare_labels(
+                &self.source,
+                &self.options.line_colors,
+                self.options.redraw_lines,
+            )
         } else {
             None
         };
@@ -659,7 +667,11 @@ impl TransformSession {
             let copy = crate::selection::masked_copy(original, Some(&self.selection), rect)?;
             let source = PremulImage::from_image_rect(&copy, full(&copy))?;
             let labels = if self.quality {
-                prepare_labels(&source, &self.options.line_colors)
+                prepare_labels(
+                    &source,
+                    &self.options.line_colors,
+                    self.options.redraw_lines,
+                )
             } else {
                 None
             };
