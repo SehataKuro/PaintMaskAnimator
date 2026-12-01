@@ -16,7 +16,8 @@
 //! 5. 交差・分岐（近い分岐点はひとまとめ）のまわりは、出ていく線を分岐の外の線の中心から
 //!    まっすぐ延ばし（X 字の交差で向かい合う線は1本の直線として当てはめ、交点の手前と先で
 //!    ずれないようにする）、その帯へ描き直して墨溜まりを減らす。帯の太さと位置の寄せ方は
-//!    4. と同じく強さで決める。近くを通る別の線は触らない。
+//!    4. と同じく強さで決める。近くを通る別の線は触らない。描き直すと分岐のまわりの
+//!    つながりが変わる（曲がった線と浅く交わる所で線が切れるなど）分岐は、描き直さない。
 //! 6. 守ること：鋭い角のまわりは変えない。分岐のまわりも 5. のほかは変えない。
 //!    線の端（入り抜き）は、中心線を先へ延ばして端まで整えるが、細くするだけで太くせず、
 //!    線が短くならないよう各列に1画素は残す。
@@ -210,6 +211,13 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
     // 分岐のまわりで帯に描き直した画素。帯どうしがつながっているので、途切れの見張りから外す。
     let mut redrawn = vec![false; width * height];
     for junction in &junctions {
+        // 直線で描き直すと、曲がった線と交わる所などで線が切れることがある。分岐の
+        // まわりのつながり（線のかたまりと、線で仕切られた所）が変わるなら描き直さない。
+        let window = junction_window(junction, width, height);
+        let saved: Vec<(usize, bool, bool)> = window_pixels(window, width)
+            .map(|i| (i, target[i], redrawn[i]))
+            .collect();
+        let before = connectivity(&target, window, width);
         trim_junction(
             junction,
             &base,
@@ -219,6 +227,12 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
             line_width,
             strength,
         );
+        if connectivity(&target, window, width) != before {
+            for (i, t, r) in saved {
+                target[i] = t;
+                redrawn[i] = r;
+            }
+        }
     }
 
     // 寄せたあとに残った、側面の1画素の出っぱり（向きの切り替わる所に出やすい）と、
@@ -248,6 +262,77 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
 
     let target = Mask::from_values(width, height, target);
     (target.and_not(mask), mask.and_not(&target))
+}
+
+/// 分岐を描き直す範囲を 2 画素広げた矩形（左, 上, 右, 下。両端を含む）。
+type Window = (usize, usize, usize, usize);
+
+fn junction_window(junction: &Junction, width: usize, height: usize) -> Window {
+    let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+    for &(x, y) in &junction.zone {
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x);
+        y1 = y1.max(y);
+    }
+    (
+        (x0 - 2).max(0) as usize,
+        (y0 - 2).max(0) as usize,
+        (x1 + 2).min(width as i32 - 1) as usize,
+        (y1 + 2).min(height as i32 - 1) as usize,
+    )
+}
+
+/// 矩形の画素（行優先の添字）。
+fn window_pixels((x0, y0, x1, y1): Window, width: usize) -> impl Iterator<Item = usize> {
+    (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| y * width + x))
+}
+
+/// 矩形の中の、線のかたまり（8 近傍）の数と、線で仕切られた所（上下左右）の数。
+/// 矩形のふちに届くものだけ数える（中に浮いた点はあとで消える）。
+fn connectivity(target: &[bool], (x0, y0, x1, y1): Window, width: usize) -> (usize, usize) {
+    let (w, h) = (x1 - x0 + 1, y1 - y0 + 1);
+    let at = |x: usize, y: usize| target[(y0 + y) * width + x0 + x];
+    let mut seen = vec![false; w * h];
+    let (mut lines, mut spaces) = (0, 0);
+    let mut stack = Vec::new();
+    for start in 0..w * h {
+        if seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        let on = at(start % w, start / w);
+        let mut touches = false;
+        stack.push(start);
+        while let Some(k) = stack.pop() {
+            let (x, y) = ((k % w) as i64, (k / w) as i64);
+            touches |= x == 0 || y == 0 || x == w as i64 - 1 || y == h as i64 - 1;
+            for dy in -1..=1i64 {
+                for dx in -1..=1i64 {
+                    if (dx, dy) == (0, 0) || (!on && dx != 0 && dy != 0) {
+                        continue;
+                    }
+                    let (nx, ny) = (x + dx, y + dy);
+                    if nx < 0 || ny < 0 || nx >= w as i64 || ny >= h as i64 {
+                        continue;
+                    }
+                    let j = ny as usize * w + nx as usize;
+                    if !seen[j] && at(nx as usize, ny as usize) == on {
+                        seen[j] = true;
+                        stack.push(j);
+                    }
+                }
+            }
+        }
+        if touches {
+            if on {
+                lines += 1;
+            } else {
+                spaces += 1;
+            }
+        }
+    }
+    (lines, spaces)
 }
 
 /// 交差・分岐（近くの分岐点はひとまとめ）と、そこから出る線の向き。
@@ -1594,5 +1679,93 @@ mod tests {
         }
         assert!((46..55).all(|x| !add.values[9 * 60 + x] && !add.values[11 * 60 + x]));
         assert_eq!(components4(&out), 1, "{}", rows(&out).join("\n"));
+    }
+
+    #[test]
+    fn a_curve_crossed_at_a_shallow_angle_is_not_cut() {
+        // 1px の楕円の輪郭を、まっすぐな線が浅い角度で横切る（変形で描き直した線など）。
+        // 交点を直線で描き直しても、曲がった輪郭が切れない。
+        let (w, h) = (90usize, 90usize);
+        for (lean, a, b) in [
+            (0.0f32, (8.0f32, 84.0f32), (40.0f32, 60.0f32)),
+            (0.4, (10.0, 70.0), (44.0, 58.0)),
+            (-0.3, (6.0, 60.0), (40.0, 74.0)),
+        ] {
+            let mut m = Mask::new(w, h);
+            let mut put = |x: f32, y: f32, last: &mut Option<(i32, i32)>| {
+                let p = (x.round() as i32, y.round() as i32);
+                if let Some(q) = *last {
+                    if q.0 != p.0 && q.1 != p.1 {
+                        m.set(q.1 as isize, p.0 as isize);
+                    }
+                }
+                m.set(p.1 as isize, p.0 as isize);
+                *last = Some(p);
+            };
+            let mut last = None;
+            for i in 0..=2000 {
+                let t = i as f32 / 2000.0 * std::f32::consts::TAU;
+                let (cx, cy) = (30.0 * t.cos(), 35.0 * t.sin());
+                let (x, y) = (
+                    cx * lean.cos() - cy * lean.sin(),
+                    cx * lean.sin() + cy * lean.cos(),
+                );
+                put(45.0 + x, 45.0 + y, &mut last);
+            }
+            let mut last = None;
+            for i in 0..=400 {
+                let t = i as f32 / 400.0;
+                put(a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, &mut last);
+            }
+            for strength in [50u8, 100] {
+                let out = apply(
+                    &m,
+                    &band_tidy(
+                        &m,
+                        BandOptions {
+                            width: 1.5,
+                            strength,
+                        },
+                    ),
+                );
+                assert_eq!(
+                    components4(&out),
+                    1,
+                    "{lean} {strength}\n{}",
+                    rows(&out).join("\n")
+                );
+                // 輪郭の内と外は、上下左右でつながらない（塗りが漏れない）。
+                let mut outside = vec![false; w * h];
+                let mut stack = vec![0usize];
+                outside[0] = true;
+                while let Some(i) = stack.pop() {
+                    let (x, y) = (i % w, i / w);
+                    let mut next = Vec::new();
+                    if x > 0 {
+                        next.push(i - 1);
+                    }
+                    if x + 1 < w {
+                        next.push(i + 1);
+                    }
+                    if y > 0 {
+                        next.push(i - w);
+                    }
+                    if y + 1 < h {
+                        next.push(i + w);
+                    }
+                    for j in next {
+                        if !out.values[j] && !outside[j] {
+                            outside[j] = true;
+                            stack.push(j);
+                        }
+                    }
+                }
+                assert!(
+                    !outside[45 * w + 45],
+                    "{lean} {strength}\n{}",
+                    rows(&out).join("\n")
+                );
+            }
+        }
     }
 }
