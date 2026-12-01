@@ -554,9 +554,10 @@ pub fn render_quality(
     }))
 }
 
-/// 描き直した線に接する、線でない色の小さな粒（上下左右のつながりで 4 画素まで）を、
+/// 描き直した線に接する、線でない色の小さな粒（上下左右のつながりで 12 画素まで）を、
 /// まわりのいちばん多い色にする。線の下まで広げた塗りが、描き直した線の外側に
-/// はみ出して残ったもの。
+/// はみ出して残ったもの（拡大や、線の交わる所では 4 画素を超えることがある）。
+/// 線で囲まれた小さな塗り（ハイライトなど）は、まわりに線でない画素が無いので変えない。
 fn clear_specks(
     result: &mut [u16],
     on_line: &[bool],
@@ -564,7 +565,7 @@ fn clear_specks(
     width: usize,
     height: usize,
 ) {
-    const LIMIT: usize = 4;
+    const LIMIT: usize = 12;
     let neighbours = |i: usize| {
         let (x, y) = (i % width, i / width);
         [
@@ -712,4 +713,50 @@ fn area_scale(forward: &ForwardMap, width: usize, height: usize) -> f64 {
     let ex = (p1.0 - p0.0, p1.1 - p0.1);
     let ey = (p2.0 - p0.0, p2.1 - p0.1);
     (ex.0 * ey.1 - ex.1 * ey.0).abs().sqrt() / span
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clear_specks;
+
+    /// 文字の絵から（`#` は描き直した線、数字は塗りの番号）。
+    fn parse(rows: &[&str]) -> (Vec<u16>, Vec<bool>, usize, usize) {
+        let (w, h) = (rows[0].len(), rows.len());
+        let mut labels = Vec::new();
+        let mut line = Vec::new();
+        for row in rows {
+            for ch in row.chars() {
+                line.push(ch == '#');
+                labels.push(ch.to_digit(10).map_or(0, |d| d as u16));
+            }
+        }
+        (labels, line, w, h)
+    }
+
+    #[test]
+    fn a_speck_left_by_a_redrawn_line_is_cleared_but_an_enclosed_fill_is_kept() {
+        // 線の下にはみ出して残った 2 の粒（6 画素）は、まわりの 1 にする。
+        // 線で囲まれた 3（ハイライト）は、まわりに線でない画素が無いので残す。
+        let (mut labels, line, w, h) = parse(&[
+            "1111111111111",
+            "1111111111111",
+            "#############",
+            "1222111111111",
+            "1222111####11",
+            "1111111#33#11",
+            "1111111#33#11",
+            "1111111####11",
+            "1111111111111",
+        ]);
+        clear_specks(&mut labels, &line, &[], w, h);
+        let count = |l: u16| {
+            labels
+                .iter()
+                .zip(&line)
+                .filter(|&(&x, &on)| !on && x == l)
+                .count()
+        };
+        assert_eq!(count(2), 0);
+        assert_eq!(count(3), 4);
+    }
 }

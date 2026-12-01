@@ -19,7 +19,7 @@
 //! まま残す（呼び出し側がこれまでどおり画素で変形する）。
 
 use super::band::{
-    fill_holes, fit_line, prune, slim, smooth_points, split_at_corners, thin, trace, P,
+    fill_holes, fit_line, prune, slim, smooth_points, split_at_corners, thin_keeping_ends, trace, P,
 };
 use super::Mask;
 use std::collections::HashMap;
@@ -116,7 +116,7 @@ pub fn strokes_by_colour(mask: &Mask, colour: &[u16]) -> Strokes {
     let near_blob = |(x, y): P| {
         (-1..=1).any(|dy| (-1..=1).any(|dx| blob.at((y + dy) as isize, (x + dx) as isize)))
     };
-    let skeleton = slim(prune(thin(&base), 4));
+    let skeleton = slim(prune(thin_keeping_ends(&base), 4));
     let paths = trace(&skeleton);
     let degree = |(x, y): P| {
         (-1..=1)
@@ -151,12 +151,13 @@ pub fn strokes_by_colour(mask: &Mask, colour: &[u16]) -> Strokes {
             ];
             let points = smooth_points(&piece);
             let widths = measure(&base, &points);
+            let colours = colours_along(&points, mask, colour);
             pieces.push(Piece {
                 anchor: first,
                 stroke: Stroke {
                     points,
                     widths,
-                    colours: Vec::new(),
+                    colours,
                 },
                 ends,
             });
@@ -206,6 +207,8 @@ pub fn strokes_by_colour(mask: &Mask, colour: &[u16]) -> Strokes {
             let (x, y) = (bx as isize, by as isize);
             (-1..=1).any(|dy| (-1..=1).any(|dx| drawn.at(y + dy, x + dx)))
         };
+        // 階段の角を、元と反対の側に足した画素（上下のどちらかと左右のどちらかが元の線）。
+        // 45° の線では角の側が決まらないので、はみ出しとは数えない。
         let (mut explained, mut over) = (0usize, 0usize);
         for by in 0..bh {
             for bx in 0..bw {
@@ -226,9 +229,6 @@ pub fn strokes_by_colour(mask: &Mask, colour: &[u16]) -> Strokes {
         if accepted[c] {
             strokes.extend(list);
         }
-    }
-    for stroke in &mut strokes {
-        stroke.colours = colours_along(&stroke.points, mask, colour);
     }
     let replaced: Vec<bool> = (0..width * height)
         .map(|i| mask.values[i] && !blob.values[i] && component[i].is_some_and(|c| accepted[c]))
@@ -324,6 +324,8 @@ struct Arm {
     near: Vec<(f32, f32)>,
     /// 分岐から外へ向かう向き。
     dir: (f32, f32),
+    /// 切った所の線の色。交点まで描き足す線もこの色にする。
+    colour: u16,
     width: f32,
 }
 
@@ -431,6 +433,7 @@ fn straighten_junctions(
         }
         piece.stroke.points = piece.stroke.points[lo..hi].to_vec();
         piece.stroke.widths = piece.stroke.widths[lo..hi].to_vec();
+        piece.stroke.colours = piece.stroke.colours[lo..hi].to_vec();
         let n = hi - lo;
         for (side, c) in cut.iter().enumerate() {
             let Some(c) = *c else { continue };
@@ -456,7 +459,13 @@ fn straighten_junctions(
                 &piece.stroke.widths[n.saturating_sub(NEAR)..]
             };
             let width = widths.iter().sum::<f32>() / widths.len() as f32;
+            let colour = if at_start {
+                piece.stroke.colours[0]
+            } else {
+                piece.stroke.colours[n - 1]
+            };
             arms.entry(c).or_default().push(Arm {
+                colour,
                 piece: index,
                 at_start,
                 point,
@@ -507,7 +516,8 @@ fn straighten_junctions(
         pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut used = vec![false; list.len()];
         let mut lines: Vec<((f32, f32), (f32, f32))> = Vec::new();
-        let mut bridges: Vec<Vec<(f32, f32)>> = Vec::new();
+        // 組にした線（点の列と、線の太さの半分）。
+        let mut bridges: Vec<(Vec<(f32, f32)>, f32)> = Vec::new();
         for (_, i, j, curve) in pairs {
             if used[i] || used[j] {
                 continue;
@@ -536,14 +546,23 @@ fn straighten_junctions(
                     list[i].width * (1.0 - f) + list[j].width * f
                 })
                 .collect();
+            let colours: Vec<u16> = (0..=steps)
+                .map(|k| {
+                    if 2 * k <= steps {
+                        list[i].colour
+                    } else {
+                        list[j].colour
+                    }
+                })
+                .collect();
             lines.push((curve.mean, curve.dir));
-            bridges.push(points.clone());
+            bridges.push((points.clone(), (list[i].width + list[j].width) / 4.0));
             out.push((
                 anchor,
                 Stroke {
                     points,
                     widths,
-                    colours: Vec::new(),
+                    colours,
                 },
             ));
         }
@@ -554,28 +573,35 @@ fn straighten_junctions(
         for i in single {
             let arm = &list[i];
             let inward = (-arm.dir.0, -arm.dir.1);
-            let nearest = |hits: &mut dyn Iterator<Item = f32>| {
-                hits.filter(|&s| s > 0.0)
-                    .fold(None, |best: Option<f32>, s| {
-                        Some(best.map_or(s, |b| b.min(s)))
+            let nearest = |hits: &mut dyn Iterator<Item = (f32, f32)>| {
+                hits.filter(|&(s, _)| s > 0.0)
+                    .fold(None, |best: Option<(f32, f32)>, hit| {
+                        Some(best.map_or(hit, |b| if hit.0 < b.0 { hit } else { b }))
                     })
             };
             // 組にした線（曲線）と交わる所。届かなければ、その線の当てはめ直線と交わる所。
-            let hit = nearest(
-                &mut bridges
-                    .iter()
-                    .flat_map(|b| b.windows(2))
-                    .filter_map(|seg| intersect_segment(arm.point, inward, seg[0], seg[1])),
-            )
+            let hit = nearest(&mut bridges.iter().flat_map(|(b, half)| {
+                b.windows(2).filter_map(move |seg| {
+                    intersect_segment(arm.point, inward, seg[0], seg[1]).map(|s| (s, *half))
+                })
+            }))
             .or_else(|| {
                 nearest(
                     &mut lines
                         .iter()
-                        .filter_map(|&(m, d)| intersect(arm.point, inward, m, d)),
+                        .zip(&bridges)
+                        .filter_map(|(&(m, d), (_, half))| {
+                            intersect(arm.point, inward, m, d).map(|s| (s, *half))
+                        }),
                 )
             });
+            // 交わる線の中心ではなく、ふちまで描く。中心まで描くと、交わる線の段の所で
+            // その線の画素を取り、交わる線の先へ飛び出して見える（色の違う線で目立つ）。
             let target = match hit {
-                Some(s) => (arm.point.0 + inward.0 * s, arm.point.1 + inward.1 * s),
+                Some((s, half)) => {
+                    let s = (s - half).max(0.0);
+                    (arm.point.0 + inward.0 * s, arm.point.1 + inward.1 * s)
+                }
                 None => meeting,
             };
             out.push((
@@ -583,7 +609,7 @@ fn straighten_junctions(
                 Stroke {
                     points: vec![arm.point, target],
                     widths: vec![arm.width, arm.width],
-                    colours: Vec::new(),
+                    colours: vec![arm.colour, arm.colour],
                 },
             ));
         }
@@ -914,6 +940,8 @@ fn extend(stroke: &mut Stroke, first: Option<f32>, last: Option<f32>) {
         ) {
             stroke.points.push(p);
             stroke.widths.push(width);
+            let c = stroke.colours.last().copied().unwrap_or(0);
+            stroke.colours.push(c);
         }
     }
     if let Some(more) = first {
@@ -921,6 +949,8 @@ fn extend(stroke: &mut Stroke, first: Option<f32>, last: Option<f32>) {
         if let Some(p) = ahead(stroke.points[back], stroke.points[0], width, more) {
             stroke.points.insert(0, p);
             stroke.widths.insert(0, width);
+            let c = stroke.colours.first().copied().unwrap_or(0);
+            stroke.colours.insert(0, c);
         }
     }
 }
@@ -1380,5 +1410,115 @@ mod tests {
         assert_eq!(owner[20 * w + 26], 0, "{}", row(20));
         assert_eq!(owner[30 * w + 31], 1, "{}", rows(&out));
         assert_eq!(components4(&out), 1, "{}", rows(&out));
+    }
+
+    /// 1px のペン（斜めに進む所は角に1画素足して、上下左右でつなぐ）。
+    fn pen(m: &mut Mask, f: impl Fn(f32) -> (f32, f32)) {
+        let mut last: Option<(isize, isize)> = None;
+        for i in 0..=2000 {
+            let (x, y) = f(i as f32 / 2000.0);
+            let p = (x.round() as isize, y.round() as isize);
+            if let Some(q) = last {
+                if q.0 != p.0 && q.1 != p.1 {
+                    m.set(q.1, p.0);
+                }
+            }
+            m.set(p.1, p.0);
+            last = Some(p);
+        }
+    }
+
+    #[test]
+    fn a_colour_line_starting_on_another_colour_line_keeps_both_clean() {
+        // 赤い線（傾き 1/2）から、青い曲線が浅い角度で出る（青の始めの画素は赤い線の上で、青）。
+        // 写しても、赤い線は 1px のまま（2×2 の赤や、赤い隣が 3 つ以上の赤が無い。交点に
+        // こぶができない）で、青は赤い線の画素を取らない（赤い線の向こうへ出ない）。
+        let (w, h) = (70usize, 70usize);
+        let mut red = Mask::new(w, h);
+        pen(&mut red, |t| (5.0 + 60.0 * t, 55.0 - 30.0 * t));
+        let mut blue = Mask::new(w, h);
+        let bez = |t: f32| {
+            let u = 1.0 - t;
+            let (a, b, c) = ((25.0, 45.0), (49.0, 43.0), (59.0, 63.0));
+            (
+                u * u * a.0 + 2.0 * u * t * b.0 + t * t * c.0,
+                u * u * a.1 + 2.0 * u * t * b.1 + t * t * c.1,
+            )
+        };
+        pen(&mut blue, bez);
+        let m = red.zip(&blue, |a, b| a || b);
+        let colour: Vec<u16> = blue.values.iter().map(|&b| u16::from(b)).collect();
+        let s = strokes_by_colour(&m, &colour);
+        assert_eq!(s.rest.count(), 0, "{}\n\n{}", rows(&m), rows(&s.rest));
+        for (angle, kx, ky) in [
+            (33.0f32, 1.0f32, 1.0f32),
+            (7.0, 1.25, 1.25),
+            (15.0, 1.0, 0.7),
+            (-12.0, 0.55, 0.55),
+            (-20.0, 1.25, 1.25),
+        ] {
+            let (c, sn) = (angle.to_radians().cos(), angle.to_radians().sin());
+            let o = (35.0f32, 35.0f32);
+            let turn = |x: f32, y: f32| {
+                let (dx, dy) = ((x - o.0) * kx, (y - o.1) * ky);
+                (o.0 + dx * c - dy * sn, o.1 + dx * sn + dy * c)
+            };
+            let (out, owner) = s.draw_by_colour(
+                |x, y| {
+                    let p = turn(x as f32, y as f32);
+                    Some((f64::from(p.0), f64::from(p.1)))
+                },
+                w,
+                h,
+            );
+            let picture = || {
+                (0..h)
+                    .map(|y| {
+                        (0..w)
+                            .map(|x| match (out.values[y * w + x], owner[y * w + x]) {
+                                (false, _) => '.',
+                                (true, 0) => 'R',
+                                _ => 'B',
+                            })
+                            .collect::<String>()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            // 交点のまわりの赤は、同じ赤い線のほかの所と同じくらいの量（こぶが無い）。
+            let red_near = |p: (f32, f32)| {
+                (0..w * h)
+                    .filter(|&i| out.values[i] && owner[i] == 0)
+                    .filter(|&i| ((i % w) as f32 - p.0).hypot((i / w) as f32 - p.1) < 6.0)
+                    .count()
+            };
+            let (joint, elsewhere) = (red_near(turn(25.0, 45.0)), red_near(turn(45.0, 35.0)));
+            assert!(
+                joint <= elsewhere + 1,
+                "{angle}: red lump {joint} > {elsewhere}\n{}",
+                picture()
+            );
+            // 青は、写した赤い線より青の側にある。
+            let (r0, r1) = (turn(5.0, 55.0), turn(65.0, 25.0));
+            let far = turn(59.0, 63.0);
+            let side = |q: (f32, f32)| {
+                let (dx, dy) = (r1.0 - r0.0, r1.1 - r0.1);
+                let v = (q.0 - r0.0) * dy - (q.1 - r0.1) * dx;
+                let e = (far.0 - r0.0) * dy - (far.1 - r0.1) * dx;
+                v * e.signum() / dx.hypot(dy)
+            };
+            for i in (0..w * h).filter(|&i| out.values[i] && owner[i] == 1) {
+                let q = ((i % w) as f32, (i / w) as f32);
+                assert!(
+                    side(q) > 0.3,
+                    "{angle}: blue on red ({},{}) {}\n{}",
+                    q.0,
+                    q.1,
+                    side(q),
+                    picture()
+                );
+            }
+            assert_eq!(components4(&out), 1, "{}", picture());
+        }
     }
 }

@@ -637,6 +637,18 @@ pub(super) fn fill_holes(mask: &Mask, limit: usize) -> Mask {
 
 /// Zhang–Suen の細線化のあと、L 字の角の 1 画素を落として 8 近傍で1本にする。
 pub(super) fn thin(mask: &Mask) -> Mask {
+    thin_with(mask, false)
+}
+
+/// [`thin`] と同じだが、線の端（隣が 2 つで、その 2 つが隣り合う画素）を残す。45° の
+/// 階段の 1px の線は、端の画素がこの形なので、ふつうの細線化では端から全部消えてしまう。
+/// 変形の描き直し（ベタを除いた線だけを細線化する）で使う。線整えはベタも細線化するので、
+/// ベタに穴が開かないよう、これまでどおり [`thin`] を使う。
+pub(super) fn thin_keeping_ends(mask: &Mask) -> Mask {
+    thin_with(mask, true)
+}
+
+fn thin_with(mask: &Mask, keep_ends: bool) -> Mask {
     let mut m = mask.clone();
     let (width, height) = (m.width as i32, m.height as i32);
     let ring = |m: &Mask, x: i32, y: i32| -> [bool; 8] {
@@ -663,6 +675,11 @@ pub(super) fn thin(mask: &Mask) -> Mask {
                     }
                     let a = (0..8).filter(|&k| !r[k] && r[(k + 1) % 8]).count();
                     if a != 1 {
+                        continue;
+                    }
+                    // 隣が 2 つで、その 2 つが隣り合う画素は線の端（45° の階段の線の端など）。
+                    // 消すと次の画素がまた同じ形の端になり、線が端から全部消えてしまう。
+                    if keep_ends && b == 2 && (0..8).any(|k| r[k] && r[(k + 1) % 8]) {
                         continue;
                     }
                     let (n, e, s, w) = (r[0], r[2], r[4], r[6]);
