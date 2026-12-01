@@ -1348,20 +1348,20 @@ mod tests {
         // 見えない）。青は黒い線（元の絵で y = 20）に下から接するだけ。
         for angle in [7.0f64, -7.0, 20.0, -33.0] {
             let (c, sn) = (angle.to_radians().cos(), angle.to_radians().sin());
-            let (k, o) = (1.25, (30.0, 20.0));
+            let (k, (o_x, o_y)) = (1.25, (30.0, 20.0));
             let (out, owner) = s.draw_by_colour(
                 |x, y| {
-                    let (dx, dy) = (x - o.0, y - o.1);
-                    Some((o.0 + k * (dx * c - dy * sn), o.1 + k * (dx * sn + dy * c)))
+                    let (dx, dy) = (x - o_x, y - o_y);
+                    Some((o_x + k * (dx * c - dy * sn), o_y + k * (dx * sn + dy * c)))
                 },
                 w,
                 h,
             );
             let mut highest = f64::INFINITY;
-            for i in 0..w * h {
-                if out.values[i] && owner[i] == 1 {
-                    let (dx, dy) = ((i % w) as f64 - o.0, (i / w) as f64 - o.1);
-                    let y = o.1 + (-dx * sn + dy * c) / k;
+            for (i, (&on, &o)) in out.values.iter().zip(&owner).enumerate() {
+                if on && o == 1 {
+                    let (dx, dy) = ((i % w) as f64 - o_x, (i / w) as f64 - o_y);
+                    let y = o_y + (-dx * sn + dy * c) / k;
                     highest = highest.min(y);
                 }
             }
