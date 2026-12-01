@@ -246,8 +246,8 @@ struct Arm {
 /// 細線化した中心線は、交点のまわりで曲がったりずれたりし、交点の墨溜まりで太さも
 /// 測れない。そこで、近い分岐点をひとまとめにして、そのまわり（線の太さ＋4px）の中心線を
 /// 切り、外の線から当てはめた直線で交点まで描く（線整え #111 の分岐と同じ考え方）。
-/// 向かい合う線（交点の両側の同じ線）は 1 本の直線として当てはめ、交点の手前と先で
-/// 線がずれないようにする。向かいの無い線は、ほかの直線との交点（無ければ、出ていく線が
+/// 向かい合う線（交点の両側の同じ線）は 1 本のゆるい曲線（まっすぐなら直線）として
+/// 当てはめ、交点の手前と先で線がずれず、円のように曲がった線は曲がったままつなぐ。向かいの無い線は、ほかの直線との交点（無ければ、出ていく線が
 /// いちばん集まる点）まで延ばす。
 fn straighten_junctions(
     mut pieces: Vec<Piece>,
@@ -387,50 +387,72 @@ fn straighten_junctions(
     for c in clusters {
         let list = &arms[&c];
         let anchor = members[&c][0];
-        // 向かい合う線を組にする（いちばん向かい合うものから）。
-        let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
+        // 交点をはさんで続く線を組にする。向きがおおよそ向かい合い（円のように曲がって
+        // いれば、外で測った向きは開く）、両側を 1 本のゆるい曲線でなぞれるものを、
+        // よく合うものから組にする。
+        let mut pairs: Vec<(f32, usize, usize, Curve)> = Vec::new();
         for i in 0..list.len() {
             for j in i + 1..list.len() {
                 let dot = list[i].dir.0 * list[j].dir.0 + list[i].dir.1 * list[j].dir.1;
-                if dot < -(30f32.to_radians().cos()) {
-                    pairs.push((dot, i, j));
+                if dot >= -(70f32.to_radians().cos()) {
+                    continue;
+                }
+                let mut both = list[i].near.clone();
+                both.extend(&list[j].near);
+                let curve = Curve::fit(&both);
+                // 両側の点が、交点をはさんで曲線の別々の側にあること。
+                let span = |near: &[(f32, f32)]| {
+                    near.iter()
+                        .map(|&q| curve.along(q))
+                        .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), t| {
+                            (lo.min(t), hi.max(t))
+                        })
+                };
+                let (a, b) = (span(&list[i].near), span(&list[j].near));
+                if !(a.1 < b.0 || b.1 < a.0) {
+                    continue;
+                }
+                let error = curve.error(&both);
+                if error <= PAIR_ERROR {
+                    pairs.push((error, i, j, curve));
                 }
             }
         }
         pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut used = vec![false; list.len()];
         let mut lines: Vec<((f32, f32), (f32, f32))> = Vec::new();
-        for (_, i, j) in pairs {
+        let mut bridges: Vec<Vec<(f32, f32)>> = Vec::new();
+        for (_, i, j, curve) in pairs {
             if used[i] || used[j] {
                 continue;
             }
             used[i] = true;
             used[j] = true;
-            let mut both = list[i].near.clone();
-            both.extend(&list[j].near);
-            let (mean, dir) = fit_line(&both);
-            let project = |q: (f32, f32)| {
-                let t = (q.0 - mean.0) * dir.0 + (q.1 - mean.1) * dir.1;
-                (mean.0 + dir.0 * t, mean.1 + dir.1 * t)
-            };
-            let (pi, pj) = (project(list[i].point), project(list[j].point));
-            // 切った所の点も直線の上へ寄せ、つなぎ目で段ができないようにする。
-            for (arm, p) in [(&list[i], pi), (&list[j], pj)] {
+            let (ti, tj) = (curve.along(list[i].point), curve.along(list[j].point));
+            // 切った所の点も線の上へ寄せ、つなぎ目で段ができないようにする。
+            for (arm, t) in [(&list[i], ti), (&list[j], tj)] {
                 let stroke = &mut pieces[arm.piece].stroke;
+                let p = curve.at(t);
                 if arm.at_start {
                     stroke.points[0] = p;
                 } else {
                     *stroke.points.last_mut().unwrap() = p;
                 }
             }
-            out.push((
-                anchor,
-                Stroke {
-                    points: vec![pi, pj],
-                    widths: vec![list[i].width, list[j].width],
-                },
-            ));
-            lines.push((mean, dir));
+            // 交点のあいだは、両側の線から当てはめた曲線（まっすぐな線なら直線）でつなぐ。
+            let steps = ((tj - ti).abs().ceil() as usize).max(1);
+            let points: Vec<(f32, f32)> = (0..=steps)
+                .map(|k| curve.at(ti + (tj - ti) * k as f32 / steps as f32))
+                .collect();
+            let widths: Vec<f32> = (0..=steps)
+                .map(|k| {
+                    let f = k as f32 / steps as f32;
+                    list[i].width * (1.0 - f) + list[j].width * f
+                })
+                .collect();
+            lines.push((curve.mean, curve.dir));
+            bridges.push(points.clone());
+            out.push((anchor, Stroke { points, widths }));
         }
         // 向かいの無い線は、組にした直線との交点か、出ていく線がいちばん集まる点まで。
         let single: Vec<usize> = (0..list.len()).filter(|&i| !used[i]).collect();
@@ -439,13 +461,26 @@ fn straighten_junctions(
         for i in single {
             let arm = &list[i];
             let inward = (-arm.dir.0, -arm.dir.1);
-            let hit = lines
-                .iter()
-                .filter_map(|&(m, d)| intersect(arm.point, inward, m, d))
-                .filter(|&s| s > 0.0)
-                .fold(None, |best: Option<f32>, s| {
-                    Some(best.map_or(s, |b| b.min(s)))
-                });
+            let nearest = |hits: &mut dyn Iterator<Item = f32>| {
+                hits.filter(|&s| s > 0.0)
+                    .fold(None, |best: Option<f32>, s| {
+                        Some(best.map_or(s, |b| b.min(s)))
+                    })
+            };
+            // 組にした線（曲線）と交わる所。届かなければ、その線の当てはめ直線と交わる所。
+            let hit = nearest(
+                &mut bridges
+                    .iter()
+                    .flat_map(|b| b.windows(2))
+                    .filter_map(|seg| intersect_segment(arm.point, inward, seg[0], seg[1])),
+            )
+            .or_else(|| {
+                nearest(
+                    &mut lines
+                        .iter()
+                        .filter_map(|&(m, d)| intersect(arm.point, inward, m, d)),
+                )
+            });
             let target = match hit {
                 Some(s) => (arm.point.0 + inward.0 * s, arm.point.1 + inward.1 * s),
                 None => meeting,
@@ -481,6 +516,119 @@ fn intersect(p: (f32, f32), d: (f32, f32), m: (f32, f32), e: (f32, f32)) -> Opti
         return None;
     }
     Some(((m.0 - p.0) * e.1 - (m.1 - p.1) * e.0) / cross)
+}
+
+/// 点 `p` から向き `d` へ進んで、線分 a–b と交わるまでの長さ。交わらなければ None。
+fn intersect_segment(p: (f32, f32), d: (f32, f32), a: (f32, f32), b: (f32, f32)) -> Option<f32> {
+    let e = (b.0 - a.0, b.1 - a.1);
+    let cross = d.0 * e.1 - d.1 * e.0;
+    if cross.abs() < 1e-6 {
+        return None;
+    }
+    let (wx, wy) = (a.0 - p.0, a.1 - p.1);
+    let s = (wx * e.1 - wy * e.0) / cross;
+    let u = (wx * d.1 - wy * d.0) / cross;
+    (-1e-4..=1.0 + 1e-4).contains(&u).then_some(s)
+}
+
+/// 交点の両側の線に当てはめた、ゆるい曲線。当てはめた直線の向きを `t`、それに垂直な
+/// 向きを `v` として、`v = a + b·t + c·t²`。円のように曲がった線は交点のまわりでも
+/// 曲がったまま、まっすぐな線は直線のままつなぐ。
+struct Curve {
+    mean: (f32, f32),
+    dir: (f32, f32),
+    coef: [f32; 3],
+}
+
+impl Curve {
+    fn fit(points: &[(f32, f32)]) -> Self {
+        let (mean, dir) = fit_line(points);
+        let mut curve = Self {
+            mean,
+            dir,
+            coef: [0.0; 3],
+        };
+        // 最小 2 乗（正規方程式）。t の広がりで割って桁をそろえる。
+        let tv: Vec<(f32, f32)> = points.iter().map(|&q| curve.local(q)).collect();
+        let scale = tv.iter().map(|&(t, _)| t.abs()).fold(1.0f32, f32::max);
+        let mut m = [[0.0f64; 4]; 3];
+        for &(t, v) in &tv {
+            let u = f64::from(t / scale);
+            let basis = [1.0, u, u * u];
+            for r in 0..3 {
+                for c in 0..3 {
+                    m[r][c] += basis[r] * basis[c];
+                }
+                m[r][3] += basis[r] * f64::from(v);
+            }
+        }
+        if let Some(x) = solve3(m) {
+            let s = f64::from(scale);
+            curve.coef = [x[0] as f32, (x[1] / s) as f32, (x[2] / (s * s)) as f32];
+        }
+        curve
+    }
+
+    /// 点を (t, v) に直す。
+    fn local(&self, q: (f32, f32)) -> (f32, f32) {
+        let (dx, dy) = (q.0 - self.mean.0, q.1 - self.mean.1);
+        (
+            dx * self.dir.0 + dy * self.dir.1,
+            -dx * self.dir.1 + dy * self.dir.0,
+        )
+    }
+
+    /// 点から曲線までの、v の向きのずれの 2 乗平均の平方根。
+    fn error(&self, points: &[(f32, f32)]) -> f32 {
+        let [a, b, c] = self.coef;
+        let sum: f32 = points
+            .iter()
+            .map(|&q| {
+                let (t, v) = self.local(q);
+                (v - (a + b * t + c * t * t)).powi(2)
+            })
+            .sum();
+        (sum / points.len().max(1) as f32).sqrt()
+    }
+
+    /// 点に近い所の t。
+    fn along(&self, q: (f32, f32)) -> f32 {
+        self.local(q).0
+    }
+
+    fn at(&self, t: f32) -> (f32, f32) {
+        let [a, b, c] = self.coef;
+        let v = a + b * t + c * t * t;
+        (
+            self.mean.0 + self.dir.0 * t - self.dir.1 * v,
+            self.mean.1 + self.dir.1 * t + self.dir.0 * v,
+        )
+    }
+}
+
+/// 交点の両側を 1 本の線として組にしてよい、曲線からのずれ（px）。画素の段は
+/// 0.3px ほどなので、それより大きく、角で折れた線（T 字・Y 字）よりは小さく。
+const PAIR_ERROR: f32 = 0.6;
+
+/// 3 元の連立 1 次方程式（拡大係数行列）を解く。解けなければ None。
+#[allow(clippy::needless_range_loop)]
+fn solve3(mut m: [[f64; 4]; 3]) -> Option<[f64; 3]> {
+    for col in 0..3 {
+        let pivot = (col..3).max_by(|&a, &b| m[a][col].abs().total_cmp(&m[b][col].abs()))?;
+        if m[pivot][col].abs() < 1e-9 {
+            return None;
+        }
+        m.swap(col, pivot);
+        for row in 0..3 {
+            if row != col {
+                let f = m[row][col] / m[col][col];
+                for k in col..4 {
+                    m[row][k] -= f * m[col][k];
+                }
+            }
+        }
+    }
+    Some([m[0][3] / m[0][0], m[1][3] / m[1][1], m[2][3] / m[2][2]])
 }
 
 /// いくつかの直線（点・向き）にいちばん近い点（距離の 2 乗の和が最小）。2 本未満か、
@@ -1005,6 +1153,63 @@ mod tests {
                 }
             }
             assert_eq!(components4(&out), 1, "{}", rows(&out));
+        }
+    }
+
+    #[test]
+    fn a_curve_keeps_its_shape_where_a_line_crosses_it() {
+        // 墨溜まりのある「円と、それを横切る直線」を 20° 回して描き直すと、どの画素も
+        // 回した元の円か直線から 1.1px 以内にある（交点のまわりだけ円がまっすぐにならない）。
+        let (size, centre, radius) = (80usize, (40.0f32, 40.0f32), 22.0f32);
+        let cases: [((f32, f32), (f32, f32)); 3] = [
+            ((4.0, 30.0), (76.0, 46.0)),
+            ((10.0, 70.0), (70.0, 12.0)),
+            ((4.0, 27.0), (76.0, 27.0)),
+        ];
+        for line_seg in cases {
+            let ring = |q: (f32, f32)| ((q.0 - centre.0).hypot(q.1 - centre.1) - radius).abs();
+            let mut m = Mask::new(size, size);
+            for y in 0..size {
+                for x in 0..size {
+                    let q = (x as f32, y as f32);
+                    let (a, b) = (ring(q), segment_distance(q, line_seg));
+                    if a <= 0.6 || b <= 0.6 || (a <= 2.6 && b <= 2.6) {
+                        m.values[y * size + x] = true;
+                    }
+                }
+            }
+            let s = strokes(&m);
+            assert_eq!(s.rest.count(), 0, "{}", rows(&m));
+            let (c, sn) = (20f32.to_radians().cos(), 20f32.to_radians().sin());
+            let turn = |x: f32, y: f32| {
+                let (dx, dy) = (x - 40.0, y - 40.0);
+                (40.0 + dx * c - dy * sn, 40.0 + dx * sn + dy * c)
+            };
+            let out = s.draw(
+                |x, y| {
+                    let p = turn(x as f32, y as f32);
+                    Some((f64::from(p.0), f64::from(p.1)))
+                },
+                size,
+                size,
+            );
+            let turned_centre = turn(centre.0, centre.1);
+            let turned_line = (
+                turn(line_seg.0 .0, line_seg.0 .1),
+                turn(line_seg.1 .0, line_seg.1 .1),
+            );
+            for y in 0..size {
+                for x in 0..size {
+                    if !out.values[y * size + x] {
+                        continue;
+                    }
+                    let q = (x as f32, y as f32);
+                    let on_ring =
+                        ((q.0 - turned_centre.0).hypot(q.1 - turned_centre.1) - radius).abs();
+                    let off = on_ring.min(segment_distance(q, turned_line));
+                    assert!(off <= 1.1, "({x},{y}) {off}\n{}", rows(&out));
+                }
+            }
         }
     }
 }
