@@ -110,7 +110,7 @@ impl Strokes {
 }
 
 /// 縮める変形では、線の幅も線を横切る向きの縮み方に合わせて細くする（瞳のような
-/// 太い点が、元の太さのまま白目を潰さないように）。1 画素より細くはしない。
+/// 太い点が、元の太さのまま白目を潰さないように）。1 画素を超える分だけを縮める。
 /// 広げる変形では元の太さのままにする。
 fn shrunk_widths(
     stroke: &Stroke,
@@ -142,8 +142,10 @@ fn shrunk_widths(
                     d.is_finite().then_some(d)
                 })
                 .fold(f32::INFINITY, f32::min);
-            if scale < 1.0 {
-                (w * scale).max(w.min(1.0))
+            // 1 画素を超える分だけを縮める。細い線は 1 画素より細くできないので、そのまま
+            // 掛けると太い線との差が消える（太・中・細の線がみな 1 画素になる）。
+            if scale < 1.0 && w > 1.0 {
+                1.0 + (w - 1.0) * scale
             } else {
                 w
             }
@@ -519,6 +521,42 @@ fn straighten_junctions(
             // 出る短い線は、切らずにそのまま残す（捨てると線が消える）。
             if cut[0].is_some() && cut[0] == cut[1] {
                 keep[index] = false;
+                continue;
+            }
+            // 残す短い線も、分岐に集まる線に加える（切らずに、端から向きを測る）。加えないと、
+            // 分岐の向こう側の同じ線と組にならず、ほかの線（輪郭に当たる色トレス線など）が
+            // この線をまたいで描かれる。
+            let n = piece.stroke.points.len();
+            for (side, c) in cut.iter().enumerate() {
+                let Some(c) = *c else { continue };
+                let at_start = side == 0;
+                let near: Vec<(f32, f32)> = if at_start {
+                    piece.stroke.points.clone()
+                } else {
+                    piece.stroke.points.iter().rev().copied().collect()
+                };
+                let point = near[0];
+                let (_, mut dir) = fit_line(&near);
+                let far = near[near.len() - 1];
+                if (far.0 - point.0) * dir.0 + (far.1 - point.1) * dir.1 < 0.0 {
+                    dir = (-dir.0, -dir.1);
+                }
+                let width = piece.stroke.widths.iter().sum::<f32>() / n as f32;
+                let colour = if at_start {
+                    piece.stroke.colours[0]
+                } else {
+                    piece.stroke.colours[n - 1]
+                };
+                arms.entry(c).or_default().push(Arm {
+                    cut: Vec::new(),
+                    colour,
+                    piece: index,
+                    at_start,
+                    point,
+                    near,
+                    dir,
+                    width,
+                });
             }
             continue;
         }
@@ -627,7 +665,12 @@ fn straighten_junctions(
                 }
             }
         }
-        pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // 同じ色の線どうしを先に組にする。輪郭に沿って重なって終わる色トレス線が、輪郭の
+        // 向こう側と組になって、輪郭の代わりに描かれないように。
+        pairs.sort_by(|a, b| {
+            let differs = |p: &(f32, usize, usize, Curve)| list[p.1].colour != list[p.2].colour;
+            differs(a).cmp(&differs(b)).then(a.0.total_cmp(&b.0))
+        });
         let mut used = vec![false; list.len()];
         let mut lines: Vec<((f32, f32), (f32, f32))> = Vec::new();
         // 組にした線（点の列と、点ごとの線の太さの半分）。
@@ -801,12 +844,37 @@ fn straighten_junctions(
             });
             // 交わる線の中心ではなく、ふちまで描く。中心まで描くと、交わる線の段の所で
             // その線の画素を取り、交わる線の先へ飛び出して見える（色の違う線で目立つ）。
+            // 組にした線とほぼ平行な線（耳の付け根のように曲がって輪郭に入る線など）は、
+            // まっすぐ延ばすと交点よりずっと先でしか交わらない。交点までの道のりより大きく
+            // 遠いときは、元の分岐点の方へ向けて延ばし、組にした線のふちで止める。
+            let centre = centre_of(c);
+            let (tx, ty) = (centre.0 - arm.point.0, centre.1 - arm.point.1);
+            let to_centre = tx.hypot(ty);
+            let reach = to_centre * 1.5 + 2.0;
             let target = match hit {
-                Some((s, half)) => {
+                Some((s, half)) if s <= reach => {
                     let s = (s - half).max(0.0);
                     (arm.point.0 + inward.0 * s, arm.point.1 + inward.1 * s)
                 }
-                None => meeting,
+                // 交わる線がない（尖った角で、組にした線がない）ときは、これまでどおり
+                // 線どうしの交わる所まで描く。分岐点の中心は角の内側にあり、角が欠ける。
+                Some(_) if to_centre > 1e-3 => {
+                    let toward = (tx / to_centre, ty / to_centre);
+                    let hit = nearest(&mut bridges.iter().flat_map(|(b, half)| {
+                        b.windows(2)
+                            .zip(half.windows(2))
+                            .filter_map(move |(seg, h)| {
+                                intersect_segment(arm.point, toward, seg[0], seg[1])
+                                    .map(|s| (s, h[0].max(h[1])))
+                            })
+                    }));
+                    let s = match hit {
+                        Some((s, half)) if s <= reach => (s - half).max(0.0),
+                        _ => to_centre,
+                    };
+                    (arm.point.0 + toward.0 * s, arm.point.1 + toward.1 * s)
+                }
+                _ => meeting,
             };
             out.push((
                 anchor,
@@ -1513,6 +1581,28 @@ mod tests {
     }
 
     #[test]
+    fn a_three_pixel_line_stays_thicker_than_a_thin_line_when_shrunk() {
+        // 3px と 1px の横線を 0.45 倍に縮める。1px の線はそれ以上細くできないので、太い線も
+        // 縮め方をそのまま掛けると 1px ほどになり、太さの差が消える。太い線は 2px 残す。
+        let mut m = Mask::new(60, 60);
+        for x in 6..54 {
+            for y in 14..17 {
+                m.values[y * 60 + x] = true;
+            }
+            m.values[40 * 60 + x] = true;
+        }
+        let s = strokes(&m);
+        let shrink = |x: f64, y: f64| Some((30.0 + (x - 30.0) * 0.45, 30.0 + (y - 30.0) * 0.45));
+        let out = s.draw(shrink, 60, 60);
+        for x in 22..38 {
+            let thick = (0..30).filter(|&y| out.values[y * 60 + x]).count();
+            assert_eq!(thick, 2, "x {x}\n{}", rows(&out));
+            let thin = (30..60).filter(|&y| out.values[y * 60 + x]).count();
+            assert_eq!(thin, 1, "x {x}\n{}", rows(&out));
+        }
+    }
+
+    #[test]
     fn close_diagonal_lines_keep_a_gap_when_squashed() {
         // 縦に 5px 間隔の 45° の線（上下左右でつないだ階段）を 0.45 倍に縮めて描き直す。
         // 間隔は 2.25px ほどになるが、列ごとに線の間に隙間が残る。
@@ -1586,6 +1676,127 @@ mod tests {
             }
         }
         assert_eq!(parts, 2, "{}", rows(&out));
+    }
+
+    #[test]
+    fn a_colour_line_ending_on_an_outline_does_not_cut_it() {
+        // 顔の左のもみあげ（元の絵から切り取り）。前髪の影の赤い線の端が顔の輪郭の黒い線に
+        // 重なっていて、元の絵では輪郭がそこで切れている（黒い線は上下の 2 つに分かれる）。
+        // 輪郭のその上の区間は、髪の下の端との交点と耳の付け根の交点にはさまれた短い線。
+        // 写した後は、黒い線（髪の下の端・輪郭・耳）がひと続きになる（赤い線は輪郭で止まり、
+        // 輪郭を切らない）。
+        let art = [
+            "...........#...............",
+            "..........##...............",
+            "..........#................",
+            "..........#................",
+            ".........##...............#",
+            ".........#................#",
+            ".........#................#",
+            ".........#...............##",
+            "........##..............##.",
+            "........#...............#..",
+            "........#..............##..",
+            "........#.............##...",
+            "........#.............#....",
+            "........#............##....",
+            "........#...........##....r",
+            "........#...........#....rr",
+            "........#..........##...rr.",
+            "........#.........##....r..",
+            "........#.......###....rr..",
+            "........#...#####.....rr...",
+            "........#####..#......r....",
+            "..............##.....rr....",
+            "..............#.....rr.....",
+            "..............#.....r......",
+            "..............#....rr......",
+            "..............#...rr.......",
+            "..............#.rrr........",
+            "..............rrr..........",
+            "..............#............",
+            "..............#............",
+            "..............#............",
+            "............###............",
+            "..........###.#............",
+            ".........##...#............",
+            "........##....#............",
+            ".......##.....##...........",
+            "......##.......#...........",
+            "......#........#...........",
+            "......#........#...........",
+            "......#........#...........",
+            "......#........#...........",
+            "......##.......##..........",
+            ".......##.......#..........",
+            "........##......#..........",
+        ];
+        let (w, h) = (art[0].len(), art.len());
+        let m = Mask::from_values(
+            w,
+            h,
+            art.iter()
+                .flat_map(|r| r.chars().map(|c| c != '.'))
+                .collect(),
+        );
+        let colour: Vec<u16> = art
+            .iter()
+            .flat_map(|r| r.chars().map(|c| u16::from(c == 'r')))
+            .collect();
+        let s = strokes_by_colour(&m, &colour);
+        let black_parts = |on: &dyn Fn(usize) -> bool, w: usize, h: usize| {
+            let mut seen = vec![false; w * h];
+            let mut parts = 0;
+            for start in 0..w * h {
+                if !on(start) || seen[start] {
+                    continue;
+                }
+                parts += 1;
+                let mut stack = vec![start];
+                seen[start] = true;
+                while let Some(i) = stack.pop() {
+                    let (x, y) = ((i % w) as isize, (i / w) as isize);
+                    for dy in -1..=1 {
+                        for dx in -1..=1 {
+                            let (nx, ny) = (x + dx, y + dy);
+                            if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
+                                continue;
+                            }
+                            let j = ny as usize * w + nx as usize;
+                            if on(j) && !seen[j] {
+                                seen[j] = true;
+                                stack.push(j);
+                            }
+                        }
+                    }
+                }
+            }
+            parts
+        };
+        assert_eq!(black_parts(&|i| m.values[i] && colour[i] == 0, w, h), 2);
+        for k in [1.0f64, 1.25] {
+            let (ow, oh) = ((w as f64 * k) as usize + 2, (h as f64 * k) as usize + 2);
+            let (out, owner) = s.draw_by_colour(|x, y| Some((x * k + 1.0, y * k + 1.0)), ow, oh);
+            let after = black_parts(&|i| out.values[i] && owner[i] == 0, ow, oh);
+            let picture: String = (0..oh)
+                .map(|y| {
+                    (0..ow)
+                        .map(|x| {
+                            let i = y * ow + x;
+                            if !out.values[i] {
+                                '.'
+                            } else if owner[i] == 0 {
+                                '#'
+                            } else {
+                                'r'
+                            }
+                        })
+                        .collect::<String>()
+                        + "\n"
+                })
+                .collect();
+            assert_eq!(after, 1, "scale {k}\n{picture}");
+        }
     }
 
     #[test]
