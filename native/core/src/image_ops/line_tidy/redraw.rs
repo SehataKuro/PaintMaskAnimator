@@ -23,7 +23,7 @@ use super::band::{
     thin_keeping_ends, trace, P,
 };
 use super::Mask;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// 中心線の1本（なめらかにした点と、点ごとの線の太さ）。
 #[derive(Clone, Debug)]
@@ -78,6 +78,7 @@ impl Strokes {
         let mut by_minor = vec![false; width * height];
         let mut stroke_at = vec![u32::MAX; width * height];
         let mut ends = vec![[(f32::NAN, f32::NAN); 2]; self.strokes.len()];
+        let mut paths: Vec<Vec<(f32, f32)>> = vec![Vec::new(); self.strokes.len()];
         for (id, stroke) in self.strokes.iter().enumerate() {
             let mapped: Option<Vec<(f32, f32)>> = stroke
                 .points
@@ -93,6 +94,7 @@ impl Strokes {
                     ends[id] = [a, b];
                 }
                 let widths = shrunk_widths(stroke, &points, &map);
+                paths[id] = points.clone();
                 draw_band(
                     &points,
                     &widths,
@@ -104,7 +106,12 @@ impl Strokes {
                 );
             }
         }
-        join_corners(&mut out, &centre_distance, &mut owner, (&stroke_at, &ends));
+        join_corners(
+            &mut out,
+            &centre_distance,
+            &mut owner,
+            (&stroke_at, &ends, &paths),
+        );
         (out, owner)
     }
 }
@@ -225,7 +232,7 @@ pub fn strokes_by_colour(mask: &Mask, colour: &[u16]) -> Strokes {
         let widths = measure(&base, &points, colour, colours);
         (points, widths)
     };
-    let candidates = straighten_junctions(pieces, &skeleton, &degree, &remeasure);
+    let (candidates, crowded) = straighten_junctions(pieces, &skeleton, &degree, &remeasure);
 
     // かたまり（8 近傍）ごとに、中心線で描き直した形が元の形とほぼ同じかを確かめる。
     let (component, sizes) = components(&base);
@@ -246,8 +253,15 @@ pub fn strokes_by_colour(mask: &Mask, colour: &[u16]) -> Strokes {
         }
     }
     let mut accepted = vec![false; sizes.len()];
+    // 線の集まりすぎた分岐を含むかたまりは、画素のまま変形する。
+    let mut tangled = vec![false; sizes.len()];
+    for (x, y) in crowded {
+        if let Some(c) = component[y as usize * width + x as usize] {
+            tangled[c] = true;
+        }
+    }
     for (c, strokes) in own.iter().enumerate() {
-        if strokes.is_empty() {
+        if strokes.is_empty() || tangled[c] {
             continue;
         }
         let (x0, y0) = (
@@ -391,6 +405,8 @@ struct Arm {
     width: f32,
     /// 切り取った中心線の点と、そこで測った太さ（交点まで続く線の太さを保つのに使う）。
     cut: Vec<((f32, f32), f32)>,
+    /// 切らずに残した短い線（2 つの分岐をつなぐ首の線など）の端か。
+    short: bool,
 }
 
 /// 点の列。
@@ -412,9 +428,11 @@ fn straighten_junctions(
     skeleton: &Mask,
     degree: &dyn Fn(P) -> usize,
     remeasure: &Remeasure<'_>,
-) -> Vec<(P, Stroke)> {
+) -> (Vec<(P, Stroke)>, Vec<P>) {
     const GATHER: i32 = 6;
     const NEAR: usize = 12;
+    const CROWDED: usize = 6;
+    let mut crowded: Vec<P> = Vec::new();
     // 分岐点を、近いものどうしひとまとめにする（升目で近くだけを見る）。
     let mut nodes: Vec<P> = Vec::new();
     for y in 0..skeleton.height as i32 {
@@ -561,6 +579,7 @@ fn straighten_junctions(
                 };
                 arms.entry(c).or_default().push(Arm {
                     cut: Vec::new(),
+                    short: true,
                     colour,
                     piece: index,
                     at_start,
@@ -639,6 +658,7 @@ fn straighten_junctions(
             };
             arms.entry(c).or_default().push(Arm {
                 cut: removed[side].clone(),
+                short: false,
                 colour,
                 piece: index,
                 at_start,
@@ -693,6 +713,12 @@ fn straighten_junctions(
     for c in clusters {
         let list = &arms[&c];
         let anchor = members[&c][0];
+        // 線が 7 本以上集まる分岐は、細かい縞（同心円を横切る線など）で近い分岐が鎖の
+        // ようにつながったもの。どの線とどの線が続くかを決められないので描き直さない。
+        if list.len() > CROWDED {
+            crowded.push(anchor);
+            continue;
+        }
         // 交点をはさんで続く線を組にする。向きがおおよそ向かい合い（円のように曲がって
         // いれば、外で測った向きは開く）、両側を 1 本のゆるい曲線でなぞれるものを、
         // よく合うものから組にする。
@@ -742,11 +768,13 @@ fn straighten_junctions(
             used[j] = true;
             // ほかの線がみな別の色なら（黒い線に色トレス線が触れているだけなど）、同じ色の
             // 墨溜まりは無いので、切り取った元の中心線と太さのまま通す（眉のように真ん中が
-            // 太い線を、交点で細くしない）。
+            // 太い線を、交点で細くしない）。切らずに残した短い線（首の線など）は数えない。
+            // 短い線は分岐のまわりも元の中心線のままなので、墨溜まりを作らない。数えると、
+            // あごや襟の線を当てはめた曲線で描き直し、元の線にない段やへこみが出る。
             let alone = list
                 .iter()
                 .enumerate()
-                .all(|(k, a)| k == i || k == j || a.colour != list[i].colour)
+                .all(|(k, a)| k == i || k == j || a.short || a.colour != list[i].colour)
                 && list[i].colour == list[j].colour;
             if alone {
                 let outward = |arm: &Arm| -> Vec<((f32, f32), f32)> {
@@ -958,7 +986,7 @@ fn straighten_junctions(
         extend(&mut stroke, more(piece.ends[0]), more(piece.ends[1]));
         out.push((piece.anchor, stroke));
     }
-    out
+    (out, crowded)
 }
 
 /// 点 `p` から向き `d` へ進んで、直線（点 `m`・向き `e`）と交わるまでの長さ。平行なら None。
@@ -1357,8 +1385,11 @@ fn draw_band(
     }
     let colour_at = |i: usize| colours.get(i).copied().unwrap_or(0);
     let (width, height) = (out.width as i32, out.height as i32);
-    let mut paint = |(x, y): P, d: f32, c: u16, out: &mut Mask| {
+    // この線が塗った画素。
+    let mut mine: HashSet<P> = HashSet::new();
+    let mut paint = |(x, y): P, d: f32, c: u16, out: &mut Mask, mine: &mut HashSet<P>| {
         if x >= 0 && y >= 0 && x < width && y < height {
+            mine.insert((x, y));
             let i = y as usize * width as usize + x as usize;
             out.values[i] = true;
             // ほかの線に当たる所まで延ばした線は、ほかの線の画素を取らない。
@@ -1381,21 +1412,9 @@ fn draw_band(
             0.0,
             colour_at(0),
             out,
+            &mut mine,
         );
         return;
-    }
-    // 中心線の上の画素は必ず塗る（縦と横の数え方が切り替わる所で途切れない）。
-    for (i, pair) in points.windows(2).enumerate() {
-        let (a, b) = (pair[0], pair[1]);
-        let steps = ((b.0 - a.0).abs().max((b.1 - a.1).abs()) * 2.0)
-            .ceil()
-            .max(1.0) as i32;
-        for k in 0..=steps {
-            let t = k as f32 / steps as f32;
-            let p = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
-            let c = colour_at(if t < 0.5 { i } else { i + 1 });
-            paint((p.0.round() as i32, p.1.round() as i32), 0.0, c, out);
-        }
     }
     // 同じ列（行）を、続く線分の境目で2回描かない。U 字に戻ってきた所は描く。
     let mut seen: HashMap<(bool, i32), f32> = HashMap::new();
@@ -1440,9 +1459,50 @@ fn draw_band(
             let c = colour_at(if t < 0.5 { i } else { i + 1 });
             for v in lo..=hi {
                 let p = if vertical { (u, v) } else { (v, u) };
-                paint(p, (v as f32 - centre).abs(), c, out);
+                paint(p, (v as f32 - centre).abs(), c, out, &mut mine);
             }
         }
+    }
+    // 中心線の上の画素で、列（行）の数え方が切り替わる所などの途切れを埋める。中心線を
+    // たどり、この線の画素が前の画素と 8 近傍でつながらなくなる所だけ、そのあいだの
+    // 中心線の画素を塗る。すべての中心線の画素を塗ると、階段の角が線のどちら側にも
+    // 決まって埋まり、縮めて間の詰まった平行線（波線など）が隣の線に接して格子状になる
+    // （角は [`join_corners`] が隣の線から離れた側に足す）。
+    let mut prev: Option<P> = None;
+    let mut skipped: Vec<(P, u16)> = Vec::new();
+    let touching = |a: P, b: P| (a.0 - b.0).abs() <= 1 && (a.1 - b.1).abs() <= 1;
+    for (i, pair) in points.windows(2).enumerate() {
+        let (a, b) = (pair[0], pair[1]);
+        let steps = ((b.0 - a.0).abs().max((b.1 - a.1).abs()) * 2.0)
+            .ceil()
+            .max(1.0) as i32;
+        for k in 0..=steps {
+            let t = k as f32 / steps as f32;
+            let p = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+            let q = (p.0.round() as i32, p.1.round() as i32);
+            let c = colour_at(if t < 0.5 { i } else { i + 1 });
+            if prev == Some(q) || skipped.last().is_some_and(|s| s.0 == q) {
+                continue;
+            }
+            if mine.contains(&q) {
+                if prev.is_some_and(|r| !touching(r, q)) {
+                    for (s, c) in skipped.drain(..) {
+                        paint(s, 0.0, c, out, &mut mine);
+                    }
+                }
+                skipped.clear();
+                prev = Some(q);
+            } else if prev.is_none() {
+                paint(q, 0.0, c, out, &mut mine);
+                prev = Some(q);
+            } else {
+                skipped.push((q, c));
+            }
+        }
+    }
+    // 終わりまで線の画素に戻らなかった中心線の画素（線の先）は塗る。
+    for (s, c) in skipped {
+        paint(s, 0.0, c, out, &mut mine);
     }
 }
 
@@ -1457,13 +1517,40 @@ fn join_corners(
     out: &mut Mask,
     centre_distance: &[f32],
     owner: &mut [u16],
-    (stroke_at, ends): (&[u32], &[Ends]),
+    (stroke_at, ends, paths): (&[u32], &[Ends], &[Line]),
 ) {
     const END: f32 = 2.5;
     let near_end = |x: isize, y: isize, s: u32| {
         ends.get(s as usize).is_some_and(|e| {
             e.iter()
                 .any(|p| (p.0 - x as f32).hypot(p.1 - y as f32) <= END)
+        })
+    };
+    // 2 つの線の中心線が、この画素の近くで交わるか（X 字の交差。平行線は交わらない）。
+    let crossing = |x: isize, y: isize, (a, b): (u32, u32)| {
+        let near = |s: u32| -> Vec<((f32, f32), (f32, f32))> {
+            paths
+                .get(s as usize)
+                .map(|p| {
+                    p.windows(2)
+                        .filter(|w| {
+                            w.iter().any(|q| {
+                                (q.0 - x as f32).abs() <= 4.0 && (q.1 - y as f32).abs() <= 4.0
+                            })
+                        })
+                        .map(|w| (w[0], w[1]))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let cross = |o: (f32, f32), p: (f32, f32), q: (f32, f32)| {
+            (p.0 - o.0) * (q.1 - o.1) - (p.1 - o.1) * (q.0 - o.0)
+        };
+        let (first, second) = (near(a), near(b));
+        first.iter().any(|&(p, q)| {
+            second.iter().any(|&(r, t)| {
+                cross(p, q, r) * cross(p, q, t) <= 0.0 && cross(r, t, p) * cross(r, t, q) <= 0.0
+            })
         })
     };
     let (width, height) = (out.width as isize, out.height as isize);
@@ -1502,8 +1589,25 @@ fn join_corners(
                 if out.at(ny, nx) && !out.at(y, nx) && !out.at(ny, x) {
                     let from = owner[y as usize * width as usize + x as usize];
                     let mine = (stroke_of(x, y), stroke_of(nx, ny));
-                    if mine.0 != mine.1 && !near_end(x, y, mine.0) && !near_end(nx, ny, mine.1) {
-                        continue;
+                    if mine.0 != mine.1 {
+                        let (a_end, b_end) = (near_end(x, y, mine.0), near_end(nx, ny, mine.1));
+                        // 別の線どうしは、線の途中では角でつながない。片方の端がもう片方に
+                        // 当たる所と、X 字に交わる所はつなぐ。両方とも端なら、端どうしがほぼ同じ所（角で
+                        // 分けた 1 本の線）のときだけつなぐ。縮めて間の詰まった平行線の
+                        // 端どうし（波線の端など）をつなぐと、端が塊になる。
+                        let shared = a_end
+                            && b_end
+                            && ends
+                                .get(mine.0 as usize)
+                                .zip(ends.get(mine.1 as usize))
+                                .is_some_and(|(e, f)| {
+                                    e.iter().any(|p| {
+                                        f.iter().any(|q| (p.0 - q.0).hypot(p.1 - q.1) <= 1.0)
+                                    })
+                                });
+                        if !(a_end ^ b_end || shared || crossing(x, y, mine)) {
+                            continue;
+                        }
                     }
                     let (a, b) = if distance(x, ny) < distance(nx, y) {
                         ((x, ny), (nx, y))
@@ -1520,7 +1624,23 @@ fn join_corners(
                             })
                         })
                     };
-                    if near(a) && near(b) {
+                    // 両側とも別の線に接するなら足さない（平行線の隙間を塞ぐ）。ただし
+                    // その線と X 字に交わる所では足す（交差で線が途切れない）。
+                    let others = |(px, py): (isize, isize)| {
+                        (-1..=1)
+                            .flat_map(move |dy| (-1..=1).map(move |dx| (px + dx, py + dy)))
+                            .filter(|&(qx, qy)| out.at(qy, qx))
+                            .map(|(qx, qy)| stroke_of(qx, qy))
+                            .filter(|&s| s != mine.0 && s != mine.1)
+                            .collect::<Vec<u32>>()
+                    };
+                    if near(a)
+                        && near(b)
+                        && !others(a)
+                            .into_iter()
+                            .chain(others(b))
+                            .any(|s| crossing(x, y, (mine.0, s)) || crossing(x, y, (mine.1, s)))
+                    {
                         continue;
                     }
                     let pick = if touches_other(a, mine) && !touches_other(b, mine) {
@@ -2316,6 +2436,27 @@ mod tests {
             }
             assert_eq!(components4(&out), 1, "{}", picture());
         }
+    }
+
+    #[test]
+    fn a_line_across_tight_rings_is_left_as_pixels() {
+        // 4px おきの同心円を横切る線では、交点が鎖のようにつながって 1 つの分岐になる。
+        // どの線とどの線が続くか決められないので、描き直さず画素のまま写す（描き直すと、
+        // 円が横切る線へ引き寄せられてつぶれる）。
+        let (w, h) = (70usize, 70usize);
+        let mut m = Mask::new(w, h);
+        for r in [4.0f32, 8.0, 12.0, 16.0, 20.0, 24.0] {
+            pen(&mut m, |t| {
+                let a = t * std::f32::consts::TAU;
+                (35.0 + r * a.cos(), 35.0 + r * a.sin())
+            });
+        }
+        for x in 8..63 {
+            m.set(35, x);
+        }
+        let colour = vec![0u16; w * h];
+        let s = strokes_by_colour(&m, &colour);
+        assert_eq!(s.rest.count(), m.count(), "{}", rows(&s.rest));
     }
 
     #[test]
