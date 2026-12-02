@@ -224,8 +224,9 @@ pub struct Labels {
     /// 線の色と、その番号（指定の順）。
     pub lines: Vec<(Rgb, u16)>,
     /// 線を中心線から描き直すとき（#113）：線の色ごとの中心線（`lines` と同じ順）と、
-    /// 描き直す線の画素を下の塗りで埋めた番号の画像（変形はこちらで描き、線は上に描く）。
-    pub redraw: Option<(Strokes, Vec<u16>)>,
+    /// 描き直す線の画素を下の塗りで埋めた番号の画像（変形はこちらで描き、線は上に描く）と、
+    /// 縮めるときに途切れないよう前向きに写す線の番号の画像（瞳のような太い点は除く）。
+    pub redraw: Option<(Strokes, Vec<u16>, Vec<u16>)>,
 }
 
 /// 元の画像（乗算済み）から番号の画像を作る（`_prepare_tp_transform_masks`）。
@@ -331,7 +332,7 @@ fn redraw_lines(
     width: usize,
     height: usize,
     lines: &[(Rgb, u16)],
-) -> (Strokes, Vec<u16>) {
+) -> (Strokes, Vec<u16>, Vec<u16>) {
     let slot: Vec<Option<usize>> = labels
         .iter()
         .map(|&l| lines.iter().position(|&(_, id)| id == l))
@@ -373,7 +374,61 @@ fn redraw_lines(
             *slot = 0;
         }
     }
-    (strokes, fill)
+    let protect = without_thick_lines(&fill, width, height, lines);
+    (strokes, fill, protect)
+}
+
+/// 描き直さずに残った線のうち、太い点（3×3 がすべて線の画素を含むつながり）を
+/// 塗りの番号 0 にした画像。縮めるときに前向きに写すと、太い点は縮まずに残るため
+/// （瞳が白目を潰す）。細い線は途切れないよう前向きに写す。
+fn without_thick_lines(
+    fill: &[u16],
+    width: usize,
+    height: usize,
+    lines: &[(Rgb, u16)],
+) -> Vec<u16> {
+    let is_line = |i: usize| lines.iter().any(|&(_, id)| id == fill[i]);
+    let mut out = fill.to_vec();
+    let mut seen = vec![false; fill.len()];
+    for start in 0..fill.len() {
+        if seen[start] || !is_line(start) {
+            continue;
+        }
+        let mut group = vec![start];
+        seen[start] = true;
+        let mut k = 0;
+        while k < group.len() {
+            let (x, y) = (group[k] % width, group[k] / width);
+            for dy in -1i32..=1 {
+                for dx in -1i32..=1 {
+                    let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                    if nx < 0 || ny < 0 || nx >= width as i32 || ny >= height as i32 {
+                        continue;
+                    }
+                    let j = ny as usize * width + nx as usize;
+                    if !seen[j] && is_line(j) {
+                        seen[j] = true;
+                        group.push(j);
+                    }
+                }
+            }
+            k += 1;
+        }
+        let thick = group.iter().any(|&i| {
+            let (x, y) = (i % width, i / width);
+            x > 0
+                && y > 0
+                && x + 1 < width
+                && y + 1 < height
+                && (0..9).all(|k| is_line((y + k / 3 - 1) * width + x + k % 3 - 1))
+        });
+        if thick {
+            for &i in &group {
+                out[i] = 0;
+            }
+        }
+    }
+    out
 }
 
 /// クオリティ変形で描く範囲（`_tp_transform_bbox`）。外周の外接矩形を 3 画素広げて画像に収める。
@@ -481,7 +536,11 @@ pub fn render_quality(
     };
     // 縮小のときは線を前向きに写して途切れないようにする（`_protect_lines`）。
     if !line_labels.is_empty() && area_scale(&forward, labels.width, labels.height) < 0.999 {
-        let hits = splat_labels(&image, &forward, width, height, &line_labels)?;
+        let protect = LabelImage {
+            labels: labels.redraw.as_ref().map_or(image.labels, |r| &r.2),
+            ..image
+        };
+        let hits = splat_labels(&protect, &forward, width, height, &line_labels)?;
         for (slot, indices) in hits.iter().enumerate() {
             for &index in indices {
                 result[index] = line_labels[slot];
@@ -491,7 +550,7 @@ pub fn render_quality(
     }
     // 線は中心線を写して、元の太さの帯として描く（#113）。
     let drawn: Vec<Mask> = match &labels.redraw {
-        Some((strokes, _)) => {
+        Some((strokes, _, _)) => {
             let (sw, sh) = (labels.width, labels.height);
             let (mask, owner) =
                 strokes.draw_by_colour(|x, y| forward_point(&forward, sw, sh, x, y), width, height);
@@ -584,12 +643,13 @@ fn clear_specks(
         if seen[start] || !free(start, result) || !neighbours(start).any(|j| on_line[j]) {
             continue;
         }
-        // 同じ色の粒を LIMIT + 1 画素まで集める。
+        // 同じ色のつながりを集める。LIMIT を超えても最後までたどる。途中でやめると、
+        // 残りが別の小さな粒に見えて、大きな塗りの一部を塗り替えてしまう。
         let label = result[start];
         let mut group = vec![start];
         seen[start] = true;
         let mut k = 0;
-        while k < group.len() && group.len() <= LIMIT {
+        while k < group.len() {
             for j in neighbours(group[k]) {
                 if !seen[j] && free(j, result) && result[j] == label {
                     seen[j] = true;
@@ -717,7 +777,7 @@ fn area_scale(forward: &ForwardMap, width: usize, height: usize) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::clear_specks;
+    use super::{clear_specks, without_thick_lines};
 
     /// 文字の絵から（`#` は描き直した線、数字は塗りの番号）。
     fn parse(rows: &[&str]) -> (Vec<u16>, Vec<bool>, usize, usize) {
@@ -758,5 +818,39 @@ mod tests {
         };
         assert_eq!(count(2), 0);
         assert_eq!(count(3), 4);
+    }
+
+    #[test]
+    fn a_thick_dot_is_not_protected_when_shrunk_but_a_thin_line_is() {
+        // 9 は線。瞳のような太い点（3×3 がすべて線）は前向きに写さない（0 にする）。
+        // 細い線はそのまま（縮めても途切れないよう前向きに写す）。
+        let (fill, _, w, h) = parse(&[
+            "1111111111111",
+            "1999991111111",
+            "1999991111111",
+            "1999991111111",
+            "1111111111111",
+            "9999999999999",
+            "1111111111111",
+        ]);
+        let out = without_thick_lines(&fill, w, h, &[([0, 0, 0], 9)]);
+        assert!((1..4).all(|y| (1..6).all(|x| out[y * w + x] == 0)));
+        assert!((0..w).all(|x| out[5 * w + x] == 9));
+        assert_eq!(out[0], 1);
+    }
+
+    #[test]
+    fn a_large_fill_along_a_line_is_not_split_into_specks() {
+        // 線に沿った細長い 1（20 画素）は粒ではない。13 画素目で数えるのをやめると、
+        // 残りの 7 画素が別の粒に見えて 2 に塗り替わってしまう。
+        let (mut labels, line, w, h) = parse(&[
+            "####################",
+            "11111111111111111111",
+            "22222222222222222222",
+            "22222222222222222222",
+        ]);
+        let before = labels.clone();
+        clear_specks(&mut labels, &line, &[], w, h);
+        assert_eq!(labels, before);
     }
 }

@@ -76,7 +76,9 @@ impl Strokes {
         let mut centre_distance = vec![f32::INFINITY; width * height];
         let mut owner = vec![0u16; width * height];
         let mut by_minor = vec![false; width * height];
-        for stroke in &self.strokes {
+        let mut stroke_at = vec![u32::MAX; width * height];
+        let mut ends = vec![[(f32::NAN, f32::NAN); 2]; self.strokes.len()];
+        for (id, stroke) in self.strokes.iter().enumerate() {
             let mapped: Option<Vec<(f32, f32)>> = stroke
                 .points
                 .iter()
@@ -87,20 +89,66 @@ impl Strokes {
                 })
                 .collect();
             if let Some(points) = mapped {
+                if let (Some(&a), Some(&b)) = (points.first(), points.last()) {
+                    ends[id] = [a, b];
+                }
+                let widths = shrunk_widths(stroke, &points, &map);
                 draw_band(
                     &points,
-                    &stroke.widths,
+                    &widths,
                     &stroke.colours,
                     &mut out,
                     &mut centre_distance,
                     &mut owner,
-                    (stroke.minor, &mut by_minor),
+                    (stroke.minor, id as u32, &mut by_minor, &mut stroke_at),
                 );
             }
         }
-        join_corners(&mut out, &centre_distance, &mut owner);
+        join_corners(&mut out, &centre_distance, &mut owner, (&stroke_at, &ends));
         (out, owner)
     }
+}
+
+/// 縮める変形では、線の幅も線を横切る向きの縮み方に合わせて細くする（瞳のような
+/// 太い点が、元の太さのまま白目を潰さないように）。1 画素より細くはしない。
+/// 広げる変形では元の太さのままにする。
+fn shrunk_widths(
+    stroke: &Stroke,
+    mapped: &[(f32, f32)],
+    map: &impl Fn(f64, f64) -> Option<(f64, f64)>,
+) -> Vec<f32> {
+    let n = stroke.points.len();
+    (0..n)
+        .map(|i| {
+            let w = stroke.widths[i];
+            let (a, b) = (
+                stroke.points[i.saturating_sub(1)],
+                stroke.points[(i + 1).min(n - 1)],
+            );
+            let (tx, ty) = (b.0 - a.0, b.1 - a.1);
+            let length = tx.hypot(ty);
+            // 点だけの線は、横と縦の縮み方の小さい方に合わせる。
+            let normals: Vec<(f32, f32)> = if length > 0.0 {
+                vec![(-ty / length, tx / length)]
+            } else {
+                vec![(1.0, 0.0), (0.0, 1.0)]
+            };
+            let p = stroke.points[i];
+            let scale = normals
+                .iter()
+                .filter_map(|&(nx, ny)| {
+                    let q = map(f64::from(p.0 + nx), f64::from(p.1 + ny))?;
+                    let d = (q.0 as f32 - mapped[i].0).hypot(q.1 as f32 - mapped[i].1);
+                    d.is_finite().then_some(d)
+                })
+                .fold(f32::INFINITY, f32::min);
+            if scale < 1.0 {
+                (w * scale).max(w.min(1.0))
+            } else {
+                w
+            }
+        })
+        .collect()
 }
 
 /// 線のマスクを中心線に分ける（1色の線）。
@@ -382,20 +430,30 @@ fn straighten_junctions(
         }
         i
     }
-    let mut cells: HashMap<P, Vec<usize>> = HashMap::new();
-    for (i, &(x, y)) in nodes.iter().enumerate() {
-        cells
-            .entry((x.div_euclid(GATHER), y.div_euclid(GATHER)))
-            .or_default()
-            .push(i);
-    }
-    for (i, &(x, y)) in nodes.iter().enumerate() {
-        let (cx, cy) = (x.div_euclid(GATHER), y.div_euclid(GATHER));
-        for dy in -1..=1 {
-            for dx in -1..=1 {
-                for &j in cells.get(&(cx + dx, cy + dy)).into_iter().flatten() {
-                    let (u, v) = nodes[j];
-                    if j > i && (u - x).abs().max((v - y).abs()) <= GATHER {
+    // 中心線をたどって GATHER 画素以内にある分岐点どうしをまとめる。まっすぐな距離で
+    // まとめると、細いすき間（指のあいだなど）をはさんだ別の線の分岐までひとつになり、
+    // すき間をまたいで線がつながってしまう。
+    let index_of: HashMap<P, usize> = nodes.iter().enumerate().map(|(i, &p)| (p, i)).collect();
+    for (i, &start) in nodes.iter().enumerate() {
+        let mut seen: HashMap<P, i32> = HashMap::from([(start, 0)]);
+        let mut queue = std::collections::VecDeque::from([start]);
+        while let Some((x, y)) = queue.pop_front() {
+            let depth = seen[&(x, y)];
+            if depth >= GATHER {
+                continue;
+            }
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    let q = (x + dx, y + dy);
+                    if (dx, dy) == (0, 0)
+                        || !skeleton.at(q.1 as isize, q.0 as isize)
+                        || seen.contains_key(&q)
+                    {
+                        continue;
+                    }
+                    seen.insert(q, depth + 1);
+                    queue.push_back(q);
+                    if let Some(&j) = index_of.get(&q) {
                         let (a, b) = (root(&mut group, i), root(&mut group, j));
                         group[a] = b;
                     }
@@ -481,6 +539,28 @@ fn straighten_junctions(
                     .collect()
             };
             let point = near[0];
+            // 切り取った中心線のうち、交点の中心から少し離れていて、墨溜まりで太く測れて
+            // いない点も、向きを測るのに使う。交点のすぐ先で曲がる短い線（指の関節と指の股の
+            // あいだの輪郭など）は、切ったあとに曲がった先しか残らず、向きを測り違える。
+            let near: Vec<(f32, f32)> = {
+                let own = piece.stroke.widths.clone();
+                let mut sorted = own;
+                sorted.sort_by(f32::total_cmp);
+                let typical = sorted[sorted.len() / 2];
+                let centre = centre_of(c);
+                let mut cut: Vec<(f32, f32)> = removed[side]
+                    .iter()
+                    .filter(|&&(q, w)| {
+                        w <= typical * 1.5 + 0.5 && (q.0 - centre.0).hypot(q.1 - centre.1) > 1.5
+                    })
+                    .map(|&(q, _)| q)
+                    .collect();
+                if !at_start {
+                    cut.reverse();
+                }
+                cut.extend(near);
+                cut
+            };
             let (_, mut dir) = fit_line(&near);
             let far = near[near.len() - 1];
             if (far.0 - point.0) * dir.0 + (far.1 - point.1) * dir.1 < 0.0 {
@@ -1142,7 +1222,7 @@ fn draw_band(
     out: &mut Mask,
     centre_distance: &mut [f32],
     owner: &mut [u16],
-    (minor, by_minor): (bool, &mut [bool]),
+    (minor, id, by_minor, stroke_at): (bool, u32, &mut [bool], &mut [u32]),
 ) {
     let n = points.len();
     if n == 0 {
@@ -1164,6 +1244,7 @@ fn draw_band(
                 centre_distance[i] = d;
                 owner[i] = c;
                 by_minor[i] = minor;
+                stroke_at[i] = id;
             }
         }
     };
@@ -1238,8 +1319,26 @@ fn draw_band(
     }
 }
 
-/// 角だけで接する所へ1画素足し、上下左右でつなぐ。足すのは中心線に近い方。
-fn join_corners(out: &mut Mask, centre_distance: &[f32], owner: &mut [u16]) {
+/// 写した先の線の両端。
+type Ends = [(f32, f32); 2];
+
+/// 角だけで接する所へ1画素足し、上下左右でつなぐ。足すのは中心線に近い方。ただし
+/// そちらがほかの線に上下左右で接し、もう一方は接しないなら、もう一方に足す（縮めて
+/// 間の詰まった斜めの平行線が、隙間を残したままつながるように）。別の線どうしが線の途中で
+/// 角だけ接する所（交わる所ではない）は、つながない（つなぐと平行線の隙間が塞がる）。
+fn join_corners(
+    out: &mut Mask,
+    centre_distance: &[f32],
+    owner: &mut [u16],
+    (stroke_at, ends): (&[u32], &[Ends]),
+) {
+    const END: f32 = 2.5;
+    let near_end = |x: isize, y: isize, s: u32| {
+        ends.get(s as usize).is_some_and(|e| {
+            e.iter()
+                .any(|p| (p.0 - x as f32).hypot(p.1 - y as f32) <= END)
+        })
+    };
     let (width, height) = (out.width as isize, out.height as isize);
     let distance = |x: isize, y: isize| {
         if x >= 0 && y >= 0 && x < width && y < height {
@@ -1247,6 +1346,23 @@ fn join_corners(out: &mut Mask, centre_distance: &[f32], owner: &mut [u16]) {
         } else {
             f32::INFINITY
         }
+    };
+    let stroke_of = |x: isize, y: isize| {
+        if x >= 0 && y >= 0 && x < width && y < height {
+            stroke_at[y as usize * width as usize + x as usize]
+        } else {
+            u32::MAX
+        }
+    };
+    // `p` の上下左右に、角でつなぐ2つの画素の線（`mine`）でない線の画素があるか。
+    let touches_other = |(x, y): (isize, isize), mine: (u32, u32)| {
+        [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dy)| {
+            let (qx, qy) = (x + dx, y + dy);
+            out.at(qy, qx) && {
+                let s = stroke_of(qx, qy);
+                s != mine.0 && s != mine.1
+            }
+        })
     };
     let mut add = Vec::new();
     for y in 0..height {
@@ -1258,11 +1374,34 @@ fn join_corners(out: &mut Mask, centre_distance: &[f32], owner: &mut [u16]) {
                 let (nx, ny) = (x + dx, y + 1);
                 if out.at(ny, nx) && !out.at(y, nx) && !out.at(ny, x) {
                     let from = owner[y as usize * width as usize + x as usize];
-                    if distance(x, ny) < distance(nx, y) {
-                        add.push((x, ny, from));
-                    } else {
-                        add.push((nx, y, from));
+                    let mine = (stroke_of(x, y), stroke_of(nx, ny));
+                    if mine.0 != mine.1 && !near_end(x, y, mine.0) && !near_end(nx, ny, mine.1) {
+                        continue;
                     }
+                    let (a, b) = if distance(x, ny) < distance(nx, y) {
+                        ((x, ny), (nx, y))
+                    } else {
+                        ((nx, y), (x, ny))
+                    };
+                    let near = |(px, py): (isize, isize)| {
+                        (-1..=1).any(|dy| {
+                            (-1..=1).any(|dx| {
+                                out.at(py + dy, px + dx) && {
+                                    let s = stroke_of(px + dx, py + dy);
+                                    s != mine.0 && s != mine.1
+                                }
+                            })
+                        })
+                    };
+                    if near(a) && near(b) {
+                        continue;
+                    }
+                    let pick = if touches_other(a, mine) && !touches_other(b, mine) {
+                        b
+                    } else {
+                        a
+                    };
+                    add.push((pick.0, pick.1, from));
                 }
             }
         }
@@ -1349,6 +1488,104 @@ mod tests {
             .count();
         assert!(differ * 5 <= m.count(), "{}\n\n{}", rows(&m), rows(&out));
         assert_eq!(components4(&out), 1, "{}", rows(&out));
+    }
+
+    #[test]
+    fn a_thick_line_gets_thinner_when_shrunk_but_a_thin_line_stays() {
+        // 4px の太い横線と 1px の横線を半分に縮めて描き直す。太い線は 2px ほどになり
+        // （瞳のような太い点が元の太さで残らない）、1px の線は途切れずに残る。
+        let mut m = Mask::new(60, 60);
+        for x in 10..50 {
+            for y in 14..18 {
+                m.values[y * 60 + x] = true;
+            }
+            m.values[40 * 60 + x] = true;
+        }
+        let s = strokes(&m);
+        let half = |x: f64, y: f64| Some((30.0 + (x - 30.0) * 0.5, 30.0 + (y - 30.0) * 0.5));
+        let out = s.draw(half, 60, 60);
+        for x in 22..38 {
+            let thick = (0..30).filter(|&y| out.values[y * 60 + x]).count();
+            assert!((1..=2).contains(&thick), "x {x}: {thick}\n{}", rows(&out));
+            let thin = (30..60).filter(|&y| out.values[y * 60 + x]).count();
+            assert_eq!(thin, 1, "x {x}\n{}", rows(&out));
+        }
+    }
+
+    #[test]
+    fn close_diagonal_lines_keep_a_gap_when_squashed() {
+        // 縦に 5px 間隔の 45° の線（上下左右でつないだ階段）を 0.45 倍に縮めて描き直す。
+        // 間隔は 2.25px ほどになるが、列ごとに線の間に隙間が残る。
+        let a = line(60, 60, (8.0, 6.0), (50.0, 48.0), 0.75);
+        let b = line(60, 60, (8.0, 11.0), (50.0, 53.0), 0.75);
+        let m = a.zip(&b, |p, q| p || q);
+        let s = strokes(&m);
+        assert_eq!(s.rest.count(), 0, "{}", rows(&m));
+        let shrink = |x: f64, y: f64| Some((30.0 + (x - 30.0) * 0.45, 30.0 + (y - 30.0) * 0.45));
+        let out = s.draw(shrink, 60, 60);
+        let mut merged = 0;
+        for x in 24..36 {
+            let on: Vec<usize> = (0..60).filter(|&y| out.values[y * 60 + x]).collect();
+            assert!(!on.is_empty(), "x {x}\n{}", rows(&out));
+            if on[on.len() - 1] - on[0] + 1 == on.len() {
+                merged += 1;
+            }
+        }
+        // 直す前は 12 列のうち 9 列で隙間が無かった。
+        assert!(merged <= 3, "{merged}\n{}", rows(&out));
+    }
+
+    #[test]
+    fn joint_lines_on_either_side_of_a_narrow_gap_stay_apart() {
+        // 指の間のように 3px あけて並ぶ 2 本の縦線に、外側から関節の横線が少しずれた高さで
+        // 当たる。2 つの交点は近いが線の上ではつながっていないので、別々の交点として描き、
+        // 横線が間の隙間へ引っぱられたり、隙間を横切ったりしない。
+        let mut m = Mask::new(60, 50);
+        for y in 4..46 {
+            m.values[y * 60 + 26] = true;
+            m.values[y * 60 + 30] = true;
+            m.values[y * 60 + 8] = true;
+            m.values[y * 60 + 50] = true;
+        }
+        for x in 8..=26 {
+            m.values[22 * 60 + x] = true;
+        }
+        for x in 30..=50 {
+            m.values[24 * 60 + x] = true;
+        }
+        let s = strokes(&m);
+        let (c, sn) = (33f64.to_radians().cos(), 33f64.to_radians().sin());
+        let rotate = |x: f64, y: f64| {
+            let (dx, dy) = (x - 28.0, y - 24.0);
+            Some((30.0 + dx * c - dy * sn, 25.0 + dx * sn + dy * c))
+        };
+        let out = s.draw(rotate, 60, 50);
+        // 左の2本と横線、右の2本と横線は、元どおり別々のかたまり（8 近傍）のまま。
+        let mut seen = vec![false; 60 * 50];
+        let mut parts = 0;
+        for start in 0..60 * 50 {
+            if !out.values[start] || seen[start] {
+                continue;
+            }
+            parts += 1;
+            let mut stack = vec![start];
+            seen[start] = true;
+            while let Some(i) = stack.pop() {
+                let (x, y) = ((i % 60) as isize, (i / 60) as isize);
+                for dy in -1..=1 {
+                    for dx in -1..=1 {
+                        if out.at(y + dy, x + dx) {
+                            let j = (y + dy) as usize * 60 + (x + dx) as usize;
+                            if !seen[j] {
+                                seen[j] = true;
+                                stack.push(j);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(parts, 2, "{}", rows(&out));
     }
 
     #[test]
