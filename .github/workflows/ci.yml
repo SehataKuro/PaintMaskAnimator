@@ -19,9 +19,15 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # Qt 版（Python）のテストは 1 回で 15〜20 分かかり、5 つ並べて回す。
-  # Tauri 版（app/）と文書だけを変えた PR では Qt 版の動きは変わらないので、
-  # その 5 つを省く。main への push では毎回すべて回す。
+  # Qt 版（Python）のテストは 1 回で 15〜20 分かかる。Qt 版は 0.8.0 で止めて
+  # あり（0.9.0 で Tauri へ移る）、PR のたびに全部を回すと待ち時間のほとんどが
+  # 出荷しないものの確認になる。そこで PR では変更に応じて回す量を決める。
+  #   none: Tauri 版（app/）と文書だけの変更。Qt 版のテストを省く。
+  #   core: それに加えて native/ だけの変更。Rust のコアを Python から確かめる
+  #         テストだけを回す（旧実装との比べ合わせを含む。数分）。
+  #   full: それ以外（Qt 版・テスト・CI 自体の変更）。test ジョブで全部を回す。
+  # main への push では毎回 full で、OS と Python の版の組み合わせ
+  # （portability）も回す。portability は PR では回さない。
   # 必須のチェックは設けていないので、省いたジョブ（skipped）でマージは止まらない。
   changes:
     runs-on: ubuntu-latest
@@ -39,18 +45,22 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
-            echo "python=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "python=full" >> "$GITHUB_OUTPUT"; exit 0
           fi
           # Qt 版に関わらないと言い切れる場所だけを並べる。それ以外が 1 つでも
           # 変わっていれば回す（README は版の印を test で確かめるので回す側）。
           others=$(git diff --name-only "$BASE...$HEAD" \
             | grep -vE '^(app/|docs/|CHANGELOG\.md$|packaging/windows/pman_thumbnail/)' || true)
-          if [ -n "$others" ]; then
-            echo "Qt 版のテストを回す。関わる変更："; echo "$others"
-            echo "python=true" >> "$GITHUB_OUTPUT"
-          else
+          beyond_native=$(echo "$others" | grep -vE '^native/' || true)
+          if [ -z "$others" ]; then
             echo "Tauri 版と文書だけの変更なので、Qt 版のテストを省く。"
-            echo "python=false" >> "$GITHUB_OUTPUT"
+            echo "python=none" >> "$GITHUB_OUTPUT"
+          elif [ -z "$beyond_native" ]; then
+            echo "native/ だけの変更なので、コアを確かめるテストだけを回す。"
+            echo "python=core" >> "$GITHUB_OUTPUT"
+          else
+            echo "Qt 版のテストを全部回す。関わる変更："; echo "$beyond_native"
+            echo "python=full" >> "$GITHUB_OUTPUT"
           fi
 
   # The native extension's own test suite. Previously nothing in CI ran it, so
@@ -176,9 +186,9 @@ jobs:
   # macOS run of the code is the release build itself.
   # Lint/typecheck/coverage/site generation stay in the `test` job below so
   # this one only answers "does it run there?".
+  # Qt 版はもう変えないので、PR では回さない（main への push と手動実行だけ）。
   portability:
-    needs: changes
-    if: needs.changes.outputs.python == 'true'
+    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -212,12 +222,13 @@ jobs:
 
   test:
     needs: changes
-    if: needs.changes.outputs.python == 'true'
+    if: needs.changes.outputs.python != 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONIOENCODING: utf-8
+      MODE: ${{ needs.changes.outputs.python }}
     steps:
       - uses: actions/checkout@v4
 
@@ -232,7 +243,20 @@ jobs:
       - name: Check README version badges
         run: python scripts/check_version.py
 
+      # core: ネイティブ拡張（pma_native）を直接読み込むテストのファイルだけを
+      # 回す。名前の一覧は持たず中身で選ぶので、新しく足したテストも拾われる。
+      # Qt 版の画面を通してだけコアに触れるテストは入らない。それらは main への
+      # push で回る。全体の一部しか回さないので、カバレッジは測らない。
+      - name: Run tests (core only)
+        if: env.MODE == 'core'
+        shell: bash
+        run: |
+          files=$(grep -lE 'pma_native|import native|\.native\b|_native\b' tests/test_*.py)
+          echo "$files" | wc -l
+          python scripts/run_tests.py -q $files
+
       - name: Run tests
+        if: env.MODE == 'full'
         run: >
           python scripts/run_tests.py -q
           --cov=paintmaskanimator --cov-report=term-missing --cov-report=xml
@@ -242,7 +266,7 @@ jobs:
       # coverage.xml used to be uploaded as an artifact nothing ever read.
       # The number is worth seeing on the run itself instead.
       - name: Report coverage
-        if: always()
+        if: always() && env.MODE == 'full'
         run: python scripts/coverage_summary.py coverage.xml
 
       # pages.yml puts this at coverage/ on the release site. It rebuilds that
@@ -257,13 +281,16 @@ jobs:
           include-hidden-files: true
           retention-days: 90
 
+      # 機能の対応表はカバレッジの結果から作るので、全部を回したときだけ作る。
       - uses: actions/setup-node@v4
+        if: env.MODE == 'full'
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: progress-site/package-lock.json
 
       - name: Generate feature verification map
+        if: env.MODE == 'full'
         working-directory: progress-site
         env:
           # Served from the GitHub Pages project site; see pages.yml.
@@ -275,6 +302,7 @@ jobs:
           npm run export-site
 
       - name: Upload feature map artifact
+        if: env.MODE == 'full'
         uses: actions/upload-artifact@v4
         with:
           name: feature-map-${{ github.sha }}
