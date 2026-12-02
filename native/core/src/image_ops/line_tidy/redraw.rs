@@ -482,6 +482,8 @@ fn straighten_junctions(
     // 分岐のまわりの中心線を切る。
     let mut arms: HashMap<usize, Vec<Arm>> = HashMap::new();
     let mut keep = vec![true; pieces.len()];
+    // 2 つの分岐をつなぐ線のうち、色が混じったもの（分岐の番号の組）。
+    let mut mixed: Vec<(usize, [usize; 2])> = Vec::new();
     for (index, piece) in pieces.iter_mut().enumerate() {
         let mut sorted = piece.stroke.widths.clone();
         sorted.sort_by(f32::total_cmp);
@@ -527,6 +529,16 @@ fn straighten_junctions(
             // 分岐の向こう側の同じ線と組にならず、ほかの線（輪郭に当たる色トレス線など）が
             // この線をまたいで描かれる。
             let n = piece.stroke.points.len();
+            if let [Some(a), Some(b)] = cut {
+                if piece
+                    .stroke
+                    .colours
+                    .iter()
+                    .any(|&c| c != piece.stroke.colours[0])
+                {
+                    mixed.push((index, [a, b]));
+                }
+            }
             for (side, c) in cut.iter().enumerate() {
                 let Some(c) = *c else { continue };
                 let at_start = side == 0;
@@ -564,6 +576,16 @@ fn straighten_junctions(
         piece.stroke.widths = piece.stroke.widths[lo..hi].to_vec();
         piece.stroke.colours = piece.stroke.colours[lo..hi].to_vec();
         let n = hi - lo;
+        if let [Some(a), Some(b)] = cut {
+            if piece
+                .stroke
+                .colours
+                .iter()
+                .any(|&c| c != piece.stroke.colours[0])
+            {
+                mixed.push((index, [a, b]));
+            }
+        }
         for (side, c) in cut.iter().enumerate() {
             let Some(c) = *c else { continue };
             let at_start = side == 0;
@@ -625,6 +647,43 @@ fn straighten_junctions(
                 dir,
                 width,
             });
+        }
+    }
+
+    // 2 つの分岐をつなぐ線の色が混じっていたら、両端の分岐の両方に集まる色（この線のほかの
+    // 線で）のうち、この線にある色がひとつなら、その色にする（両端の分岐を通る線の色）。
+    // 輪郭に沿って色トレス線の先が重なった所（もみあげ）で、輪郭のその区間が色トレス線の
+    // 色にならない。
+    for (index, ends) in mixed {
+        let around = |c: usize| -> Vec<u16> {
+            arms.get(&c)
+                .map(|list| {
+                    list.iter()
+                        .filter(|a| a.piece != index)
+                        .map(|a| a.colour)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let (first, second) = (around(ends[0]), around(ends[1]));
+        let mut shared: Vec<u16> = pieces[index]
+            .stroke
+            .colours
+            .iter()
+            .copied()
+            .filter(|c| first.contains(c) && second.contains(c))
+            .collect();
+        shared.sort_unstable();
+        shared.dedup();
+        if let [only] = shared[..] {
+            pieces[index].stroke.colours.fill(only);
+            for c in ends {
+                for arm in arms.get_mut(&c).into_iter().flatten() {
+                    if arm.piece == index {
+                        arm.colour = only;
+                    }
+                }
+            }
         }
     }
 
@@ -1796,6 +1855,109 @@ mod tests {
                 })
                 .collect();
             assert_eq!(after, 1, "scale {k}\n{picture}");
+        }
+    }
+
+    #[test]
+    fn a_colour_line_running_into_an_outline_does_not_colour_the_outline() {
+        // 顔の右のもみあげ（元の絵から切り取り）。前髪の影の赤い線が、顔の輪郭の黒い線に
+        // 沿って数画素下りてから止まり、先の 2 画素は輪郭の上に重なっている。輪郭は髪の下の
+        // 端との交点から耳の付け根の交点まで続く。写しても、輪郭のその区間は黒いまま
+        // （赤い線の色にならない）。
+        let art = [
+            ".......##..........##...........",
+            "........#...........#...........",
+            "........#...........##..........",
+            "........##...........#..........",
+            ".........#...........#..........",
+            ".........##..........##.........",
+            "..........#...........#.........",
+            "..........##..........#.........",
+            "...........#..........##........",
+            "...........##..........#........",
+            "...........##..........#........",
+            "..........####.........#........",
+            ".........##..##........##.......",
+            "........##....#.........#.......",
+            "......###.....##........#.......",
+            "#....##........#........#.......",
+            "##..##.........##.......#.......",
+            ".####...........##......#.......",
+            "..##.......rr...##......#.......",
+            "..........rrrr..###.....#.......",
+            ".........rr..rr..###....#.......",
+            "........rr....r..#.##...#.......",
+            "......rrr.....rr.#..##..#.......",
+            "r....rr........r.#...##.#.......",
+            "rr..rr.........rr#....###.......",
+            ".rrrr...........rr#.............",
+            "..rr.............r#.............",
+            ".................rr.............",
+            "..................r.............",
+            "..................#.............",
+            "###...............#.............",
+            "#####.............#.............",
+            "...###............#.............",
+            "..................#.............",
+            "..................#.............",
+            "..................###...........",
+            "..................#.###.........",
+            "##................#...##........",
+            ".###..............#....##.......",
+            "...#.............##.....##......",
+            "...##............#.......##.....",
+            "....#............#........#.....",
+            "....#............#........#.....",
+            "....#............#........#.....",
+            "...##............#........#.....",
+            "..##............##.......##.....",
+            ".##.............#.......##......",
+            "##..............#......##.......",
+        ];
+        let (w, h) = (art[0].len(), art.len());
+        let m = Mask::from_values(
+            w,
+            h,
+            art.iter()
+                .flat_map(|r| r.chars().map(|c| c != '.'))
+                .collect(),
+        );
+        let colour: Vec<u16> = art
+            .iter()
+            .flat_map(|r| r.chars().map(|c| u16::from(c == 'r')))
+            .collect();
+        let s = strokes_by_colour(&m, &colour);
+        for k in [1.0f64, 1.25] {
+            let (ow, oh) = ((w as f64 * k) as usize + 2, (h as f64 * k) as usize + 2);
+            let (out, owner) = s.draw_by_colour(|x, y| Some((x * k + 1.0, y * k + 1.0)), ow, oh);
+            let picture: String = (0..oh)
+                .map(|y| {
+                    (0..ow)
+                        .map(|x| {
+                            let i = y * ow + x;
+                            if !out.values[i] {
+                                '.'
+                            } else if owner[i] == 0 {
+                                '#'
+                            } else {
+                                'r'
+                            }
+                        })
+                        .collect::<String>()
+                        + "\n"
+                })
+                .collect();
+            // 赤い線は輪郭に届く所（元の絵で y = 25 より上）で止まる。その下の輪郭は黒。
+            let below = (0..oh)
+                .flat_map(|y| (0..ow).map(move |x| (x, y)))
+                .filter(|&(x, y)| {
+                    out.values[y * ow + x]
+                        && owner[y * ow + x] == 1
+                        && x as f64 >= 14.0 * k
+                        && y as f64 >= 26.0 * k + 1.0
+                })
+                .count();
+            assert_eq!(below, 0, "scale {k}\n{picture}");
         }
     }
 
