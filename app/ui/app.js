@@ -37,6 +37,7 @@ import { initShell } from "./shell.js";
 import { createHistoryPanel } from "./history_panel.js";
 import { createCanvasView } from "./canvas_view.js"; // 【キャンバスの見え方】下のバー（canvas_view.js）
 import { createSubviewPanel } from "./subview.js"; // 【Group C】サブビュー。
+import { installErrorReporting } from "./error_report.js"; // 思わぬエラーの知らせ（crash.log）。
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -575,7 +576,10 @@ async function main() {
   if (info.tools_selftest) await runToolsSelftest({ shell, canvas, viewer }); // 【オニオン】右ドラッグの確認に canvas・viewer
 }
 
+installErrorReporting();
+
 main().catch((e) => {
   statusLine.textContent = tr("起動できなかった：{error}", { error: e });
   invoke("report", { line: `起動できなかった：${e}` });
+  invoke("report_ui_error", { message: `起動できなかった：${e}`, stack: e?.stack ?? "" }).catch(() => {});
 });
