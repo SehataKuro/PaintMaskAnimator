@@ -27,6 +27,7 @@ mod imports_clip; // CLIP STUDIO アニメーションの読み込み（imports_
                   // 【読み込み・編集：Group B】カットフォルダー・読み込んだレイヤーの2値化と再変換
                   // （imports_layer.rs）、キャンバスサイズ・初期状態・線整え（edit_ops.rs）。
 mod edit_ops;
+mod error_log; // 思わぬエラーの記録と知らせ（crash.log）。
 mod imports_layer;
 mod paint_ops;
 mod pen;
@@ -380,6 +381,8 @@ fn main() {
         // 読み込み（imports.rs）の途中の状態。
         .manage::<imports::ImportsShared>(Default::default())
         .setup(move |app| {
+            // 思わぬエラーを記録する（error_log.rs）。ほかの準備より先に。
+            error_log::install(app.handle());
             setup_shell(app, sample)?;
             open_main_window(app)?;
             pen::install(app.handle());
@@ -391,6 +394,9 @@ fn main() {
         .on_menu_event(|app, event| menu::on_event(app, event.id().as_ref()))
         .invoke_handler(tauri::generate_handler![
             startup,
+            error_log::report_ui_error,
+            error_log::error_log_pending,
+            error_log::error_log_seen,
             file_open::file_open_take,
             pen_selftest_step,
             canvas_size,

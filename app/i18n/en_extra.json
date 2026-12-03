@@ -256,6 +256,7 @@
   "別の窓に出す": "Move to a separate window",
   "削除する列が不正です": "the layer to delete is invalid",
   "削除後の選択列が不正です": "the layer to select after deletion is invalid",
+  "前回、エラーで終わりました。": "The app ended with an error last time.",
   "前後の表示をリセット": "Reset both sides",
   "加算（発光）": "Add (Glow)",
   "区画のずれが大きすぎます": "the tiles are too far out of alignment",
