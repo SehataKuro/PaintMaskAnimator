@@ -59,7 +59,7 @@ impl BandOptions {
     }
 }
 
-type P = (i32, i32);
+pub(super) type P = (i32, i32);
 
 struct Grid<'a> {
     mask: &'a Mask,
@@ -579,7 +579,7 @@ fn junctions(
 }
 
 /// 点の並びに、いちばん合う直線（平均の点と向き）。
-fn fit_line(points: &[(f32, f32)]) -> ((f32, f32), (f32, f32)) {
+pub(super) fn fit_line(points: &[(f32, f32)]) -> ((f32, f32), (f32, f32)) {
     let n = points.len().max(1) as f32;
     let mean = (
         points.iter().map(|p| p.0).sum::<f32>() / n,
@@ -742,7 +742,7 @@ fn specks(mask: &Mask, limit: usize) -> Mask {
 }
 
 /// 線に囲まれた、上下左右でつながった `limit` 画素以下の穴を埋める。
-fn fill_holes(mask: &Mask, limit: usize) -> Mask {
+pub(super) fn fill_holes(mask: &Mask, limit: usize) -> Mask {
     let (width, height) = (mask.width, mask.height);
     let mut out = mask.clone();
     let mut seen = vec![false; width * height];
@@ -782,7 +782,19 @@ fn fill_holes(mask: &Mask, limit: usize) -> Mask {
 }
 
 /// Zhang–Suen の細線化のあと、L 字の角の 1 画素を落として 8 近傍で1本にする。
-fn thin(mask: &Mask) -> Mask {
+pub(super) fn thin(mask: &Mask) -> Mask {
+    thin_with(mask, false)
+}
+
+/// [`thin`] と同じだが、線の端（隣が 2 つで、その 2 つが隣り合う画素）を残す。45° の
+/// 階段の 1px の線は、端の画素がこの形なので、ふつうの細線化では端から全部消えてしまう。
+/// 変形の描き直し（ベタを除いた線だけを細線化する）で使う。線整えはベタも細線化するので、
+/// ベタに穴が開かないよう、これまでどおり [`thin`] を使う。
+pub(super) fn thin_keeping_ends(mask: &Mask) -> Mask {
+    thin_with(mask, true)
+}
+
+fn thin_with(mask: &Mask, keep_ends: bool) -> Mask {
     let mut m = mask.clone();
     let (width, height) = (m.width as i32, m.height as i32);
     let ring = |m: &Mask, x: i32, y: i32| -> [bool; 8] {
@@ -811,6 +823,11 @@ fn thin(mask: &Mask) -> Mask {
                     if a != 1 {
                         continue;
                     }
+                    // 隣が 2 つで、その 2 つが隣り合う画素は線の端（45° の階段の線の端など）。
+                    // 消すと次の画素がまた同じ形の端になり、線が端から全部消えてしまう。
+                    if keep_ends && b == 2 && (0..8).any(|k| r[k] && r[(k + 1) % 8]) {
+                        continue;
+                    }
                     let (n, e, s, w) = (r[0], r[2], r[4], r[6]);
                     let ok = if step == 0 {
                         !(e && s && (n || w))
@@ -831,12 +848,23 @@ fn thin(mask: &Mask) -> Mask {
             break;
         }
     }
-    slim(m)
+    slim_with(m, keep_ends)
 }
 
 /// 2つ以上の隣を持ち、消しても隣どうしがつながったままの画素（L 字の角・3画素の三角）を
 /// 落とす。8 近傍で1本の線にする。
-fn slim(mut m: Mask) -> Mask {
+pub(super) fn slim(m: Mask) -> Mask {
+    slim_with(m, false)
+}
+
+/// [`slim`] と同じだが、線の端（隣が 2 つだけの画素）を残す。1 画素ずつ順に落とすので、
+/// 45° の階段の線は端の画素を落とすと次の画素がまた同じ形の端になり、線が端から全部
+/// 消えてしまう。変形の描き直しで使う（線整えはこれまでどおり [`slim`]）。
+pub(super) fn slim_keeping_ends(m: Mask) -> Mask {
+    slim_with(m, true)
+}
+
+fn slim_with(mut m: Mask, keep_ends: bool) -> Mask {
     let (width, height) = (m.width as i32, m.height as i32);
     let ring = |m: &Mask, x: i32, y: i32| -> [bool; 8] {
         let mut r = [false; 8];
@@ -853,10 +881,28 @@ fn slim(mut m: Mask) -> Mask {
                     continue;
                 }
                 let r = ring(&m, x, y);
-                if r.iter().filter(|&&v| v).count() < 2 {
+                let count = r.iter().filter(|&&v| v).count();
+                if count < 2 {
                     continue;
                 }
                 if ring_groups(&r) == 1 {
+                    // 線の端（隣が 2 つ）を落とすと、隣がまた同じ形の端になって次々に落ち、
+                    // 45° の階段の線は全部消える。そうなる端は残す（曲線の角の出っぱりは、
+                    // 落としても隣が端にならないので落とす）。
+                    if keep_ends && count == 2 {
+                        m.values[y as usize * m.width + x as usize] = false;
+                        let chain = RING.iter().zip(r).any(|(&(dx, dy), on)| {
+                            if !on {
+                                return false;
+                            }
+                            let n = ring(&m, x + dx, y + dy);
+                            n.iter().filter(|&&v| v).count() == 2 && ring_groups(&n) == 1
+                        });
+                        m.values[y as usize * m.width + x as usize] = true;
+                        if chain {
+                            continue;
+                        }
+                    }
                     m.values[y as usize * m.width + x as usize] = false;
                     changed = true;
                 }
@@ -870,7 +916,7 @@ fn slim(mut m: Mask) -> Mask {
 }
 
 /// 分岐から出た `limit` 画素以下の短い枝（ふちのでこぼこから出たもの）を落とす。
-fn prune(mut skeleton: Mask, limit: usize) -> Mask {
+pub(super) fn prune(mut skeleton: Mask, limit: usize) -> Mask {
     let degree = |m: &Mask, (x, y): P| {
         RING.iter()
             .filter(|(dx, dy)| m.at((y + dy) as isize, (x + dx) as isize))
@@ -922,13 +968,13 @@ fn prune(mut skeleton: Mask, limit: usize) -> Mask {
     skeleton
 }
 
-struct Path {
-    points: Vec<P>,
-    closed: bool,
+pub(super) struct Path {
+    pub(super) points: Vec<P>,
+    pub(super) closed: bool,
 }
 
 /// 中心線を、端・分岐で区切った道にたどる。
-fn trace(skeleton: &Mask) -> Vec<Path> {
+pub(super) fn trace(skeleton: &Mask) -> Vec<Path> {
     let grid = Grid { mask: skeleton };
     let neighbours = |p: P| -> Vec<P> {
         RING.iter()
@@ -1013,7 +1059,7 @@ fn trace(skeleton: &Mask) -> Vec<Path> {
 }
 
 /// 鋭い角（前後 3 画素の向きが 55° 以上曲がる所）で区切る。
-fn split_at_corners(points: &[P], closed: bool) -> Vec<Vec<P>> {
+pub(super) fn split_at_corners(points: &[P], closed: bool) -> Vec<Vec<P>> {
     const K: usize = 3;
     let n = points.len();
     if n < 2 * K + 1 {
@@ -1052,7 +1098,7 @@ fn split_at_corners(points: &[P], closed: bool) -> Vec<Vec<P>> {
 }
 
 /// 移動平均（前後 2 点）を 2 回。両端は動かさない。
-fn smooth_points(points: &[P]) -> Vec<(f32, f32)> {
+pub(super) fn smooth_points(points: &[P]) -> Vec<(f32, f32)> {
     let mut out: Vec<(f32, f32)> = points.iter().map(|&(x, y)| (x as f32, y as f32)).collect();
     let n = out.len();
     for _ in 0..2 {

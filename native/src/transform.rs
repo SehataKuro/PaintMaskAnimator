@@ -130,6 +130,8 @@ impl PyTransformSession {
             quality,
             line_colors,
             line_threshold,
+            // Qt 版との画素の突き合わせ用なので、線も Qt 版と同じく画素で描く。
+            redraw_lines: false,
             mesh_cols,
             mesh_rows,
         };

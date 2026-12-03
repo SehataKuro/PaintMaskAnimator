@@ -166,6 +166,7 @@ fn options(s: &Session) -> TransformOptions {
         quality: settings.transform_quality,
         line_colors: line_colors(s),
         line_threshold: settings.transform_line_width.clamp(1, 254) as u8,
+        redraw_lines: true,
         mesh_cols: settings.transform_mesh_x.clamp(2, 12) as usize,
         mesh_rows: settings.transform_mesh_y.clamp(2, 12) as usize,
     }

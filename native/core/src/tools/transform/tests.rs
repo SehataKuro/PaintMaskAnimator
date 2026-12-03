@@ -170,3 +170,113 @@ fn set_quality_switches_rendering_mid_transform() {
     assert!(!session.quality());
     assert!(session.set_quality(true, vec![[0, 0, 0]]));
 }
+
+/// 黒の画素の、上下左右のつながりでのかたまりの数と、列（`by_column`）か行ごとの最大の数。
+fn black_line(image: &RgbaImage, by_column: bool) -> (usize, usize) {
+    let (w, h) = (image.width(), image.height());
+    let black: Vec<bool> = image
+        .rgba()
+        .chunks_exact(4)
+        .map(|p| p[3] > 0 && p[..3] == [0, 0, 0])
+        .collect();
+    let mut seen = vec![false; w * h];
+    let mut groups = 0;
+    for start in 0..w * h {
+        if !black[start] || seen[start] {
+            continue;
+        }
+        groups += 1;
+        seen[start] = true;
+        let mut stack = vec![start];
+        while let Some(i) = stack.pop() {
+            let (x, y) = (i % w, i / w);
+            let mut next = Vec::new();
+            if x > 0 {
+                next.push(i - 1);
+            }
+            if x + 1 < w {
+                next.push(i + 1);
+            }
+            if y > 0 {
+                next.push(i - w);
+            }
+            if y + 1 < h {
+                next.push(i + w);
+            }
+            for j in next {
+                if black[j] && !seen[j] {
+                    seen[j] = true;
+                    stack.push(j);
+                }
+            }
+        }
+    }
+    let widest = if by_column {
+        (0..w)
+            .map(|x| (0..h).filter(|&y| black[y * w + x]).count())
+            .max()
+            .unwrap_or(0)
+    } else {
+        (0..h)
+            .map(|y| (0..w).filter(|&x| black[y * w + x]).count())
+            .max()
+            .unwrap_or(0)
+    };
+    (groups, widest)
+}
+
+#[test]
+fn a_thin_line_survives_rotation_and_scaling_without_chosen_line_colours() {
+    // 1px の横線と、その下の塗り。使用色を選んでいなくても、回転・拡縮で線が途切れず、
+    // 太さ（ゆるい所は縦、急な所は横に数える）も 2px までに収まる（#113）。
+    let (w, h) = (80, 80);
+    let mut pixels = vec![0u8; w * h * 4];
+    for y in 41..50 {
+        for x in 20..60 {
+            let at = (y * w + x) * 4;
+            pixels[at..at + 4].copy_from_slice(&[250, 200, 160, 255]);
+        }
+    }
+    for x in 15..65 {
+        let at = (40 * w + x) * 4;
+        pixels[at..at + 4].copy_from_slice(&[0, 0, 0, 255]);
+    }
+    let image = RgbaImage::from_rgba(w, h, &pixels).unwrap();
+    let selection =
+        Selection::polygon(vec![(10.0, 30.0), (70.0, 30.0), (70.0, 55.0), (10.0, 55.0)]).unwrap();
+    let options = TransformOptions {
+        quality: true,
+        ..TransformOptions::default()
+    };
+    let check = |session: &TransformSession, steep: bool, what: &str| {
+        let out = session.apply_to(&image).unwrap();
+        let (groups, widest) = black_line(&out, !steep);
+        assert_eq!(groups, 1, "{what}");
+        assert!((1..=2).contains(&widest), "{what}: {widest}");
+    };
+    for degrees in [7.0, 20.0, 33.0, 45.0, 58.0, 75.0, 90.0] {
+        let mut session =
+            TransformSession::begin(&image, Some(&selection), Mode::Free, options.clone())
+                .unwrap()
+                .unwrap()
+                .session;
+        session.rotate(degrees);
+        check(&session, degrees > 45.0, &format!("{degrees}°"));
+    }
+    for scale in [0.55, 1.6] {
+        let mut session =
+            TransformSession::begin(&image, Some(&selection), Mode::Free, options.clone())
+                .unwrap()
+                .unwrap()
+                .session;
+        let c = (40.0, 42.5);
+        let points: Vec<Pt> = session
+            .points()
+            .iter()
+            .map(|p| (c.0 + (p.0 - c.0) * scale, c.1 + (p.1 - c.1) * scale * 0.8))
+            .collect();
+        session.set_points(points);
+        session.rotate(12.0);
+        check(&session, false, &format!("×{scale}"));
+    }
+}

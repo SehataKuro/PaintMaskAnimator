@@ -8,6 +8,9 @@ use super::geometry::{curved_mesh_points, homography, invert3, outer_polygon, qu
 use crate::compose::painter::{draw_image_at, Device};
 use crate::compose::{premultiply, unpremultiply, PremulImage};
 use crate::image::Rect;
+use crate::image_ops::line_tidy::is_line_colour;
+use crate::image_ops::line_tidy::redraw::{strokes_by_colour, Strokes};
+use crate::image_ops::line_tidy::Mask;
 use crate::mask_transform::{
     labels_to_rgba, render_mesh, render_quad, splat_labels, ForwardMap, Homography, LabelImage,
     Mesh,
@@ -220,13 +223,20 @@ pub struct Labels {
     pub colors: Vec<[u8; 4]>,
     /// 線の色と、その番号（指定の順）。
     pub lines: Vec<(Rgb, u16)>,
+    /// 線を中心線から描き直すとき（#113）：線の色ごとの中心線（`lines` と同じ順）と、
+    /// 描き直す線の画素を下の塗りで埋めた番号の画像（変形はこちらで描き、線は上に描く）と、
+    /// 縮めるときに途切れないよう前向きに写す線の番号の画像（瞳のような太い点は除く）。
+    pub redraw: Option<(Strokes, Vec<u16>, Vec<u16>)>,
 }
 
 /// 元の画像（乗算済み）から番号の画像を作る（`_prepare_tp_transform_masks`）。
 ///
 /// 色が [`MAX_TRANSFORM_COLORS`] を超えるとき、Python は減色してから変形するが、
 /// その減色（Pillow の quantize）はまだ移していないので None を返す。
-pub fn prepare_labels(source: &PremulImage, line_colors: &[Rgb]) -> Option<Labels> {
+///
+/// `redraw` なら、線を中心線と線の幅に分けて、変形した先で描き直す（#113）。線の色を
+/// 選んでいない（画像に無い）ときは、線整えと同じく暗い色・原色を線とみなす。
+pub fn prepare_labels(source: &PremulImage, line_colors: &[Rgb], redraw: bool) -> Option<Labels> {
     let (width, height) = (source.width(), source.height());
     if width == 0 || height == 0 {
         return None;
@@ -269,6 +279,15 @@ pub fn prepare_labels(source: &PremulImage, line_colors: &[Rgb]) -> Option<Label
             palette.retain(|c| *c != line);
         }
     }
+    if redraw && lines.is_empty() {
+        // 透明を置き換えた白は線ではない（白は線の色にならない）。
+        lines = palette
+            .iter()
+            .copied()
+            .filter(|&c| is_line_colour(c))
+            .collect();
+        palette.retain(|c| !lines.contains(c));
+    }
     let luminance = |c: &Rgb| 0.299 * c[0] as f64 + 0.587 * c[1] as f64 + 0.114 * c[2] as f64;
     palette.sort_by(|a, b| luminance(a).total_cmp(&luminance(b)));
     let mut ordered: Vec<Rgb> = Vec::new();
@@ -283,7 +302,7 @@ pub fn prepare_labels(source: &PremulImage, line_colors: &[Rgb]) -> Option<Label
         ids.insert(*c, index as u16 + 1);
         colors.push([c[0], c[1], c[2], 255]);
     }
-    let labels = prepared
+    let labels: Vec<u16> = prepared
         .iter()
         .map(|p| {
             if p[3] == 0 {
@@ -293,14 +312,123 @@ pub fn prepare_labels(source: &PremulImage, line_colors: &[Rgb]) -> Option<Label
             }
         })
         .collect();
-    let lines = lines.iter().map(|c| (*c, ids[c])).collect();
+    let lines: Vec<(Rgb, u16)> = lines.iter().map(|c| (*c, ids[c])).collect();
+    let redraw = redraw.then(|| redraw_lines(&labels, width, height, &lines));
     Some(Labels {
         labels,
         width,
         height,
         colors,
         lines,
+        redraw,
     })
+}
+
+/// 線の中心線を取り（色の違う線もまとめて。色は点ごとに付ける）、描き直す線の画素を、
+/// いちばん近い線でない画素の番号で埋める（線の下まで塗りを広げる。変形した塗りに線を
+/// 消した隙間が出ない）。
+fn redraw_lines(
+    labels: &[u16],
+    width: usize,
+    height: usize,
+    lines: &[(Rgb, u16)],
+) -> (Strokes, Vec<u16>, Vec<u16>) {
+    let slot: Vec<Option<usize>> = labels
+        .iter()
+        .map(|&l| lines.iter().position(|&(_, id)| id == l))
+        .collect();
+    let mask = Mask::from_values(width, height, slot.iter().map(Option::is_some).collect());
+    let colour: Vec<u16> = slot.iter().map(|s| s.unwrap_or(0) as u16).collect();
+    let strokes = strokes_by_colour(&mask, &colour);
+    let replaced = strokes.replaced.values().to_vec();
+    // 線でない画素から幅優先で広げる。
+    let mut fill = labels.to_vec();
+    let mut queue: std::collections::VecDeque<usize> =
+        (0..labels.len()).filter(|&i| !replaced[i]).collect();
+    let mut done: Vec<bool> = replaced.iter().map(|&r| !r).collect();
+    while let Some(i) = queue.pop_front() {
+        let (x, y) = (i % width, i / width);
+        let mut visit = |j: usize| {
+            if !done[j] {
+                done[j] = true;
+                fill[j] = fill[i];
+                queue.push_back(j);
+            }
+        };
+        if x > 0 {
+            visit(i - 1);
+        }
+        if x + 1 < width {
+            visit(i + 1);
+        }
+        if y > 0 {
+            visit(i - width);
+        }
+        if y + 1 < height {
+            visit(i + width);
+        }
+    }
+    // 全部が線なら、透明（白）で埋める。
+    for (slot, d) in fill.iter_mut().zip(&done) {
+        if !d {
+            *slot = 0;
+        }
+    }
+    let protect = without_thick_lines(&fill, width, height, lines);
+    (strokes, fill, protect)
+}
+
+/// 描き直さずに残った線のうち、太い点（3×3 がすべて線の画素を含むつながり）を
+/// 塗りの番号 0 にした画像。縮めるときに前向きに写すと、太い点は縮まずに残るため
+/// （瞳が白目を潰す）。細い線は途切れないよう前向きに写す。
+fn without_thick_lines(
+    fill: &[u16],
+    width: usize,
+    height: usize,
+    lines: &[(Rgb, u16)],
+) -> Vec<u16> {
+    let is_line = |i: usize| lines.iter().any(|&(_, id)| id == fill[i]);
+    let mut out = fill.to_vec();
+    let mut seen = vec![false; fill.len()];
+    for start in 0..fill.len() {
+        if seen[start] || !is_line(start) {
+            continue;
+        }
+        let mut group = vec![start];
+        seen[start] = true;
+        let mut k = 0;
+        while k < group.len() {
+            let (x, y) = (group[k] % width, group[k] / width);
+            for dy in -1i32..=1 {
+                for dx in -1i32..=1 {
+                    let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                    if nx < 0 || ny < 0 || nx >= width as i32 || ny >= height as i32 {
+                        continue;
+                    }
+                    let j = ny as usize * width + nx as usize;
+                    if !seen[j] && is_line(j) {
+                        seen[j] = true;
+                        group.push(j);
+                    }
+                }
+            }
+            k += 1;
+        }
+        let thick = group.iter().any(|&i| {
+            let (x, y) = (i % width, i / width);
+            x > 0
+                && y > 0
+                && x + 1 < width
+                && y + 1 < height
+                && (0..9).all(|k| is_line((y + k / 3 - 1) * width + x + k % 3 - 1))
+        });
+        if thick {
+            for &i in &group {
+                out[i] = 0;
+            }
+        }
+    }
+    out
 }
 
 /// クオリティ変形で描く範囲（`_tp_transform_bbox`）。外周の外接矩形を 3 画素広げて画像に収める。
@@ -350,7 +478,7 @@ pub fn render_quality(
     let (left, top) = (bbox.x as f64, bbox.y as f64);
     let (width, height) = (bbox.width, bbox.height);
     let image = LabelImage {
-        labels: &labels.labels,
+        labels: labels.redraw.as_ref().map_or(&labels.labels, |r| &r.1),
         width: labels.width,
         height: labels.height,
     };
@@ -408,13 +536,46 @@ pub fn render_quality(
     };
     // 縮小のときは線を前向きに写して途切れないようにする（`_protect_lines`）。
     if !line_labels.is_empty() && area_scale(&forward, labels.width, labels.height) < 0.999 {
-        let hits = splat_labels(&image, &forward, width, height, &line_labels)?;
+        let protect = LabelImage {
+            labels: labels.redraw.as_ref().map_or(image.labels, |r| &r.2),
+            ..image
+        };
+        let hits = splat_labels(&protect, &forward, width, height, &line_labels)?;
         for (slot, indices) in hits.iter().enumerate() {
             for &index in indices {
                 result[index] = line_labels[slot];
                 coverage[slot][index] = 255;
             }
         }
+    }
+    // 線は中心線を写して、元の太さの帯として描く（#113）。
+    let drawn: Vec<Mask> = match &labels.redraw {
+        Some((strokes, _, _)) => {
+            let (sw, sh) = (labels.width, labels.height);
+            let (mask, owner) =
+                strokes.draw_by_colour(|x, y| forward_point(&forward, sw, sh, x, y), width, height);
+            (0..labels.lines.len())
+                .map(|slot| {
+                    let values = mask
+                        .values()
+                        .iter()
+                        .zip(&owner)
+                        .map(|(&on, &o)| on && usize::from(o) == slot)
+                        .collect();
+                    Mask::from_values(width, height, values)
+                })
+                .collect()
+        }
+        None => Vec::new(),
+    };
+    if !drawn.is_empty() {
+        let mut on_line = vec![false; width * height];
+        for mask in &drawn {
+            for (slot, &on) in on_line.iter_mut().zip(mask.values()) {
+                *slot |= on;
+            }
+        }
+        clear_specks(&mut result, &on_line, &line_labels, width, height);
     }
     let palette: Vec<u8> = labels.colors.iter().flatten().copied().collect();
     let mut rgba = labels_to_rgba(
@@ -434,6 +595,14 @@ pub fn render_quality(
             }
         }
     }
+    for (mask, &(color, _)) in drawn.iter().zip(&labels.lines) {
+        for (index, &on) in mask.values().iter().enumerate() {
+            if on {
+                rgba[index * 4..index * 4 + 4]
+                    .copy_from_slice(&[color[0], color[1], color[2], 255]);
+            }
+        }
+    }
     let pixels = rgba
         .chunks_exact(4)
         .flat_map(|p| premultiply([p[0], p[1], p[2], p[3]]))
@@ -442,6 +611,117 @@ pub fn render_quality(
         window: bbox,
         pixels: PremulImage::from_premultiplied(width, height, pixels)?,
     }))
+}
+
+/// 描き直した線に接する、線でない色の小さな粒（上下左右のつながりで 12 画素まで）を、
+/// まわりのいちばん多い色にする。線の下まで広げた塗りが、描き直した線の外側に
+/// はみ出して残ったもの（拡大や、線の交わる所では 4 画素を超えることがある）。
+/// 線で囲まれた小さな塗り（ハイライトなど）は、まわりに線でない画素が無いので変えない。
+fn clear_specks(
+    result: &mut [u16],
+    on_line: &[bool],
+    line_labels: &[u16],
+    width: usize,
+    height: usize,
+) {
+    const LIMIT: usize = 12;
+    let neighbours = |i: usize| {
+        let (x, y) = (i % width, i / width);
+        [
+            (x > 0).then(|| i - 1),
+            (x + 1 < width).then(|| i + 1),
+            (y > 0).then(|| i - width),
+            (y + 1 < height).then(|| i + width),
+        ]
+        .into_iter()
+        .flatten()
+    };
+    let free = |i: usize, result: &[u16]| !on_line[i] && !line_labels.contains(&result[i]);
+    let mut seen = vec![false; result.len()];
+    for start in 0..result.len() {
+        // 線に接する画素から始める（粒は線に接する画素を含む）。
+        if seen[start] || !free(start, result) || !neighbours(start).any(|j| on_line[j]) {
+            continue;
+        }
+        // 同じ色のつながりを集める。LIMIT を超えても最後までたどる。途中でやめると、
+        // 残りが別の小さな粒に見えて、大きな塗りの一部を塗り替えてしまう。
+        let label = result[start];
+        let mut group = vec![start];
+        seen[start] = true;
+        let mut k = 0;
+        while k < group.len() {
+            for j in neighbours(group[k]) {
+                if !seen[j] && free(j, result) && result[j] == label {
+                    seen[j] = true;
+                    group.push(j);
+                }
+            }
+            k += 1;
+        }
+        if group.len() > LIMIT || !group.iter().any(|&i| neighbours(i).any(|j| on_line[j])) {
+            continue;
+        }
+        let mut counts: Vec<(u16, usize)> = Vec::new();
+        for &i in &group {
+            for j in neighbours(i) {
+                if free(j, result) && result[j] != label {
+                    match counts.iter_mut().find(|(l, _)| *l == result[j]) {
+                        Some((_, n)) => *n += 1,
+                        None => counts.push((result[j], 1)),
+                    }
+                }
+            }
+        }
+        if let Some(&(other, _)) = counts
+            .iter()
+            .max_by_key(|(l, n)| (*n, std::cmp::Reverse(*l)))
+        {
+            for &i in &group {
+                result[i] = other;
+            }
+        }
+    }
+}
+
+/// 元の画素の中心 (`x`, `y`) を、描く範囲の画素の中心の座標へ写す。画素 n は [n, n+1)。
+/// メッシュは、逆写像で塗るときと同じ三角形（左上・右上・右下と左上・右下・左下）で写す。
+fn forward_point(
+    forward: &ForwardMap,
+    width: usize,
+    height: usize,
+    x: f64,
+    y: f64,
+) -> Option<(f64, f64)> {
+    let (ox, oy) = match forward {
+        ForwardMap::Quad(matrix) => matrix.map(x + 0.5, y + 0.5)?,
+        ForwardMap::Mesh(mesh) => {
+            // 格子は元画像の画素の中心に載っている。
+            let axis = |c: f64, size: usize, points: usize| {
+                let last = (size as f64 - 1.0).max(1e-9);
+                let span = (points - 1) as f64;
+                let grid = (c / last * span).clamp(0.0, span);
+                let base = (grid.floor() as usize).min(points - 2);
+                (base, grid - base as f64)
+            };
+            let (col, fx) = axis(x, width, mesh.cols);
+            let (row, fy) = axis(y, height, mesh.rows);
+            let i = row * mesh.cols + col;
+            let (tl, tr) = (mesh.points[i], mesh.points[i + 1]);
+            let (bl, br) = (mesh.points[i + mesh.cols], mesh.points[i + mesh.cols + 1]);
+            let mix = |w: [f64; 3], p: [(f64, f64); 3]| {
+                (
+                    w[0] * p[0].0 + w[1] * p[1].0 + w[2] * p[2].0,
+                    w[0] * p[0].1 + w[1] * p[1].1 + w[2] * p[2].1,
+                )
+            };
+            if fx >= fy {
+                mix([1.0 - fx, fx - fy, fy], [tl, tr, br])
+            } else {
+                mix([1.0 - fy, fx, fy - fx], [tl, br, bl])
+            }
+        }
+    };
+    Some((ox - 0.5, oy - 0.5))
 }
 
 /// 中央での出力と元の長さの比（`_area_scale`）。
@@ -493,4 +773,84 @@ fn area_scale(forward: &ForwardMap, width: usize, height: usize) -> f64 {
     let ex = (p1.0 - p0.0, p1.1 - p0.1);
     let ey = (p2.0 - p0.0, p2.1 - p0.1);
     (ex.0 * ey.1 - ex.1 * ey.0).abs().sqrt() / span
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{clear_specks, without_thick_lines};
+
+    /// 文字の絵から（`#` は描き直した線、数字は塗りの番号）。
+    fn parse(rows: &[&str]) -> (Vec<u16>, Vec<bool>, usize, usize) {
+        let (w, h) = (rows[0].len(), rows.len());
+        let mut labels = Vec::new();
+        let mut line = Vec::new();
+        for row in rows {
+            for ch in row.chars() {
+                line.push(ch == '#');
+                labels.push(ch.to_digit(10).map_or(0, |d| d as u16));
+            }
+        }
+        (labels, line, w, h)
+    }
+
+    #[test]
+    fn a_speck_left_by_a_redrawn_line_is_cleared_but_an_enclosed_fill_is_kept() {
+        // 線の下にはみ出して残った 2 の粒（6 画素）は、まわりの 1 にする。
+        // 線で囲まれた 3（ハイライト）は、まわりに線でない画素が無いので残す。
+        let (mut labels, line, w, h) = parse(&[
+            "1111111111111",
+            "1111111111111",
+            "#############",
+            "1222111111111",
+            "1222111####11",
+            "1111111#33#11",
+            "1111111#33#11",
+            "1111111####11",
+            "1111111111111",
+        ]);
+        clear_specks(&mut labels, &line, &[], w, h);
+        let count = |l: u16| {
+            labels
+                .iter()
+                .zip(&line)
+                .filter(|&(&x, &on)| !on && x == l)
+                .count()
+        };
+        assert_eq!(count(2), 0);
+        assert_eq!(count(3), 4);
+    }
+
+    #[test]
+    fn a_thick_dot_is_not_protected_when_shrunk_but_a_thin_line_is() {
+        // 9 は線。瞳のような太い点（3×3 がすべて線）は前向きに写さない（0 にする）。
+        // 細い線はそのまま（縮めても途切れないよう前向きに写す）。
+        let (fill, _, w, h) = parse(&[
+            "1111111111111",
+            "1999991111111",
+            "1999991111111",
+            "1999991111111",
+            "1111111111111",
+            "9999999999999",
+            "1111111111111",
+        ]);
+        let out = without_thick_lines(&fill, w, h, &[([0, 0, 0], 9)]);
+        assert!((1..4).all(|y| (1..6).all(|x| out[y * w + x] == 0)));
+        assert!((0..w).all(|x| out[5 * w + x] == 9));
+        assert_eq!(out[0], 1);
+    }
+
+    #[test]
+    fn a_large_fill_along_a_line_is_not_split_into_specks() {
+        // 線に沿った細長い 1（20 画素）は粒ではない。13 画素目で数えるのをやめると、
+        // 残りの 7 画素が別の粒に見えて 2 に塗り替わってしまう。
+        let (mut labels, line, w, h) = parse(&[
+            "####################",
+            "11111111111111111111",
+            "22222222222222222222",
+            "22222222222222222222",
+        ]);
+        let before = labels.clone();
+        clear_specks(&mut labels, &line, &[], w, h);
+        assert_eq!(labels, before);
+    }
 }

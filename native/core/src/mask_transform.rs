@@ -37,7 +37,7 @@ pub struct Homography(pub [f64; 9]);
 impl Homography {
     /// 出力座標 `(x, y)` の元座標。射影の分母が 0 に近ければ `None`。
     #[inline]
-    fn map(&self, x: f64, y: f64) -> Option<(f64, f64)> {
+    pub fn map(&self, x: f64, y: f64) -> Option<(f64, f64)> {
         let m = &self.0;
         let denominator = m[6] * x + m[7] * y + m[8];
         if denominator.abs() <= 1e-12 {
