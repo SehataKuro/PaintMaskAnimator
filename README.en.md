@@ -47,7 +47,7 @@ updates; if you use one of these versions, reinstall once from Releases.
   and the time sheet in one folder structure)
 - Autosave with crash recovery, customisable panel layout, light / dark themes
 - Japanese and English UI (**Edit › Preferences… › General**, or the app menu on macOS; follows the OS by default)
-- Custom actions written in Python (see below)
+- Custom actions written in Python (see below; up to 0.8.x)
 
 The project file format (`.pman`) is documented in [`FORMAT.md`](FORMAT.md)
 (Japanese).
@@ -74,6 +74,10 @@ run `pip install ./native`. Packaged releases include it. See
 [CLIP import](docs/clip-import.md) for supported formats and limitations.
 
 ## Python actions
+
+> This is how it works up to 0.8.x (the Qt version). From 0.9.0 Python is no longer
+> shipped, so custom actions can't be used; the action panel shows only the two
+> built-in actions.
 
 The action panel can be extended with Python scripts. Open the in-app editor from
 **☰ › Edit the script** at the left end of the panel's tab.
