@@ -16,7 +16,8 @@
 //! 5. 交差・分岐（近い分岐点はひとまとめ）のまわりは、出ていく線を分岐の外の線の中心から
 //!    まっすぐ延ばし（X 字の交差で向かい合う線は1本の直線として当てはめ、交点の手前と先で
 //!    ずれないようにする）、その帯へ描き直して墨溜まりを減らす。帯の太さと位置の寄せ方は
-//!    4. と同じく強さで決める。近くを通る別の線は触らない。
+//!    4. と同じく強さで決める。近くを通る別の線は触らない。描き直すと分岐のまわりの
+//!    つながりが変わる（曲がった線と浅く交わる所で線が切れるなど）分岐は、描き直さない。
 //! 6. 守ること：鋭い角のまわりは変えない。分岐のまわりも 5. のほかは変えない。
 //!    線の端（入り抜き）は、中心線を先へ延ばして端まで整えるが、細くするだけで太くせず、
 //!    線が短くならないよう各列に1画素は残す。
@@ -150,7 +151,7 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
         }
     }
 
-    let junctions = junctions(&skeleton, &base, &paths, guard);
+    let junctions = junctions(&skeleton, &base, &paths, guard, line_width);
 
     // 3〜4. 区間ごとに、列の上端・下端を寄せる。
     let grid = Grid { mask: &base };
@@ -210,6 +211,13 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
     // 分岐のまわりで帯に描き直した画素。帯どうしがつながっているので、途切れの見張りから外す。
     let mut redrawn = vec![false; width * height];
     for junction in &junctions {
+        // 直線で描き直すと、曲がった線と交わる所などで線が切れることがある。分岐の
+        // まわりのつながり（線のかたまりと、線で仕切られた所）が変わるなら描き直さない。
+        let window = junction_window(junction, width, height);
+        let saved: Vec<(usize, bool, bool)> = window_pixels(window, width)
+            .map(|i| (i, target[i], redrawn[i]))
+            .collect();
+        let before = connectivity(&target, window, width);
         trim_junction(
             junction,
             &base,
@@ -219,6 +227,12 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
             line_width,
             strength,
         );
+        if connectivity(&target, window, width) != before {
+            for (i, t, r) in saved {
+                target[i] = t;
+                redrawn[i] = r;
+            }
+        }
     }
 
     // 寄せたあとに残った、側面の1画素の出っぱり（向きの切り替わる所に出やすい）と、
@@ -250,6 +264,77 @@ pub fn band_tidy(mask: &Mask, options: BandOptions) -> (Mask, Mask) {
     (target.and_not(mask), mask.and_not(&target))
 }
 
+/// 分岐を描き直す範囲を 2 画素広げた矩形（左, 上, 右, 下。両端を含む）。
+type Window = (usize, usize, usize, usize);
+
+fn junction_window(junction: &Junction, width: usize, height: usize) -> Window {
+    let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+    for &(x, y) in &junction.zone {
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x);
+        y1 = y1.max(y);
+    }
+    (
+        (x0 - 2).max(0) as usize,
+        (y0 - 2).max(0) as usize,
+        (x1 + 2).min(width as i32 - 1) as usize,
+        (y1 + 2).min(height as i32 - 1) as usize,
+    )
+}
+
+/// 矩形の画素（行優先の添字）。
+fn window_pixels((x0, y0, x1, y1): Window, width: usize) -> impl Iterator<Item = usize> {
+    (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| y * width + x))
+}
+
+/// 矩形の中の、線のかたまり（8 近傍）の数と、線で仕切られた所（上下左右）の数。
+/// 矩形のふちに届くものだけ数える（中に浮いた点はあとで消える）。
+fn connectivity(target: &[bool], (x0, y0, x1, y1): Window, width: usize) -> (usize, usize) {
+    let (w, h) = (x1 - x0 + 1, y1 - y0 + 1);
+    let at = |x: usize, y: usize| target[(y0 + y) * width + x0 + x];
+    let mut seen = vec![false; w * h];
+    let (mut lines, mut spaces) = (0, 0);
+    let mut stack = Vec::new();
+    for start in 0..w * h {
+        if seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        let on = at(start % w, start / w);
+        let mut touches = false;
+        stack.push(start);
+        while let Some(k) = stack.pop() {
+            let (x, y) = ((k % w) as i64, (k / w) as i64);
+            touches |= x == 0 || y == 0 || x == w as i64 - 1 || y == h as i64 - 1;
+            for dy in -1..=1i64 {
+                for dx in -1..=1i64 {
+                    if (dx, dy) == (0, 0) || (!on && dx != 0 && dy != 0) {
+                        continue;
+                    }
+                    let (nx, ny) = (x + dx, y + dy);
+                    if nx < 0 || ny < 0 || nx >= w as i64 || ny >= h as i64 {
+                        continue;
+                    }
+                    let j = ny as usize * w + nx as usize;
+                    if !seen[j] && at(nx as usize, ny as usize) == on {
+                        seen[j] = true;
+                        stack.push(j);
+                    }
+                }
+            }
+        }
+        if touches {
+            if on {
+                lines += 1;
+            } else {
+                spaces += 1;
+            }
+        }
+    }
+    (lines, spaces)
+}
+
 /// 交差・分岐（近くの分岐点はひとまとめ）と、そこから出る線の向き。
 struct Junction {
     /// 墨溜まりを減らす範囲（分岐点のまわり）。
@@ -275,7 +360,13 @@ struct Arm {
     thickness: f32,
 }
 
-fn junctions(skeleton: &Mask, base: &Mask, paths: &[Path], guard: i32) -> Vec<Junction> {
+fn junctions(
+    skeleton: &Mask,
+    base: &Mask,
+    paths: &[Path],
+    guard: i32,
+    line_width: f32,
+) -> Vec<Junction> {
     let lines = Grid { mask: base };
     let grid = Grid { mask: skeleton };
     let degree = |p: P| {
@@ -302,15 +393,32 @@ fn junctions(skeleton: &Mask, base: &Mask, paths: &[Path], guard: i32) -> Vec<Ju
         }
         i
     }
-    for a in 0..nodes.len() {
-        for b in a + 1..nodes.len() {
-            if near(nodes[a], nodes[b], 2 * guard) {
+    // 近さは中心線の上の道のりで測る。隣の指の関節の線のように、細い隙間をはさんで
+    // 近くにある別の分岐をまとめると、別々の線を 1 本の直線として組にし、隙間を埋める。
+    let node_set: HashSet<P> = nodes.iter().copied().collect();
+    let position: HashMap<P, usize> = nodes.iter().enumerate().map(|(i, &p)| (p, i)).collect();
+    for (a, &start) in nodes.iter().enumerate() {
+        let mut seen: HashSet<P> = HashSet::from([start]);
+        let mut frontier = vec![start];
+        for _ in 0..2 * guard {
+            let mut next = Vec::new();
+            for p in frontier {
+                for (dx, dy) in RING {
+                    let q = (p.0 + dx, p.1 + dy);
+                    if grid.on(q) && near(q, start, 2 * guard) && seen.insert(q) {
+                        next.push(q);
+                    }
+                }
+            }
+            frontier = next;
+        }
+        for q in seen {
+            if let Some(&b) = position.get(&q) {
                 let (ra, rb) = (root(&mut group, a), root(&mut group, b));
                 group[ra] = rb;
             }
         }
     }
-    let node_set: HashSet<P> = nodes.iter().copied().collect();
     let mut clusters: HashMap<usize, Vec<P>> = HashMap::new();
     for (i, &node) in nodes.iter().enumerate() {
         let r = root(&mut group, i);
@@ -340,12 +448,16 @@ fn junctions(skeleton: &Mask, base: &Mask, paths: &[Path], guard: i32) -> Vec<Ju
                     path.points.iter().rev().copied().collect()
                 };
                 own.extend(walk.iter().copied().filter(|&p| inside(p, radius + 3)));
-                let outside: Vec<P> = walk
+                // 分岐から出た向きのまま続く所だけ取る（出だし 5 画素の向きから 15° より
+                // 曲がったら止める）。指先や指の股のように線が折り返す所まで取ると、線の
+                // 向きも、数える向き（縦・横）も測り違える。
+                let ahead: Vec<P> = walk
                     .iter()
                     .copied()
                     .skip_while(|&p| inside(p, radius))
                     .take(24)
                     .collect();
+                let outside = ahead;
                 if outside.len() < 3 {
                     // 分岐のすぐ近くで終わる線（短い枝・入り抜き）。その分岐は変えない。
                     let other = walk[walk.len() - 1];
@@ -375,7 +487,19 @@ fn junctions(skeleton: &Mask, base: &Mask, paths: &[Path], guard: i32) -> Vec<Ju
                     continue;
                 }
                 let n = runs.len() as f32;
-                let thickness = runs.iter().map(|r| r.1).sum::<f32>() / n;
+                // 太さは、先でほかの線に沿って長く伸びた所（短い線の先の分岐など）を数えずに
+                // 測る。数えると太さが大きくなり、分岐のまわりに太い塊を描き足してしまう。
+                // 線の向きと位置は、これまでどおりすべての列から測る。
+                let thin: Vec<f32> = runs
+                    .iter()
+                    .map(|r| r.1)
+                    .filter(|&run| run <= line_width * 2.0 + 2.0)
+                    .collect();
+                let thickness = if thin.is_empty() {
+                    runs.iter().map(|r| r.1).sum::<f32>() / n
+                } else {
+                    thin.iter().sum::<f32>() / thin.len() as f32
+                };
                 let mean = (
                     runs.iter().map(|r| r.0 .0).sum::<f32>() / n,
                     runs.iter().map(|r| r.0 .1).sum::<f32>() / n,
@@ -425,6 +549,28 @@ fn junctions(skeleton: &Mask, base: &Mask, paths: &[Path], guard: i32) -> Vec<Ju
                     zone.push((x, y));
                 }
             }
+        }
+        // 墨溜まりのない分岐（細い線どうしがきれいに交わる所。指の関節の線、V 字の先など）は
+        // 描き直さない。分岐のまわりの線の画素が、中心線の長さと線の太さから見込むより
+        // 1 割より多いときだけ描き直す（きれいな分岐は 0.5〜1.0 倍、墨溜まりは 1.15 倍から）。外の線から測った向きは、短い線や曲がる線では狂いやすく、
+        // 墨溜まりのない所を描き直すと線を曲げたり隙間を埋めたりする。
+        let thickness = arms.iter().map(|a| a.thickness).sum::<f32>() / arms.len() as f32;
+        let (mut ink, mut centre_line) = (0usize, 0usize);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                if !inside((x, y), radius) {
+                    continue;
+                }
+                if lines.on((x, y)) {
+                    ink += 1;
+                }
+                if grid.on((x, y)) {
+                    centre_line += 1;
+                }
+            }
+        }
+        if (ink as f32) <= centre_line as f32 * thickness.max(1.0) * 1.1 {
+            continue;
         }
         pair_arms(&mut arms);
         out.push(Junction { zone, own, arms });
@@ -1078,15 +1224,21 @@ fn too_thick(column: &Column, line_width: f32) -> bool {
 /// 列ごとの上端・下端を、整えの強さで理想の帯へ寄せる。
 fn adjust_columns(mut columns: Vec<Column>, line_width: f32, strength: f32) -> Vec<Column> {
     let n = columns.len();
-    // その所の太さ（前後 2 本の平均）。
+    // その所の太さ（前後 2 本の平均）。太すぎる列（交わる線や角の先の線に沿って長く
+    // 伸びた列）は数えない。数えると、強さ 50 では交わる所の隣の列が太い帯になる。
     let local: Vec<f32> = (0..n)
         .map(|i| {
             let (lo, hi) = (i.saturating_sub(2), (i + 2).min(n.saturating_sub(1)));
-            let sum: f32 = columns[lo..=hi]
+            let runs: Vec<f32> = columns[lo..=hi]
                 .iter()
+                .filter(|c| !too_thick(c, line_width))
                 .map(|c| (c.orig_hi - c.orig_lo + 1) as f32)
-                .sum();
-            sum / (hi - lo + 1) as f32
+                .collect();
+            if runs.is_empty() {
+                (columns[i].orig_hi - columns[i].orig_lo + 1) as f32
+            } else {
+                runs.iter().sum::<f32>() / runs.len() as f32
+            }
         })
         .collect();
     // 位置の寄せ方：強さ 50 で理想どおり。
@@ -1594,5 +1746,373 @@ mod tests {
         }
         assert!((46..55).all(|x| !add.values[9 * 60 + x] && !add.values[11 * 60 + x]));
         assert_eq!(components4(&out), 1, "{}", rows(&out).join("\n"));
+    }
+
+    #[test]
+    fn a_curve_crossed_at_a_shallow_angle_is_not_cut() {
+        // 1px の楕円の輪郭を、まっすぐな線が浅い角度で横切る（変形で描き直した線など）。
+        // 交点を直線で描き直しても、曲がった輪郭が切れない。
+        let (w, h) = (90usize, 90usize);
+        for (lean, a, b) in [
+            (0.0f32, (8.0f32, 84.0f32), (40.0f32, 60.0f32)),
+            (0.4, (10.0, 70.0), (44.0, 58.0)),
+            (-0.3, (6.0, 60.0), (40.0, 74.0)),
+        ] {
+            let mut m = Mask::new(w, h);
+            let mut put = |x: f32, y: f32, last: &mut Option<(i32, i32)>| {
+                let p = (x.round() as i32, y.round() as i32);
+                if let Some(q) = *last {
+                    if q.0 != p.0 && q.1 != p.1 {
+                        m.set(q.1 as isize, p.0 as isize);
+                    }
+                }
+                m.set(p.1 as isize, p.0 as isize);
+                *last = Some(p);
+            };
+            let mut last = None;
+            for i in 0..=2000 {
+                let t = i as f32 / 2000.0 * std::f32::consts::TAU;
+                let (cx, cy) = (30.0 * t.cos(), 35.0 * t.sin());
+                let (x, y) = (
+                    cx * lean.cos() - cy * lean.sin(),
+                    cx * lean.sin() + cy * lean.cos(),
+                );
+                put(45.0 + x, 45.0 + y, &mut last);
+            }
+            let mut last = None;
+            for i in 0..=400 {
+                let t = i as f32 / 400.0;
+                put(a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, &mut last);
+            }
+            for strength in [50u8, 100] {
+                let out = apply(
+                    &m,
+                    &band_tidy(
+                        &m,
+                        BandOptions {
+                            width: 1.5,
+                            strength,
+                        },
+                    ),
+                );
+                assert_eq!(
+                    components4(&out),
+                    1,
+                    "{lean} {strength}\n{}",
+                    rows(&out).join("\n")
+                );
+                // 輪郭の内と外は、上下左右でつながらない（塗りが漏れない）。
+                let mut outside = vec![false; w * h];
+                let mut stack = vec![0usize];
+                outside[0] = true;
+                while let Some(i) = stack.pop() {
+                    let (x, y) = (i % w, i / w);
+                    let mut next = Vec::new();
+                    if x > 0 {
+                        next.push(i - 1);
+                    }
+                    if x + 1 < w {
+                        next.push(i + 1);
+                    }
+                    if y > 0 {
+                        next.push(i - w);
+                    }
+                    if y + 1 < h {
+                        next.push(i + w);
+                    }
+                    for j in next {
+                        if !out.values[j] && !outside[j] {
+                            outside[j] = true;
+                            stack.push(j);
+                        }
+                    }
+                }
+                assert!(
+                    !outside[45 * w + 45],
+                    "{lean} {strength}\n{}",
+                    rows(&out).join("\n")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_short_line_between_two_lines_gets_no_lump_at_half_strength() {
+        // 指の関節の線（指の両側の輪郭のあいだの短い横線）。強さ 50 でも、T 字の所に
+        // 太い塊を描き足さない（横線の先の輪郭に沿った長い列を、横線の太さに数えない）。
+        let art = [
+            "......................................",
+            "......................................",
+            "................#######...............",
+            "...............##.....##..............",
+            "..............##.......##.............",
+            ".............##.........##............",
+            "............##...........##.......####",
+            "............#.............#......##...",
+            "............#.............#.....##....",
+            "............#.............#....##.....",
+            "............#.............#...##......",
+            "............#.............#...#.......",
+            "#####.......#.............#...#.......",
+            "....##......#.............#...#.......",
+            ".....##.....#.............#...#.......",
+            "......##....#.............#...#.......",
+            ".......##...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...###############...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...########",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "#########...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........#...#.............#...#.......",
+            "........##.##.............##.##.......",
+            ".........###...............###........",
+            "..........#.................#.........",
+            "......................................",
+            "......................................",
+        ];
+        let (w, h) = (art[0].len(), art.len());
+        let m = Mask::from_values(
+            w,
+            h,
+            art.iter()
+                .flat_map(|r| r.chars().map(|c| c == '#'))
+                .collect(),
+        );
+        let options = BandOptions {
+            width: 1.5,
+            strength: 50,
+        };
+        let (add, remove) = band_tidy(&m, options);
+        // 横線（28 行目）の両端の T 字のまわり 4 画素に、足した画素が無い。
+        let lumps = (0..w * h)
+            .filter(|&i| add.values[i])
+            .filter(|&i| {
+                let (x, y) = ((i % w) as i32, (i / w) as i32);
+                (y - 28).abs() <= 4 && ((x - 12).abs() <= 4 || (x - 26).abs() <= 4)
+            })
+            .count();
+        assert_eq!(
+            lumps,
+            0,
+            "{}",
+            rows(&apply(&m, &(add.clone(), remove))).join("\n")
+        );
+    }
+
+    #[test]
+    fn nothing_is_added_outside_a_frame_at_half_strength() {
+        // 1画素の枠の角で、角の先の線に沿った長い列を太さに数えると、強さ 50 で
+        // 枠の外に線のかけらが出る。
+        const S: usize = 100;
+        let mut m = Mask::new(S, S);
+        for k in 4..=95 {
+            for (x, y) in [(k, 4), (k, 95), (4, k), (95, k)] {
+                m.values[y * S + x] = true;
+            }
+        }
+        let (add, _) = band_tidy(
+            &m,
+            BandOptions {
+                width: 1.5,
+                strength: 50,
+            },
+        );
+        let outside: Vec<(usize, usize)> = (0..S * S)
+            .filter(|&i| add.values[i])
+            .map(|i| (i % S, i / S))
+            .filter(|&(x, y)| !(4..=95).contains(&x) || !(4..=95).contains(&y))
+            .collect();
+        assert!(outside.is_empty(), "{outside:?}");
+    }
+
+    #[test]
+    fn the_flat_top_of_a_curved_outline_is_not_cut_at_a_junction() {
+        // 頭のてっぺん（曲がった輪郭の平らな所）に髪の筋が T 字で当たる。輪郭の両側は
+        // 交点で向かい合って見えるが、1 本の直線ではない。交点のまわりで平らな所を
+        // 斜めに削ったり、1 段下げたりしない（てっぺんの 4 行目より上に画素を足さず、
+        // 4 行目の画素を消さない）。
+        let art = [
+            "..............................................................",
+            "..............................................................",
+            "..............................................................",
+            "..............................................................",
+            ".......................###############........................",
+            "..................######.............######...................",
+            "...............####....#.............#....####................",
+            "............####.......#.............#.......####.............",
+            "..........###..........#.............#..........###...........",
+            "........###............#.............##...........###.........",
+            "......###..............#..............#.............###.......",
+            "....###.#..............#..............#..............####.....",
+            "...##...#..............#..............#..............#..##....",
+            "..##....#..............#..............#..............#...##...",
+            "###.....#..............#..............#..............##...###.",
+            "#......##..............#..............#...............#.....##",
+            ".......#...............#..............##..............#......#",
+            ".......#...............#...............#..............#.......",
+            ".......#...............#...............#..............##......",
+            ".......#...............#...............#...............#......",
+            ".......#...............#...............#...............#......",
+            ".......#...............#...............##..............##.....",
+            ".......#...............#................#...............#.....",
+            ".......#...............#................#...............#.....",
+            ".......#...............#................#...............##....",
+            "......##...............#................#................#....",
+            "......#................#................##...............##...",
+            "......#................#.................#................#...",
+            "......#................#.................#................#...",
+            "......#...............##.................#................##..",
+            ".....##...............#..................##................#..",
+            ".....#................#...................#................##.",
+            ".....#................#...................#.................#.",
+            ".....#................#..................###................##",
+        ];
+        let (w, h) = (art[0].len(), art.len());
+        let m = Mask::from_values(
+            w,
+            h,
+            art.iter()
+                .flat_map(|r| r.chars().map(|c| c == '#'))
+                .collect(),
+        );
+        for strength in [25u8, 50, 75, 100] {
+            let (add, remove) = band_tidy(
+                &m,
+                BandOptions {
+                    width: 1.5,
+                    strength,
+                },
+            );
+            let out = apply(&m, &(add.clone(), remove.clone()));
+            for x in 23..38 {
+                assert!(
+                    out.values[4 * w + x],
+                    "strength {strength} x {x}\n{}",
+                    rows(&out).join("\n")
+                );
+                for y in 0..4 {
+                    assert!(
+                        !out.values[y * w + x],
+                        "strength {strength} x {x} y {y}\n{}",
+                        rows(&out).join("\n")
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn finger_joints_beside_narrow_gaps_are_left_clean() {
+        // 指の関節の線（元の絵をメッシュで変形したものから切り取り）。関節の線が指の
+        // 輪郭に T 字で当たり、輪郭のすぐ隣には隣の指との 1〜2 画素の隙間がある。
+        // 墨溜まりのない分岐なので、関節の線を Λ 字に曲げたり、隙間を埋めたりしない。
+        let art = [
+            "..................................................",
+            "..................................................",
+            "..................................................",
+            "..................................................",
+            "..................................................",
+            "..................................................",
+            "...............................#..................",
+            "............................#######...............",
+            "...........................##.....##..............",
+            ".........................###.......##.........####",
+            ".........................#..........#.......###..#",
+            "........................##..........##....###.....",
+            "........................#............#...##.......",
+            "........................#...........##...#........",
+            "........................#...........#...##........",
+            ".......................##...........#...#.........",
+            "..........#######......#............#..##.........",
+            ".........##.....###....#............#..#..........",
+            "........##........#....#............#..#..........",
+            ".......##.........##...#...........##..#..........",
+            ".......#...........#...#...........#...#..........",
+            ".......#...........#...#...........#...#..........",
+            "......##...........#..##...........#..##..........",
+            "......#............#..#............#..#...........",
+            "......#............#..#...........##..#...........",
+            "......#...........##..#...........#...#...........",
+            "......#...........#...#...........#...#...........",
+            ".....##...........#...#...........#...#..........#",
+            ".....#............#..##..##########..##..........#",
+            ".....#...........##..#####.......##..#...........#",
+            ".....#...........#...#...........#...#...........#",
+            ".....#...........#...#...........#...#############",
+            "....##..........##..##...........#..##...........#",
+            "....#...........#...#...........##..#...........##",
+            "....#...........#..##...........#...#...........#.",
+            "...##..........##..#............#..##...........#.",
+            "...#...........#...#...........##..#............#.",
+            "...#........####..##...........#...#............#.",
+            "..###########..#..#............#...#...........##.",
+            ".##............#..#............#..##...........#..",
+            ".#............##.##............#..#............##.",
+            ".#............#..#............##.##.............#.",
+            "##............#.##.............#.#..............##",
+            "#.............#.#..............###...............#",
+            "#.............###.................................",
+            "..................................................",
+        ];
+        let (w, h) = (art[0].len(), art.len());
+        let m = Mask::from_values(
+            w,
+            h,
+            art.iter()
+                .flat_map(|r| r.chars().map(|c| c == '#'))
+                .collect(),
+        );
+        let background = |m: &Mask| {
+            let empty = Mask::from_values(w, h, m.values.iter().map(|&v| !v).collect());
+            components4(&empty)
+        };
+        for strength in [50u8, 100] {
+            let (add, remove) = band_tidy(
+                &m,
+                BandOptions {
+                    width: 1.5,
+                    strength,
+                },
+            );
+            let out = apply(&m, &(add.clone(), remove));
+            assert_eq!(
+                background(&out),
+                background(&m),
+                "strength {strength}\n{}",
+                rows(&out).join("\n")
+            );
+            // 関節の線（28 行目）の上、指の輪郭から離れた所に画素を足さない（Λ 字にしない）。
+            for y in 24..28 {
+                for x in 25..34 {
+                    assert!(
+                        !add.values[y * w + x],
+                        "strength {strength} x {x} y {y}\n{}",
+                        rows(&out).join("\n")
+                    );
+                }
+            }
+        }
     }
 }
