@@ -79,8 +79,8 @@ export function createUsedColorsPanel() {
   const tool = (label, title, action) => el("button", { class: "cu-tool", title, onclick: action }, label);
   const replaceTools = el("div", { class: "cu-replace-tools" },
     tool(tr("描画色"), tr("選んだ色の置き換え後の色を、今の描画色にします。"), () => paletteOp({ op: "replace_with_drawing_color" })),
-    tool(tr("スポイト"), tr("キャンバスの色をクリックして、選んだ色の置き換え後の色にします。Escで中止。"), async () => {
-      const c = await eyedrop.begin(tr("置き換え後の色：キャンバスの色をクリックしてください（Esc でやめる）"));
+    tool(tr("スポイト"), tr("画面の色をクリックして、選んだ色の置き換え後の色にします。Escで中止。"), async () => {
+      const c = await eyedrop.begin(tr("置き換え後の色：画面の色をクリックしてください（Esc でやめる）"));
       if (c) await paletteOp({ op: "set_replacement", targets: [], color: c });
     }),
     tool(tr("色を選ぶ"), tr("カラーピッカーで、選んだ色の置き換え後の色を決めます。"), () => editReplacementForSelection()),
@@ -267,7 +267,7 @@ export function createUsedColorsPanel() {
       rep.addEventListener("contextmenu", async (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const c = await eyedrop.begin(tr("置換色　元色 #{hex}：キャンバスの色をクリックしてください（Esc でやめる）", { hex: row.code }));
+        const c = await eyedrop.begin(tr("置換色　元色 #{hex}：画面の色をクリックしてください（Esc でやめる）", { hex: row.code }));
         if (c) await paletteOp({ op: "set_replacement", targets: [row.rgb], color: c });
       });
       source.append(el("span", { class: "cu-arrow" }, "→"), rep, el("span", { class: "cu-code rep" }, row.replacement ? row.replacement.slice(1) : tr("未設定")));

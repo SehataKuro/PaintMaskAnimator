@@ -385,6 +385,15 @@ async function scheduleReload(fit = false) {
   }
 }
 
+// 画面のスポイト（color_state.js）がキャンバスの上で拾ったら、ここで元の色を拾う。
+eyedrop.setCanvasPicker(async (x, y) => {
+  const p = toCanvas(x, y);
+  if (!p.inside || document.elementFromPoint(x, y) !== canvas) return undefined;
+  const q = viewer.screenToImage(p.x, p.y);
+  const picked = await invoke("tool_sample_color", { x: q.x, y: q.y, source: "display" }).catch(() => null);
+  return picked ? picked.rgb : null;
+});
+
 // スポイト：表示しているキャンバスの画素（背景の表示色・置換のプレビューを含む）を拾う。
 // 色のパネルのスポイト：ツールのスポイトと同じく、表示しているレイヤーの元の色を拾う
 // （描画色は変えない）。透明・白は白（背景）。画像の外なら null。

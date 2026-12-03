@@ -8,7 +8,7 @@
 // 色の欄・E/C/X のキー・スポイトと同じ所を読み書きするので、どこから変えてもそろう）。
 //
 // ほかに、パネルから開くメニュー・入力の窓・カラーピッカー・「色相・彩度・明度」の窓と、
-// スポイト（WKWebView には EyeDropper が無いので、キャンバスの色を拾う）を置く。
+// 画面のどこからでも色を拾うスポイト（OS の窓口は Rust の screen_color.rs）を置く。
 import { clamp, fromHsv, hex, parseHex, toHsv } from "./color_math.js";
 import { toolStore } from "./tools.js";
 import { tr } from "./i18n.js";
@@ -328,25 +328,53 @@ export function chooseItem(title, label, choices, current = 0) {
 
 // ---- スポイト ------------------------------------------------------------
 //
-// Qt 版は画面のどこからでも色を拾えた（ScreenColorPickerOverlay）。WKWebView には EyeDropper が
-// 無いので、キャンバスの上でクリックした色を拾う。待っているあいだにキャンバスを押すと、
-// app.js が deliver(色) を呼ぶ。Esc でやめる。
+// Qt 版と同じく、画面のどこからでも色を拾う（Rust の pick_screen_color。macOS は OS の色の
+// 採取、Windows は画面を覆う窓）。拾った所がキャンバスの上なら、画面に出ている色ではなく
+// キャンバスの元の色（app.js が setCanvasPicker で渡す拾い方）を使う。
+// 画面から拾えない OS では、待っているあいだにキャンバスを押すと app.js が deliver(色) を
+// 呼ぶ。Esc でやめる。
 
 let pickWaiter = null;
+let pickToken = 0;
+let screenPick = true;
+let canvasPicker = null;
 export const eyedrop = {
   waiting: () => pickWaiter !== null,
+  /// キャンバスの上の点（窓の中身の座標）の色を拾う関数。キャンバスの外なら undefined、
+  /// 画像の外なら null を返す。
+  setCanvasPicker(fn) {
+    canvasPicker = fn;
+  },
   /// 色を待つ。拾えたら [r,g,b]、やめたら null。
-  begin(message = tr("キャンバスの色をクリックしてください（Esc でやめる）")) {
+  begin(message = tr("画面の色をクリックしてください（Esc でやめる）")) {
     pickWaiter?.(null);
-    showMessage(message, { ms: 60000 });
+    const token = ++pickToken;
+    showMessage(screenPick ? message : tr("キャンバスの色をクリックしてください（Esc でやめる）"), { ms: 60000 });
     document.body.classList.add("eyedropping");
-    return new Promise((resolve) => {
+    const done = new Promise((resolve) => {
       pickWaiter = (rgb) => {
         pickWaiter = null;
         document.body.classList.remove("eyedropping");
         resolve(rgb);
       };
     });
+    if (screenPick) {
+      invoke("pick_screen_color").then(async (picked) => {
+        if (token !== pickToken) return;
+        if (!picked) {
+          eyedrop.cancel();
+          return;
+        }
+        const exact = picked.at && canvasPicker ? await canvasPicker(picked.at[0], picked.at[1]) : undefined;
+        if (token === pickToken) eyedrop.deliver(exact ?? picked.rgb);
+      }, (e) => {
+        // この OS では画面から拾えない：キャンバスを押して拾う。
+        console.warn(e);
+        screenPick = false;
+        if (token === pickToken) showMessage(tr("キャンバスの色をクリックしてください（Esc でやめる）"), { ms: 60000 });
+      });
+    }
+    return done;
   },
   deliver(rgb) {
     pickWaiter?.(rgb);
@@ -397,7 +425,7 @@ export function pickColor(initial, { title = tr("色を選択"), preview = null,
     const spin = (max) => el("input", { type: "number", min: 0, max, step: 1, class: "cp-num" });
     const [hIn, sIn, bIn, rIn, gIn, blIn] = [360, 100, 100, 255, 255, 255].map(spin);
     const hexIn = el("input", { type: "text", maxlength: 7, class: "cp-hex", title: tr("カラーコードを入力して Enter") });
-    const eye = el("button", { title: tr("キャンバスの色を拾う（Esc でやめる）") }, tr("スポイト"));
+    const eye = el("button", { title: tr("画面の色を拾う（Esc でやめる）") }, tr("スポイト"));
     const previewBox = el("input", { type: "checkbox", checked: previewOn });
 
     const drawField = () => {
