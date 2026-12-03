@@ -234,13 +234,11 @@ mod imp {
         }
         let c = GetPixel(dc, point.x, point.y);
         ReleaseDC(std::ptr::null_mut(), dc);
-        (c != 0xffff_ffff).then(|| {
-            [
-                (c & 0xff) as u8,
-                ((c >> 8) & 0xff) as u8,
-                ((c >> 16) & 0xff) as u8,
-            ]
-        })
+        (c != 0xffff_ffff).then_some([
+            (c & 0xff) as u8,
+            ((c >> 8) & 0xff) as u8,
+            ((c >> 16) & 0xff) as u8,
+        ])
     }
 
     unsafe fn finish(hwnd: HWND, state: State) {
