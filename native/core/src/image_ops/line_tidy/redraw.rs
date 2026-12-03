@@ -1504,9 +1504,20 @@ fn join_corners(
                     if mine.0 != mine.1 {
                         let (a_end, b_end) = (near_end(x, y, mine.0), near_end(nx, ny, mine.1));
                         // 別の線どうしは、線の途中では角でつながない。片方の端がもう片方に
-                        // 当たる所と、X 字に交わる所はつなぐ。縮めて間の詰まった平行線の
+                        // 当たる所と、X 字に交わる所はつなぐ。両方とも端なら、端どうしがほぼ同じ所（角で
+                        // 分けた 1 本の線）のときだけつなぐ。縮めて間の詰まった平行線の
                         // 端どうし（波線の端など）をつなぐと、端が塊になる。
-                        if !(a_end ^ b_end || crossing(x, y, mine)) {
+                        let shared = a_end
+                            && b_end
+                            && ends
+                                .get(mine.0 as usize)
+                                .zip(ends.get(mine.1 as usize))
+                                .is_some_and(|(e, f)| {
+                                    e.iter().any(|p| {
+                                        f.iter().any(|q| (p.0 - q.0).hypot(p.1 - q.1) <= 1.0)
+                                    })
+                                });
+                        if !(a_end ^ b_end || shared || crossing(x, y, mine)) {
                             continue;
                         }
                     }
