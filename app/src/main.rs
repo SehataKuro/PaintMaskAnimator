@@ -32,6 +32,7 @@ mod imports_layer;
 mod paint_ops;
 mod pen;
 mod pen_selftest;
+mod screen_color; // 画面のどこからでも色を拾うスポイト。
 mod session;
 // タイムラインのパネル（timeline.rs）。
 mod timeline;
@@ -395,6 +396,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             startup,
             error_log::report_ui_error,
+            screen_color::pick_screen_color,
             error_log::error_log_pending,
             error_log::error_log_seen,
             file_open::file_open_take,
