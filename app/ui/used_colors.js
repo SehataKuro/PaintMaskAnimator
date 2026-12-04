@@ -11,6 +11,7 @@
 // - 置換色が未設定の色は、見本に赤い斜線を引く
 import { hex, parseHex } from "./color_math.js";
 import { tr } from "./i18n.js";
+import { iconNode, iconSvg } from "./icons.js";
 import {
   adjustHsv,
   alertBox,
@@ -34,6 +35,14 @@ import { pendingTween } from "./tween.js"; // 【Group C】
 const ROW_HEIGHT = 24;
 const IS_MAC = /Mac/.test(navigator.platform);
 const CTRL = IS_MAC ? "⌘" : "Ctrl";
+
+/// 中身を作り直すボタン用のアイコン（塗り直しの登録をしない）。
+function icon(name) {
+  const span = document.createElement("span");
+  span.className = "pma-icon";
+  span.innerHTML = iconSvg(name);
+  return span;
+}
 const ALT = IS_MAC ? "⌥" : "Alt";
 
 const HELP = tr(
@@ -69,22 +78,24 @@ export function createUsedColorsPanel() {
   const previewBtn = el("button", {
     class: "cu-icon-btn cu-preview",
     title: tr("キャンバスでプレビュー：ON のあいだ、置き換えた見た目を表示します（画像は変えません）。"),
-  }, "👁");
-  const chartBtn = el("button", { class: "cu-icon-btn", title: tr("カラーチャート（親子色とタグ）を開きます。") }, "▦");
-  const folderBtn = el("button", { class: "cu-icon-btn", title: tr("使用色をまとめるフォルダーを作成します。") }, "＋▭");
-  const menuBtn = el("button", { class: "cu-icon-btn", title: tr("まとめて行う操作") }, "☰");
+  }, iconNode("eye"));
+  const chartBtn = el("button", { class: "cu-icon-btn cu-chart", title: tr("カラーチャート（親子色とタグ）を開きます。") }, iconNode("color_chart"));
+  const folderBtn = el("button", { class: "cu-icon-btn", title: tr("使用色をまとめるフォルダーを作成します。") }, iconNode("folder_plus"));
+  const menuBtn = el("button", { class: "cu-icon-btn", title: tr("まとめて行う操作") }, iconNode("menu"));
   root.append(el("div", { class: "cu-top" }, modeSwitch, count, el("span", { class: "cu-stretch" }), previewBtn, chartBtn, folderBtn, menuBtn));
 
   // ---- 置き換えの道具 ----
-  const tool = (label, title, action) => el("button", { class: "cu-tool", title, onclick: action }, label);
+  // Qt の _make_tool_button と同じく、アイコン＋文字。
+  const tool = (icon, label, title, action, cls = "") =>
+    el("button", { class: `cu-tool ${cls}`, title, onclick: action }, iconNode(icon), label);
   const replaceTools = el("div", { class: "cu-replace-tools" },
-    tool(tr("描画色"), tr("選んだ色の置き換え後の色を、今の描画色にします。"), () => paletteOp({ op: "replace_with_drawing_color" })),
-    tool(tr("スポイト"), tr("画面の色をクリックして、選んだ色の置き換え後の色にします。Escで中止。"), async () => {
+    tool("draft", tr("描画色"), tr("選んだ色の置き換え後の色を、今の描画色にします。"), () => paletteOp({ op: "replace_with_drawing_color" })),
+    tool("eyedropper", tr("スポイト"), tr("画面の色をクリックして、選んだ色の置き換え後の色にします。Escで中止。"), async () => {
       const c = await eyedrop.begin(tr("置き換え後の色：画面の色をクリックしてください（Esc でやめる）"));
       if (c) await paletteOp({ op: "set_replacement", targets: [], color: c });
     }),
-    tool(tr("色を選ぶ"), tr("カラーピッカーで、選んだ色の置き換え後の色を決めます。"), () => editReplacementForSelection()),
-    tool(tr("解除"), tr("選んだ色の置き換えをやめます。"), () => paletteOp({ op: "clear_replacements", targets: [] })),
+    tool("color_wheel", tr("色を選ぶ"), tr("カラーピッカーで、選んだ色の置き換え後の色を決めます。"), () => editReplacementForSelection()),
+    tool("close", tr("解除"), tr("選んだ色の置き換えをやめます。"), () => paletteOp({ op: "clear_replacements", targets: [] }), "clear"),
   );
   root.append(replaceTools);
 
@@ -315,14 +326,15 @@ export function createUsedColorsPanel() {
     mergeBtn.style.display = p.replace_mode ? "none" : "";
     applyBtn.style.display = p.replace_mode ? "" : "none";
     mergeBtn.disabled = !p.can_merge;
-    mergeBtn.replaceChildren(tr("統合"));
+    // 中身を毎回作り直すので、アイコンは塗り直しの対象にしない（線は文字の色だけで描く）。
+    mergeBtn.replaceChildren(icon("merge"), tr("統合"));
     if (p.focus && p.selected_count) {
       const s = el("span", { class: "cu-swatch small" });
       s.style.background = p.focus;
       mergeBtn.append(el("span", { class: "cu-merge-arrow" }, "  →"), s, el("span", { class: "cu-code" }, p.focus.slice(1)));
     }
     applyBtn.disabled = !p.replacement_count;
-    applyBtn.textContent = p.replacement_count ? tr("全コマを置き換え（{count}色）", { count: p.replacement_count }) : tr("全コマを置き換え");
+    applyBtn.replaceChildren(icon("success"), p.replacement_count ? tr("全コマを置き換え（{count}色）", { count: p.replacement_count }) : tr("全コマを置き換え"));
     selectionStatus.textContent = p.selected_count ? tr("{count}色を選択中", { count: p.selected_count }) : tr("選択なし");
     if (p.restricted) selectionStatus.textContent += tr("　描ける範囲を絞っています");
 

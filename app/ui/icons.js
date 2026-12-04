@@ -1,5 +1,6 @@
 // 線のアイコン（Qt 版の paintmaskanimator/icons.py の _PATHS と同じ SVG）。
 // icons.py から書き出した。currentColor は文字の色、ACCENT はアクセントの色に置き換える。
+// color_chart だけは Tauri で足した（Qt 版の色のパネルにはカラーチャートのボタンが無い）。
 
 const STROKE = "fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"";
 
@@ -61,6 +62,7 @@ export const PATHS = {
   "info": "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 11v5.5M12 7.8v.01\"/>",
   "success": "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"m8.2 12.2 2.6 2.6 5-5.2\"/>",
   "warning": "<path d=\"M10.3 4.3 2.9 17.2A2 2 0 0 0 4.6 20h14.8a2 2 0 0 0 1.7-2.8L13.7 4.3a2 2 0 0 0-3.4 0Z\"/><path d=\"M12 9.5v4M12 16.8v.01\"/>",
+  "color_chart": "<rect x=\"4\" y=\"4\" width=\"7\" height=\"7\" rx=\"1.5\" fill=\"ACCENT\" stroke=\"ACCENT\"/><rect x=\"13\" y=\"4\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"4\" y=\"13\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"13\" y=\"13\" width=\"7\" height=\"7\" rx=\"1.5\"/>",
   "error": "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"m9 9 6 6M15 9l-6 6\"/>",
 };
 
@@ -87,4 +89,12 @@ window.addEventListener("pma-theme", () => {
 export function setIcon(node, name) {
   node.innerHTML = iconSvg(name);
   tracked.set(node, name);
+}
+
+/// アイコンだけの <span>（ボタンの中で文字と並べる用）。テーマが変わったら塗り直す。
+export function iconNode(name) {
+  const span = document.createElement("span");
+  span.className = "pma-icon";
+  setIcon(span, name);
+  return span;
 }
