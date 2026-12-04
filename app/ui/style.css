@@ -157,6 +157,13 @@ button:hover { background: var(--hover); }
 .tl-btn.active { background: var(--selection); border-color: var(--accent); }
 .tl-btn.tl-play { min-width: 32px; }
 .tl-btn.tl-chip { border-radius: 12px; }
+/* シート／連番のタブ（Qt の mode_tabs）。選んだ方はシートなら黄、連番なら青（コマの色）。 */
+.tl-tabs { display: inline-flex; padding: 1px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 7px; }
+.tl-tabs .tl-btn.tl-tab { height: 20px; margin: 1px; padding: 0 12px; min-width: 34px; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); font-size: 11px; }
+.tl-tabs .tl-btn.tl-tab:hover:not(.active) { background: var(--hover); color: var(--text); }
+.tl-tabs .tl-btn.tl-tab.active { font-weight: 600; }
+.tl-tabs .tl-btn.tl-tab.sheet.active { background: var(--tl-sheet-key); color: var(--tl-sheet-key-text); }
+.tl-tabs .tl-btn.tl-tab.sequence.active { background: var(--tl-key); color: var(--tl-key-text); }
 .tl-btn.tl-small { min-width: 20px; height: 20px; padding: 0 4px; font-size: 11px; }
 /* 線のアイコン（icons.js）。Qt と同じく 26×24 の枠に 16px、再生は 14px でアクセント色の地。 */
 .pma-icon { display: inline-flex; flex: none; }
@@ -270,7 +277,8 @@ button:hover { background: var(--hover); }
   position: fixed;
   inset: 0;
   z-index: 1001;
-  background: rgba(0, 0, 0, 0.35);
+  /* Qt の窓と同じく、後ろの画面は暗くしない（触れないだけ）。 */
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -285,8 +293,9 @@ button:hover { background: var(--hover); }
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--text);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.35);
 }
-.tl-dialog-title { font-weight: 700; margin-bottom: 10px; }
+.tl-dialog-title { font-weight: 700; margin-bottom: 10px; cursor: move; user-select: none; -webkit-user-select: none; }
 .tl-dialog-note { color: var(--text-muted); margin-bottom: 8px; }
 .tl-dialog-field input { width: 60px; margin-left: 6px; }
 .tl-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
@@ -362,6 +371,10 @@ button:hover { background: var(--hover); }
 .pma-swatch-main { left: 0; top: 0; width: 33px; height: 33px; z-index: 1; }
 .pma-swatch-sub { left: 19px; top: 19px; width: 33px; height: 33px; }
 .pma-swatch-bg { left: 0; top: 55px; width: 52px; height: 14px; }
+.pma-swatch.single { width: 24px; height: 66px; }
+.pma-swatch.single .pma-swatch-main { left: 0; top: 0; width: 24px; height: 24px; }
+.pma-swatch.single .pma-swatch-sub { left: 0; top: 27px; width: 24px; height: 24px; }
+.pma-swatch.single .pma-swatch-bg { left: 0; top: 54px; width: 24px; height: 12px; }
 .pma-menu-item { display: flex; align-items: center; gap: 6px; }
 .pma-menu-item.checked { font-weight: 700; }
 .pma-menu-item.checked::before { content: "✓"; position: absolute; left: 3px; }
@@ -798,3 +811,107 @@ input[type="number"], .cw-code, .cp-hex {
 .sv-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
 .sv-view { flex: 1; position: relative; min-height: 0; }
 .sv-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+
+/* ---- 【アプリの外枠】題名の帯（Windows。titlebar.js）。メニューを同じ帯に並べる ---- */
+#titlebar {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: 30px;
+  background: var(--statusbar);
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tb-icon { width: 16px; height: 16px; margin: 7px 6px 7px 10px; pointer-events: none; }
+.tb-menubar { display: flex; align-items: stretch; flex: none; }
+.tb-menu-title {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  padding: 0 9px;
+  font-size: 12px;
+  cursor: default;
+}
+.tb-menu-title:hover, .tb-menu-title.open { background: var(--hover); }
+.tb-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tb-buttons { display: flex; flex: none; }
+.tb-button {
+  width: 46px;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+.tb-button:hover { background: var(--hover); }
+.tb-button.tb-close:hover { background: #c42b1c; color: #fff; }
+.tb-dropdown {
+  position: fixed;
+  z-index: 2000;
+  min-width: 220px;
+  padding: 4px 0;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tb-item { display: flex; align-items: center; height: 24px; padding: 0 12px 0 4px; white-space: nowrap; cursor: default; }
+.tb-item:hover:not(.disabled) { background: var(--selection); }
+.tb-item.disabled { color: var(--text-disabled); }
+.tb-check { width: 20px; text-align: center; flex: none; }
+.tb-label { flex: 1; padding-right: 24px; }
+.tb-key { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.tb-sep { height: 1px; margin: 4px 8px; background: var(--border); }
+
+/* ---- パネルの組の見出し（layout.js）：ハンバーガー・別の窓の ×・戻す場所の印 ---- */
+.dock-action button {
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dock-action button svg { width: 14px; height: 14px; display: block; }
+.dock-action button:hover { background: var(--hover); color: var(--text); }
+.dock-hamburger { padding: 0 2px 0 4px; }
+.dock-close button:hover { background: rgba(220, 60, 60, 0.47); color: var(--text); }
+/* 別の窓は枠が無いので、見出しの何も無いところが窓を動かす取っ手。 */
+body.popout .dv-void-container { cursor: move; }
+body.popout { border: 1px solid var(--border); box-sizing: border-box; }
+.dock-drop-preview {
+  position: fixed;
+  z-index: 1500;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  box-sizing: border-box;
+}

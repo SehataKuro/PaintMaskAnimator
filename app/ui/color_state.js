@@ -256,8 +256,26 @@ export function showMenu(items, x, y, doc = document) {
 export function dialog(title, build, { modal = true, className = "" } = {}) {
   return new Promise((resolve) => {
     const overlay = el("div", { class: `tl-dialog-overlay${modal ? "" : " modeless"}` });
-    const box = el("div", { class: `tl-dialog ${className}` }, el("div", { class: "tl-dialog-title" }, title));
+    const head = el("div", { class: "tl-dialog-title" }, title);
+    const box = el("div", { class: `tl-dialog ${className}` }, head);
     overlay.append(box);
+    // 題名をドラッグして動かす（dialogs.js の openDialog と同じ）。
+    let drag = null;
+    head.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const r = box.getBoundingClientRect();
+      drag = { x: e.clientX - r.left, y: e.clientY - r.top };
+      head.setPointerCapture(e.pointerId);
+    });
+    head.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const r = box.getBoundingClientRect();
+      box.style.position = "fixed";
+      box.style.margin = "0";
+      box.style.left = `${Math.min(Math.max(0, e.clientX - drag.x), window.innerWidth - 40)}px`;
+      box.style.top = `${Math.min(Math.max(0, e.clientY - drag.y), window.innerHeight - r.height / 2)}px`;
+    });
+    head.addEventListener("pointerup", () => (drag = null));
     let done = false;
     const close = (value) => {
       if (done) return;

@@ -2,6 +2,7 @@
 // RGB／HLS／CMYK を右クリックで切り替える。背景色で描いているあいだは動かさない。
 import { fromCmyk, fromHsl, toCmyk, toHsl, hex, clamp } from "./color_math.js";
 import { drawingOp, el, showMenu, startColors, subscribe } from "./color_state.js";
+import { registerPanelMenu } from "./layout.js";
 
 const KEY = "pma.colorSliders";
 
@@ -139,9 +140,8 @@ export function createColorSlidersPanel() {
     refreshGradients(c);
   };
 
-  root.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
-    showMenu(Object.keys(SPECS).map((m) => ({
+  // 表し方の切り替え（右クリックと、パネルのハンバーガー。Qt の _build_color_slider_menu）。
+  const modeItems = () => Object.keys(SPECS).map((m) => ({
       label: `${m === mode ? "● " : "　"}${m}`,
       action: () => {
         mode = m;
@@ -152,7 +152,11 @@ export function createColorSlidersPanel() {
         }
         rebuild();
       },
-    })), e.clientX, e.clientY, root.ownerDocument);
+    }));
+  registerPanelMenu("color-sliders", modeItems);
+  root.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    showMenu(modeItems(), e.clientX, e.clientY, root.ownerDocument);
   });
 
   subscribe("drawing", (d) => {

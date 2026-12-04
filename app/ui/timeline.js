@@ -163,8 +163,10 @@ export function createTimelinePanel({ invoke }) {
     return node;
   };
   const sep = () => el("span", { class: "tl-sep" });
-  const modeSheet = button("シート", "シート：タイムシートの絵番号を保持", () => setMode("sheet"), "tl-tab");
-  const modeSequence = button("連番", "連番：左から順番に自動採番", () => setMode("sequence"), "tl-tab");
+  // シートと連番は Qt の mode_tabs（QTabBar）と同じく、枠の中で切り替えるタブ。
+  const modeSheet = button("シート", "シート：タイムシートの絵番号を保持", () => setMode("sheet"), "tl-tab sheet");
+  const modeSequence = button("連番", "連番：左から順番に自動採番", () => setMode("sequence"), "tl-tab sequence");
+  const modeTabs = el("div", { class: "tl-tabs" }, modeSheet, modeSequence);
   const opacityLabel = el("span", { class: "tl-label" }, tr("不透明"));
   const opacity = el("input", {
     type: "range", min: "0", max: "100", value: "100", class: "tl-opacity",
@@ -198,7 +200,7 @@ export function createTimelinePanel({ invoke }) {
   const fps = el("input", { type: "number", min: "1", max: "60", value: "24", class: "tl-fps", title: "fps" });
   const fpsLabel = el("span", { class: "tl-label" }, "fps");
   toolbar.append(
-    modeSheet, modeSequence, sep(), opacityLabel, opacity, opacityValue, sep(),
+    modeTabs, sep(), opacityLabel, opacity, opacityValue, sep(),
     addBlank, addExposure, del, remap, sep(), normalize, badge,
     el("span", { class: "tl-stretch" }),
     first, prev, prevKey, play, nextKey, next, last, counter,

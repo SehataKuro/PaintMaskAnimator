@@ -9,6 +9,8 @@
 import { clamp, fromHsv, hex, parseHex, sameColor, toHsv } from "./color_math.js";
 import { tr } from "./i18n.js";
 import { activeColor, drawingOp, el, pickColor, showMenu, showMessage, startColors, subscribe } from "./color_state.js";
+import { drawingColorOptions } from "./tools.js";
+import { registerPanelMenu } from "./layout.js";
 
 const MODES_KEY = "pma.colorWheel";
 
@@ -279,21 +281,26 @@ export function createColorWheelPanel() {
   canvas.addEventListener("pointerup", () => (part = null));
   // ダブルクリック：いま編集している色（メイン／サブ）をカラーピッカーで決める。
   canvas.addEventListener("dblclick", () => editColor(current?.mode === "sub" ? "sub" : "main"));
-  canvas.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
+  // 形の切り替え（右クリックと、パネルのハンバーガー。Qt の _build_color_wheel_menu）。
+  const shapeItems = () => {
     const set = (k, v) => () => {
       modes[k] = v;
       saveModes(modes);
       cache = null;
       draw();
     };
-    showMenu([
+    return [
       { label: `${modes.hue === "RING" ? "● " : "　"}${tr("色相リング")}`, action: set("hue", "RING") },
       { label: `${modes.hue === "BAR" ? "● " : "　"}${tr("色相バー")}`, action: set("hue", "BAR") },
       "-",
       { label: `${modes.mode === "HSV" ? "● " : "　"}${tr("HSV（四角）")}`, action: set("mode", "HSV") },
       { label: `${modes.mode === "HLS" ? "● " : "　"}${tr("HLS（三角）")}`, action: set("mode", "HLS") },
-    ], e.clientX, e.clientY, root.ownerDocument);
+    ];
+  };
+  registerPanelMenu("color-wheel", shapeItems);
+  canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    showMenu(shapeItems(), e.clientX, e.clientY, root.ownerDocument);
   });
   canvas.title = tr("外側の色相リングと、内側の四角で彩度と明度を選択します。右クリックで形を切り替えます。");
 
@@ -347,8 +354,7 @@ export function createColorWheelPanel() {
   async function editColor(which) {
     if (!current) return;
     const initial = parseHex(current[which]);
-    const titles = { main: tr("メイン色"), sub: tr("サブ色"), transparent: tr("背景色の表示色") };
-    const c = await pickColor(initial, { title: titles[which] });
+    const c = await pickColor(initial, drawingColorOptions(which));
     if (!c) return;
     if (which === "transparent") await drawingOp({ op: "background", color: c });
     else await drawingOp({ op: "set", which, color: c });
