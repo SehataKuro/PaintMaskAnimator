@@ -131,7 +131,7 @@ async function runSteps({ invoke, pause }) {
   check("中央へ落とすと子になる", view()?.rows.filter((r) => r.parent).length === 2);
   document.querySelector(".cu-mode-btn:not(.replace)").click();
   await until(() => !view()?.replace_mode);
-  [...document.querySelectorAll(".cu-icon-btn")].find((b) => b.textContent === "▦")?.click();
+  document.querySelector(".cu-icon-btn.cu-chart")?.click();
   await until(() => document.querySelector(".cc-window"));
   [...document.querySelectorAll(".cc-content > button")].find((b) => b.textContent === tr("現在の親子付けを登録"))?.click();
   await until(() => document.querySelectorAll(".cc-tile").length >= 1);

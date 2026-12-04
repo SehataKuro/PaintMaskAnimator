@@ -158,6 +158,16 @@ button:hover { background: var(--hover); }
 .tl-btn.tl-play { min-width: 32px; }
 .tl-btn.tl-chip { border-radius: 12px; }
 .tl-btn.tl-small { min-width: 20px; height: 20px; padding: 0 4px; font-size: 11px; }
+/* 線のアイコン（icons.js）。Qt と同じく 26×24 の枠に 16px、再生は 14px でアクセント色の地。 */
+.pma-icon { display: inline-flex; flex: none; }
+.pma-icon svg { width: 16px; height: 16px; display: block; }
+.tl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.tl-btn.tl-icon { width: 26px; padding: 0; }
+.tl-btn.tl-small .pma-icon svg { width: 14px; height: 14px; }
+.tl-btn.tl-small.tl-icon { width: 20px; }
+.tl-btn.tl-play { width: 30px; background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.tl-btn.tl-play:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
+.tl-btn.tl-play .pma-icon svg { width: 14px; height: 14px; }
 .tl-sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
 .tl-stretch { flex: 1; }
 .tl-label { color: var(--text-muted); font-size: 12px; }
@@ -588,6 +598,9 @@ input[type="number"], .cw-code, .cp-hex {
 .cu-replace-tools { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 2px; flex: none; }
 .cu-tool { font-size: 11px; padding: 2px 8px; height: 26px; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; }
 .cu-tool:hover { border-color: var(--accent); background: var(--surface); }
+.cu-tool, .cu-icon-btn, .cu-bottom-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.cu-tool .pma-icon svg { width: 14px; height: 14px; }
+.cu-tool.clear { color: var(--error); }
 .cu-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; position: relative; }
 .cu-list { padding: 0 2px 4px; }
 .cu-empty { color: var(--text-muted); padding: 12px 6px; font-size: 12px; }

@@ -13,6 +13,7 @@
 // 再生ヘッドだけを描き直す（#107。キャンバスも同じ事件で今のコマを表示する）。
 
 import { tr } from "./i18n.js";
+import { iconNode, setIcon } from "./icons.js";
 import { pasteOnTimeline } from "./time_remap.js"; // 【タイムリマップの貼り付け】
 import { enableTween, editTween, cancelTween, pendingTween } from "./tween.js"; // 【トゥイーン】
 
@@ -151,11 +152,15 @@ export function createTimelinePanel({ invoke }) {
   // ---- ツールバー（Qt の TimelineWidget の上の並び） ----
   // 文字と説明は日本語で渡し、ここで訳す。説明は [見出し, 本文] でもよい（Qt の _titled_tip）。
   // 訳す前の説明は data-tip に残す（shell.js がメニューの操作のボタンをその頭で探す）。
-  const button = (label, title, onclick, cls = "") => {
+  // icon を渡すと Qt と同じ線のアイコン（icons.js）を付ける。label が空ならアイコンだけ。
+  const button = (label, title, onclick, cls = "", icon = null) => {
     const parts = Array.isArray(title) ? title : [title];
-    return el("button", {
-      type: "button", class: `tl-btn ${cls}`, title: parts.map((t) => tr(t)).join("\n"), "data-tip": parts.join("\n"), onclick,
-    }, tr(label));
+    const node = el("button", {
+      type: "button", class: `tl-btn ${cls}${icon && !label ? " tl-icon" : ""}`, title: parts.map((t) => tr(t)).join("\n"), "data-tip": parts.join("\n"), onclick,
+    });
+    if (icon) node.append(iconNode(icon));
+    if (label) node.append(tr(label));
+    return node;
   };
   const sep = () => el("span", { class: "tl-sep" });
   const modeSheet = button("シート", "シート：タイムシートの絵番号を保持", () => setMode("sheet"), "tl-tab");
@@ -166,25 +171,25 @@ export function createTimelinePanel({ invoke }) {
     title: tr("選択レイヤーの表示不透明度です。画像の色データ自体は変更しません。"),
   });
   const opacityValue = el("span", { class: "tl-label tl-opacity-value" }, "100%");
-  const addBlank = button("○", ["空フレームを追加", "現在の位置に空フレーム（○）を作ります。"], () => createBlankAtCurrent());
-  const addExposure = button("⟶", ["コマを伸ばす", "現在のキーフレーム／空フレームを1コマ伸ばします。"], () => extendCurrent());
-  const del = button("✕", "コマを削除（Shift+E）", () => edit({ op: "delete_frame" }));
+  const addBlank = button("", ["空フレームを追加", "現在の位置に空フレーム（○）を作ります。"], () => createBlankAtCurrent(), "", "frame_blank");
+  const addExposure = button("", ["コマを伸ばす", "現在のキーフレーム／空フレームを1コマ伸ばします。"], () => extendCurrent(), "", "frame_extend");
+  const del = button("", "コマを削除（Shift+E）", () => edit({ op: "delete_frame" }), "", "trash");
   // 【タイムリマップの貼り付け：time_remap.js】メニューと同じ操作を出す。
-  const remap = button("リマップ", ["リマップを貼り付け", "AEまたはToeiDigitalTimeSheetのコピー情報をタイムシートへ貼り付けます。"], () =>
-    window.dispatchEvent(new CustomEvent("pma-action", { detail: { id: "a_tl_paste_time_remap", source: "timeline" }, cancelable: true })));
-  const normalize = button("順番で正規化", ["タイムラインの順番で正規化", "左から最初に出てくる順に番号を振り直します。実行前に、振り直す番号の一覧を確認できます。"], () => normalizeDialog());
+  const remap = button("", ["リマップを貼り付け", "AEまたはToeiDigitalTimeSheetのコピー情報をタイムシートへ貼り付けます。"], () =>
+    window.dispatchEvent(new CustomEvent("pma-action", { detail: { id: "a_tl_paste_time_remap", source: "timeline" }, cancelable: true })), "", "remap");
+  const normalize = button("順番で正規化", ["タイムラインの順番で正規化", "左から最初に出てくる順に番号を振り直します。実行前に、振り直す番号の一覧を確認できます。"], () => normalizeDialog(), "", "sort_numbers");
   const badge = el("span", { class: "tl-badge" });
-  const first = button("⇤", "先頭へ（Home）", () => navigate("first"));
-  const prev = button("‹", "前のフレーム（1）", () => navigate("previous"));
-  const prevKey = button("«", "前のコマ（A）", () => navigate("previous_key"));
-  const play = button("▶", "再生／停止（Enter）", () => togglePlay(), "tl-play");
-  const nextKey = button("»", "次のコマ（S）", () => navigate("next_key"));
-  const next = button("›", "次のフレーム（2）", () => navigate("next"));
-  const last = button("⇥", "末尾へ（End）", () => navigate("last"));
+  const first = button("", "先頭へ（Home）", () => navigate("first"), "", "first_frame");
+  const prev = button("", "前のフレーム（1）", () => navigate("previous"), "", "prev_frame");
+  const prevKey = button("", "前のコマ（A）", () => navigate("previous_key"), "", "prev_key");
+  const play = button("", "再生／停止（Enter）", () => togglePlay(), "tl-play", "play");
+  const nextKey = button("", "次のコマ（S）", () => navigate("next_key"), "", "next_key");
+  const next = button("", "次のフレーム（2）", () => navigate("next"), "", "next_frame");
+  const last = button("", "末尾へ（End）", () => navigate("last"), "", "last_frame");
   const counter = el("span", { class: "tl-counter", title: tr("現在位置 / 最後のコマ") });
-  const onion = button("オニオンスキン", "オニオンスキン表示のON／OFF", () => setOptions({ onion: !view?.onion }), "tl-chip");
+  const onion = button("オニオンスキン", "オニオンスキン表示のON／OFF", () => setOptions({ onion: !view?.onion }), "tl-chip", "onion");
   // 【オニオン：onion.js】設定の窓（Qt の onion_settings。再クリックで閉じる）。
-  const onionSettings = button("設定", "クリックでオニオンスキン設定を開き、再クリックで閉じます。", () => window.dispatchEvent(new CustomEvent("pma-onion-settings")), "tl-chip");
+  const onionSettings = button("", "クリックでオニオンスキン設定を開き、再クリックで閉じます。", () => window.dispatchEvent(new CustomEvent("pma-onion-settings")), "", "settings");
   const follow = button("追従", "再生中にタイムラインを追いかける（OFF にすると止めたときだけ合わせる）", () => setOptions({ followPlayback: !view?.follow_playback }), "tl-chip");
   const hint = el("span", {
     class: "tl-hint",
@@ -202,9 +207,9 @@ export function createTimelinePanel({ invoke }) {
   );
 
   // レイヤー名の列の見出し（サムネイルの開閉・追加・削除）。
-  const expandAll = button("▸", "すべてのレイヤーのサムネイルを開く／閉じる", () => toggleAllExpanded(), "tl-small");
-  const layerAdd = button("+", "レイヤーを追加（Ctrl+Shift+N）", () => edit({ op: "add_layer" }), "tl-small");
-  const layerDel = button("−", "レイヤーを削除", () => deleteActiveLayer(), "tl-small");
+  const expandAll = button("", "すべてのレイヤーのサムネイルを開く／閉じる", () => toggleAllExpanded(), "tl-small", "chevron_right");
+  const layerAdd = button("", "レイヤーを追加（Ctrl+Shift+N）", () => edit({ op: "add_layer" }), "tl-small", "plus");
+  const layerDel = button("", "レイヤーを削除", () => deleteActiveLayer(), "tl-small", "minus");
   corner.append(expandAll, el("span", { class: "tl-corner-label" }, tr("レイヤー")), el("span", { class: "tl-stretch" }), layerAdd, layerDel);
 
   empty.append(el("div", {}, tr("作品を開いていません（.pman を窓へ落とすと開きます）")));
@@ -340,7 +345,7 @@ export function createTimelinePanel({ invoke }) {
     badge.textContent = view?.normalize_pending ? String(view.normalize_pending) : "";
     badge.style.display = sheet() && view?.normalize_pending ? "" : "none";
     badge.title = tr("番号の順番がタイムラインとずれている絵：{count}", { count: view?.normalize_pending ?? 0 });
-    play.textContent = view?.playing ? "■" : "▶";
+    setIcon(play.firstChild, view?.playing ? "pause" : "play");
     play.classList.toggle("active", !!view?.playing);
     onion.classList.toggle("active", !!view?.onion);
     follow.classList.toggle("active", !!view?.follow_playback);
@@ -351,7 +356,7 @@ export function createTimelinePanel({ invoke }) {
       opacityValue.textContent = `${Math.round(active.opacity * 100)}%`;
     }
     updateCounter();
-    expandAll.textContent = allExpanded() ? "▾" : "▸";
+    setIcon(expandAll.firstChild, allExpanded() ? "chevron_down" : "chevron_right");
   }
   function updateCounter() {
     timeFps = view?.fps ?? 24;
