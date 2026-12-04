@@ -73,19 +73,25 @@ pub(crate) fn with_session<T>(
     f: impl FnOnce(&mut Session) -> T,
 ) -> T {
     let state = app.state::<Shared>();
-    let (out, changed, synced, palette) = {
+    let (out, changed, synced, palette, tools) = {
         let mut s = state.lock().unwrap();
         let before = s.mark();
         let out = f(&mut s);
         // 使用色パネル（colors.rs）：使用色を数え直し、表示の絞り込みをそろえる。
         let synced = colors::sync(&mut s);
         let palette = synced.palette.then(|| s.palette_view());
-        (out, s.changes_since(before, source), synced, palette)
+        // 作品を入れ替えると、描画色（作品の metadata の colors）・選択範囲・変形もその作品のものに
+        // なる（Session::install）。ツールの画面へも知らせる。
+        let tools = (source == "open").then(|| s.tools.view());
+        (out, s.changes_since(before, source), synced, palette, tools)
     };
     if let Some(changed) = changed {
         let _ = app.emit("document-changed", changed);
     }
     colors::emit_synced(app, synced, palette);
+    if let Some(tools) = tools {
+        let _ = app.emit("tools-changed", tools);
+    }
     out
 }
 
