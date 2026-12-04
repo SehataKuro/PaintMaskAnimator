@@ -13,6 +13,11 @@ With ``--app`` the version is read from ``app/Cargo.toml`` instead: the Tauri
 app (0.9.0 and later) takes its version from there (tauri.conf.json has none,
 so the bundle, the installer and the About box all follow Cargo.toml).
 
+With ``--test-build`` only the version is checked. The Release workflow
+passes it when run by hand without a tag: that run builds installers to try
+out and publishes nothing, so the badges and the CHANGELOG section (both
+written when the release is prepared) are not needed yet.
+
 ``scripts/bump_version.py`` updates all of these in one go.
 """
 from __future__ import annotations
@@ -59,8 +64,10 @@ def changelog_problem(version: str) -> str | None:
 
 
 def main() -> int:
-    args = [a for a in sys.argv[1:] if a != "--app"]
+    flags = {"--app", "--test-build"}
+    args = [a for a in sys.argv[1:] if a not in flags]
     app = "--app" in sys.argv[1:]
+    test_build = "--test-build" in sys.argv[1:]
     expected = args[0].removeprefix("v") if args else ""
     actual = app_version() if app else project_version()
     source = "app/Cargo.toml" if app else "pyproject"
@@ -68,6 +75,9 @@ def main() -> int:
         print(f"release version {expected!r} does not match {source} version {actual!r}")
         print(f"run: python scripts/bump_version.py {expected}")
         return 1
+    if test_build:
+        print(actual)
+        return 0
     stale = stale_badges(actual)
     if stale:
         for name in stale:

@@ -187,8 +187,10 @@ jobs:
         with:
           python-version: "3.11"
 
+      # By hand without a tag nothing is published (publish-release needs a
+      # tag), so only the version must match; see check_version.py.
       - name: Validate release version
-        run: python scripts/check_version.py "$env:VERSION" --app
+        run: python scripts/check_version.py "$env:VERSION" --app ${{ !startsWith(github.ref, 'refs/tags/') && '--test-build' || '' }}
 
       - uses: ./.github/actions/rust-toolchain
 
@@ -265,7 +267,7 @@ jobs:
           python-version: "3.11"
 
       - name: Validate release version
-        run: python scripts/check_version.py "$VERSION" --app
+        run: python scripts/check_version.py "$VERSION" --app ${{ !startsWith(github.ref, 'refs/tags/') && '--test-build' || '' }}
 
       - uses: ./.github/actions/rust-toolchain
 
