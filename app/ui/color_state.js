@@ -338,6 +338,8 @@ let pickWaiter = null;
 let pickToken = 0;
 let screenPick = true;
 let canvasPicker = null;
+// 待っているあいだの案内（拾えたら、まだ出ていれば消す）。
+let pickHint = "";
 export const eyedrop = {
   waiting: () => pickWaiter !== null,
   /// キャンバスの上の点（窓の中身の座標）の色を拾う関数。キャンバスの外なら undefined、
@@ -349,7 +351,8 @@ export const eyedrop = {
   begin(message = tr("画面の色をクリックしてください（Esc でやめる）")) {
     pickWaiter?.(null);
     const token = ++pickToken;
-    showMessage(screenPick ? message : tr("キャンバスの色をクリックしてください（Esc でやめる）"), { ms: 60000 });
+    pickHint = screenPick ? message : tr("キャンバスの色をクリックしてください（Esc でやめる）");
+    showMessage(pickHint, { ms: 60000 });
     document.body.classList.add("eyedropping");
     const done = new Promise((resolve) => {
       pickWaiter = (rgb) => {
@@ -371,13 +374,21 @@ export const eyedrop = {
         // この OS では画面から拾えない：キャンバスを押して拾う。
         console.warn(e);
         screenPick = false;
-        if (token === pickToken) showMessage(tr("キャンバスの色をクリックしてください（Esc でやめる）"), { ms: 60000 });
+        if (token === pickToken) {
+          pickHint = tr("キャンバスの色をクリックしてください（Esc でやめる）");
+          showMessage(pickHint, { ms: 60000 });
+        }
       });
     }
     return done;
   },
   deliver(rgb) {
-    pickWaiter?.(rgb);
+    if (!pickWaiter) return;
+    pickWaiter(rgb);
+    // 拾えたのに「クリックしてください」が残らないように（Qt はステータスバーの文が時間で消える）。
+    const line = document.getElementById("status");
+    // 空にすると帯の高さが 0 になって画面がずれるので、空白を 1 つ残す。
+    if (rgb && line && line.textContent === pickHint) line.textContent = "\u00a0";
   },
   cancel() {
     if (pickWaiter) {
