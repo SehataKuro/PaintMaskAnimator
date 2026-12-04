@@ -387,7 +387,8 @@ export const eyedrop = {
     pickWaiter(rgb);
     // 拾えたのに「クリックしてください」が残らないように（Qt はステータスバーの文が時間で消える）。
     const line = document.getElementById("status");
-    if (rgb && line && line.textContent === pickHint) line.textContent = "";
+    // 空にすると帯の高さが 0 になって画面がずれるので、空白を 1 つ残す。
+    if (rgb && line && line.textContent === pickHint) line.textContent = "00a0";
   },
   cancel() {
     if (pickWaiter) {
