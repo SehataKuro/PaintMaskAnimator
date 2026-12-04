@@ -412,10 +412,17 @@ fn deleting_a_solid_line_fills_the_paint_under_it() {
 fn background_row_shows_the_background_display_color() {
     let mut s = opened("basic-bank-sheet.pman");
     s.tools.settings.background_color = [0x2E, 0xDD, 0x23];
-    assert!(sync(&mut s).palette, "背景色が変わったら使用色パネルを出し直す");
+    assert!(
+        sync(&mut s).palette,
+        "背景色が変わったら使用色パネルを出し直す"
+    );
     let view = s.palette_view();
     let RowView::Color {
-        hex, code, rgb, background: true, ..
+        hex,
+        code,
+        rgb,
+        background: true,
+        ..
     } = &view.rows[0]
     else {
         panic!("先頭は背景の行");
