@@ -7,7 +7,7 @@
 // - ブラシの線は app.js（筆圧の経路）が描く。ここはブラシ以外のツールと、ブラシの
 //   Shift＋クリックの直線、Ctrl＋Alt のドラッグでのサイズ変更を受け持つ。
 // - ツールのキー（P・G など）と、選択範囲・描画色のショートカット。
-import { toolStore, el, openDialog, selectTool, nextInGroup, groupOf, pickColor, holdKeys, refreshShortcuts, drawBadge } from "./tools.js";
+import { toolStore, el, openDialog, selectTool, nextInGroup, groupOf, pickColor, drawingColorOptions, holdKeys, refreshShortcuts, drawBadge } from "./tools.js";
 import { toolFlags, notify, openPressureDialog } from "./tool_properties.js";
 // 塗りの操作（paint_ops.js）：バケツのなぞり塗り・串刺し塗り・色置換・線整え。
 import { bucketDown, bucketMove, bucketUp, skewerClick, replaceColor, dustApply } from "./paint_ops.js";
@@ -698,7 +698,7 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
       notify(tr("メインカラーとサブカラーを切り替えました。"));
     },
     a_choose_background: async () => {
-      const rgb = await pickColor(settings().background_color);
+      const rgb = await pickColor(settings().background_color, drawingColorOptions("transparent"));
       if (rgb) toolStore.set({ background_color: rgb, color_mode: "transparent" });
     },
     a_brush_smaller: () => brushStep(-1),

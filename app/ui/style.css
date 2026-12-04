@@ -157,6 +157,13 @@ button:hover { background: var(--hover); }
 .tl-btn.active { background: var(--selection); border-color: var(--accent); }
 .tl-btn.tl-play { min-width: 32px; }
 .tl-btn.tl-chip { border-radius: 12px; }
+/* シート／連番のタブ（Qt の mode_tabs）。選んだ方はシートなら黄、連番なら青（コマの色）。 */
+.tl-tabs { display: inline-flex; padding: 1px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 7px; }
+.tl-tabs .tl-btn.tl-tab { height: 20px; margin: 1px; padding: 0 12px; min-width: 34px; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); font-size: 11px; }
+.tl-tabs .tl-btn.tl-tab:hover:not(.active) { background: var(--hover); color: var(--text); }
+.tl-tabs .tl-btn.tl-tab.active { font-weight: 600; }
+.tl-tabs .tl-btn.tl-tab.sheet.active { background: var(--tl-sheet-key); color: var(--tl-sheet-key-text); }
+.tl-tabs .tl-btn.tl-tab.sequence.active { background: var(--tl-key); color: var(--tl-key-text); }
 .tl-btn.tl-small { min-width: 20px; height: 20px; padding: 0 4px; font-size: 11px; }
 /* 線のアイコン（icons.js）。Qt と同じく 26×24 の枠に 16px、再生は 14px でアクセント色の地。 */
 .pma-icon { display: inline-flex; flex: none; }
@@ -270,7 +277,8 @@ button:hover { background: var(--hover); }
   position: fixed;
   inset: 0;
   z-index: 1001;
-  background: rgba(0, 0, 0, 0.35);
+  /* Qt の窓と同じく、後ろの画面は暗くしない（触れないだけ）。 */
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -285,8 +293,9 @@ button:hover { background: var(--hover); }
   border: 1px solid var(--border);
   border-radius: 8px;
   color: var(--text);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.35);
 }
-.tl-dialog-title { font-weight: 700; margin-bottom: 10px; }
+.tl-dialog-title { font-weight: 700; margin-bottom: 10px; cursor: move; user-select: none; -webkit-user-select: none; }
 .tl-dialog-note { color: var(--text-muted); margin-bottom: 8px; }
 .tl-dialog-field input { width: 60px; margin-left: 6px; }
 .tl-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
@@ -362,6 +371,10 @@ button:hover { background: var(--hover); }
 .pma-swatch-main { left: 0; top: 0; width: 33px; height: 33px; z-index: 1; }
 .pma-swatch-sub { left: 19px; top: 19px; width: 33px; height: 33px; }
 .pma-swatch-bg { left: 0; top: 55px; width: 52px; height: 14px; }
+.pma-swatch.single { width: 24px; height: 66px; }
+.pma-swatch.single .pma-swatch-main { left: 0; top: 0; width: 24px; height: 24px; }
+.pma-swatch.single .pma-swatch-sub { left: 0; top: 27px; width: 24px; height: 24px; }
+.pma-swatch.single .pma-swatch-bg { left: 0; top: 54px; width: 24px; height: 12px; }
 .pma-menu-item { display: flex; align-items: center; gap: 6px; }
 .pma-menu-item.checked { font-weight: 700; }
 .pma-menu-item.checked::before { content: "✓"; position: absolute; left: 3px; }

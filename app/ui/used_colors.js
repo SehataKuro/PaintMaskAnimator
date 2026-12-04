@@ -97,7 +97,8 @@ export function createUsedColorsPanel() {
     tool("color_wheel", tr("色を選ぶ"), tr("カラーピッカーで、選んだ色の置き換え後の色を決めます。"), () => editReplacementForSelection()),
     tool("close", tr("解除"), tr("選んだ色の置き換えをやめます。"), () => paletteOp({ op: "clear_replacements", targets: [] }), "clear"),
   );
-  root.append(replaceTools);
+  // 置き換えの道具は色の並びの下（一番下の枠の上）に置く。上に置くと、通常と置き換えを
+  // 切り替えるたびに色の並びが上下にずれる。
 
   // ---- 行 ----
   const scroll = el("div", { class: "cu-scroll" });
@@ -118,7 +119,7 @@ export function createUsedColorsPanel() {
   }, tr("全コマを置き換え"));
   const bottom = el("div", { class: "cu-bottom" }, mergeBtn, applyBtn);
   const selectionStatus = el("div", { class: "cu-selection" }, tr("選択なし"));
-  root.append(bottom, selectionStatus);
+  root.append(replaceTools, bottom, selectionStatus);
 
   let view = null;
 
