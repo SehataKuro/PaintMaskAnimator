@@ -371,6 +371,10 @@ button:hover { background: var(--hover); }
 .pma-swatch-main { left: 0; top: 0; width: 33px; height: 33px; z-index: 1; }
 .pma-swatch-sub { left: 19px; top: 19px; width: 33px; height: 33px; }
 .pma-swatch-bg { left: 0; top: 55px; width: 52px; height: 14px; }
+.pma-swatch.single { width: 24px; height: 66px; }
+.pma-swatch.single .pma-swatch-main { left: 0; top: 0; width: 24px; height: 24px; }
+.pma-swatch.single .pma-swatch-sub { left: 0; top: 27px; width: 24px; height: 24px; }
+.pma-swatch.single .pma-swatch-bg { left: 0; top: 54px; width: 24px; height: 12px; }
 .pma-menu-item { display: flex; align-items: center; gap: 6px; }
 .pma-menu-item.checked { font-weight: 700; }
 .pma-menu-item.checked::before { content: "✓"; position: absolute; left: 3px; }

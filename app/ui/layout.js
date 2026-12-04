@@ -120,8 +120,8 @@ const made = new Map();
 const titleOf = title;
 
 // パネルの組の一番細い幅。dockview の既定（100px）だと、ツールのパネルが 3 列より細くならない。
-// ツールは描画色の四角（52px）が収まる幅まで細くでき、1 列・2 列にもなる。
-const MINIMUM_WIDTHS = { tools: 60 };
+// ツールはアイコン 1 列（30px と余白）まで細くできる（Qt の width_for_columns(1)）。
+const MINIMUM_WIDTHS = { tools: 40 };
 
 function addPanel(id, position) {
   const panel = api.addPanel({ id, component: id, title: titleOf(id), position, minimumWidth: MINIMUM_WIDTHS[id] });

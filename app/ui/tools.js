@@ -441,6 +441,12 @@ export function createToolsPanel() {
   const grid = el("div", { class: "pma-tool-grid" });
   const swatch = el("div", { class: "pma-swatch" });
   panel.append(grid, swatch);
+  // アイコンが 1 列のときは、描画色も 1 列の並び（Qt の ColorSwatch.relayout の columns == 1：
+  // メインが上・サブが下・背景色の帯がその下。どれを選んでも並びは変えない）。
+  new ResizeObserver(() => {
+    const columns = Math.max(1, Math.floor((grid.clientWidth + 0.5) / 30));
+    swatch.classList.toggle("single", columns === 1);
+  }).observe(grid);
   // ショートカット設定で変えたキーを説明に出す。
   panel.addEventListener("pointerenter", () => refreshShortcuts());
 
