@@ -811,3 +811,107 @@ input[type="number"], .cw-code, .cp-hex {
 .sv-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
 .sv-view { flex: 1; position: relative; min-height: 0; }
 .sv-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+
+/* ---- 【アプリの外枠】題名の帯（Windows。titlebar.js）。メニューを同じ帯に並べる ---- */
+#titlebar {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: 30px;
+  background: var(--statusbar);
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tb-icon { width: 16px; height: 16px; margin: 7px 6px 7px 10px; pointer-events: none; }
+.tb-menubar { display: flex; align-items: stretch; flex: none; }
+.tb-menu-title {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  padding: 0 9px;
+  font-size: 12px;
+  cursor: default;
+}
+.tb-menu-title:hover, .tb-menu-title.open { background: var(--hover); }
+.tb-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tb-buttons { display: flex; flex: none; }
+.tb-button {
+  width: 46px;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+.tb-button:hover { background: var(--hover); }
+.tb-button.tb-close:hover { background: #c42b1c; color: #fff; }
+.tb-dropdown {
+  position: fixed;
+  z-index: 2000;
+  min-width: 220px;
+  padding: 4px 0;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tb-item { display: flex; align-items: center; height: 24px; padding: 0 12px 0 4px; white-space: nowrap; cursor: default; }
+.tb-item:hover:not(.disabled) { background: var(--selection); }
+.tb-item.disabled { color: var(--text-disabled); }
+.tb-check { width: 20px; text-align: center; flex: none; }
+.tb-label { flex: 1; padding-right: 24px; }
+.tb-key { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.tb-sep { height: 1px; margin: 4px 8px; background: var(--border); }
+
+/* ---- パネルの組の見出し（layout.js）：ハンバーガー・別の窓の ×・戻す場所の印 ---- */
+.dock-action button {
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dock-action button svg { width: 14px; height: 14px; display: block; }
+.dock-action button:hover { background: var(--hover); color: var(--text); }
+.dock-hamburger { padding: 0 2px 0 4px; }
+.dock-close button:hover { background: rgba(220, 60, 60, 0.47); color: var(--text); }
+/* 別の窓は枠が無いので、見出しの何も無いところが窓を動かす取っ手。 */
+body.popout .dv-void-container { cursor: move; }
+body.popout { border: 1px solid var(--border); box-sizing: border-box; }
+.dock-drop-preview {
+  position: fixed;
+  z-index: 1500;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  box-sizing: border-box;
+}

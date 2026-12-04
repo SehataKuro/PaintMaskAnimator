@@ -10,6 +10,7 @@
 import { Viewer } from "./viewer.js";
 import { tr } from "./i18n.js";
 import { createLayout } from "./layout.js";
+import { installTitlebar } from "./titlebar.js";
 // タイムラインのパネル（timeline.js）。
 import { createTimelinePanel } from "./timeline.js";
 // 色のパネル（カラーサークル・カラースライダー・使用色。color_state.js が状態を持つ）。
@@ -53,6 +54,8 @@ const canvas = document.createElement("canvas");
 canvasPanel.appendChild(canvas);
 canvasDock.appendChild(canvasPanel);
 let timelinePanel = null;
+// 【アプリの外枠】Windows は題名の帯にメニューを並べる（titlebar.js）。
+installTitlebar({ invoke, listen });
 createLayout(document.getElementById("dock"), {
   canvas: () => canvasDock,
   // タイムラインのパネル（timeline.js）。文書の変化は document-changed の事件で知る。

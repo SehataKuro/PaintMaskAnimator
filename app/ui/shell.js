@@ -9,6 +9,7 @@
 import { tr, setCatalogue } from "./i18n.js";
 import { message, ask, prompt, newDocumentDialog, memoWindow, updateMemoWindow, aboutDialog, toast, openDialog, el } from "./dialogs.js";
 import { createKeyHandler, shortcutDialog } from "./shortcuts.js";
+import { setTitleText } from "./titlebar.js";
 import { preferencesDialog } from "./preferences.js";
 import {
   panelStates, togglePanel, resetLayout, saveLayout, loadLayout, loadQtLayout, onLayoutChange, setLayoutTheme,
@@ -104,6 +105,7 @@ export async function initShell({ invoke, listen, hooks, startup }) {
       const state = await invoke("project_state");
       const title = state.title || `${tr("{NAME} — 新規プロジェクト", { NAME: state.app_name })}${state.suffix}`;
       await invoke("set_title", { title });
+      setTitleText(title);
       return state;
     } catch {
       return null;

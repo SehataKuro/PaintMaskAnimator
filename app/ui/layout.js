@@ -3,11 +3,20 @@
 //
 // パネルは OS の別の窓にも出せる（dockview の popout）。別の窓は Rust の on_new_window で、
 // 同じ設定の WebView の窓として開く。キャンバスは WebGL の文脈を持つので、別の窓には出さない。
+//
+// 組の見出し（Qt の main_window_docking）：
+// - 左のハンバーガー：パネルごとの項目・フロート表示・パネルを閉じる
+// - 別の窓は枠を付けない（Rust）。見出しの何も無いところが題名の帯で、ドラッグで窓が動く。
+//   主の窓の上で放すと、その場所へ戻る（Qt の浮いたパネルを戻すのと同じ）。右に ×。
 
 import { tr } from "./i18n.js";
+import { setIcon } from "./icons.js";
+import { showMenu } from "./color_state.js";
 
 const DV = window["dockview-core"];
 const { invoke } = window.__TAURI__.core;
+const TauriWindow = window.__TAURI__.window;
+const PhysicalPosition = window.__TAURI__.dpi?.PhysicalPosition ?? TauriWindow.PhysicalPosition;
 
 /// 既定のパネル。[id, 題名]。中身は app.js が `panels` で渡す。
 export const PANELS = [
@@ -30,34 +39,66 @@ function retitle() {
   for (const [id] of PANELS) api.getPanel(id)?.api.setTitle(title(id));
 }
 
-function headerAction(group) {
+// ---- ハンバーガー（Qt の _attach_area_hamburger・_rebuild_dock_menu） ----
+
+/// パネルごとの項目（Qt の _dock_menu_builders）。id → () => showMenu の項目の並び。
+const panelMenus = new Map();
+export function registerPanelMenu(id, items) {
+  panelMenus.set(id, items);
+}
+
+function hamburger(group) {
   const holder = document.createElement("div");
-  holder.className = "dock-action";
+  holder.className = "dock-action dock-hamburger";
   const button = document.createElement("button");
+  button.type = "button";
+  button.tabIndex = -1;
+  button.title = tr("パネルのメニュー");
+  setIcon(button, "menu");
   holder.appendChild(button);
-  const refresh = () => {
-    const out = group.api.location.type === "popout";
-    const hasCanvas = group.panels.some((p) => p.id === "canvas");
-    button.style.display = hasCanvas ? "none" : "";
-    button.textContent = out ? tr("戻す") : "⧉";
-    button.title = out ? tr("メインの窓に戻す") : tr("別の窓に出す");
-  };
-  button.addEventListener("click", async () => {
-    if (group.api.location.type === "popout") {
-      // 窓を閉じると、dockview がもとの場所に戻す。
-      const label = popoutLabels.get(group);
-      if (label) await invoke("close_window", { label });
-    } else {
-      await api.addPopoutGroup(group);
-    }
+  button.addEventListener("pointerdown", (e) => e.stopPropagation());
+  button.addEventListener("click", (e) => {
+    const panel = group.activePanel;
+    if (!panel) return;
+    const own = panelMenus.get(panel.id)?.() ?? [];
+    const popped = group.api.location.type === "popout";
+    const canvas = panel.id === "canvas";
+    const items = [
+      ...own,
+      ...(own.length ? ["-"] : []),
+      { label: tr("フロート表示"), disabled: popped || canvas, action: () => api.addPopoutGroup(panel) },
+      { label: tr("パネルを閉じる"), disabled: canvas, action: () => togglePanel(panel.id, false) },
+    ];
+    const r = button.getBoundingClientRect();
+    showMenu(items, r.left, r.bottom, button.ownerDocument);
+    e.stopPropagation();
   });
+  return { element: holder, init: () => {}, dispose: () => {} };
+}
+
+/// 別の窓の右の ×（Qt の floatingCloseButton：今のパネルを閉じる）。主の窓では出さない。
+function closeAction(group) {
+  const holder = document.createElement("div");
+  holder.className = "dock-action dock-close";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.tabIndex = -1;
+  button.title = tr("パネルを閉じる");
+  setIcon(button, "close");
+  holder.appendChild(button);
+  button.addEventListener("pointerdown", (e) => e.stopPropagation());
+  button.addEventListener("click", () => {
+    const panel = group.activePanel;
+    if (panel) togglePanel(panel.id, false);
+  });
+  const refresh = () => {
+    holder.style.display = group.api.location.type === "popout" ? "" : "none";
+  };
   return {
     element: holder,
     init: () => {
       refresh();
       group.api.onDidLocationChange?.(refresh);
-      group.api.onDidAddPanel?.(refresh);
-      group.api.onDidRemovePanel?.(refresh);
     },
     dispose: () => {},
   };
@@ -73,7 +114,8 @@ export function createLayout(host, panels) {
   api = DV.createDockview(host, {
     theme: DV.themeDark,
     popoutUrl: "/popout.html",
-    createRightHeaderActionComponent: headerAction,
+    createPrefixHeaderActionComponent: hamburger,
+    createRightHeaderActionComponent: closeAction,
     createComponent: (options) => {
       // 【アプリの外枠】パネルを閉じて出し直すとき・配置を戻すときも同じ中身を使う。
       let element = made.get(options.name);
@@ -97,7 +139,121 @@ export function createLayout(host, panels) {
   api.onDidRemovePopoutGroup((e) => popoutLabels.delete(e.group));
 
   addDefaults();
+  enableToolsSnap();
   return api;
+}
+
+// ---- 別の窓を見出しで動かす・主の窓へ戻す ----
+
+/// 主の窓の中で、画面の点（物理 px）の下にある組と、落とす向き。
+function dropTarget(physX, physY, main) {
+  const x = (physX - main.x) / main.scale;
+  const y = (physY - main.y) / main.scale;
+  if (x < 0 || y < 0 || x > main.width / main.scale || y > main.height / main.scale) return null;
+  for (const group of api.groups) {
+    if (group.api.location.type !== "grid") continue;
+    const r = group.element.getBoundingClientRect();
+    if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+    const fx = (x - r.left) / r.width;
+    const fy = (y - r.top) / r.height;
+    // 端の 1/4 は横・上下へ分ける。真ん中はタブとして重ねる。
+    const edges = [["left", fx], ["right", 1 - fx], ["top", fy], ["bottom", 1 - fy]].filter(([, d]) => d < 0.25);
+    const position = edges.length ? edges.sort((a, b) => a[1] - b[1])[0][0] : "center";
+    return { group, position, rect: r };
+  }
+  return null;
+}
+
+let preview = null;
+function showDropPreview(target) {
+  if (!target) {
+    preview?.remove();
+    preview = null;
+    return;
+  }
+  if (!preview) {
+    preview = document.createElement("div");
+    preview.className = "dock-drop-preview";
+    document.body.append(preview);
+  }
+  const { rect: r, position } = target;
+  const box = { left: r.left, top: r.top, width: r.width, height: r.height };
+  if (position === "left" || position === "right") box.width = r.width / 2;
+  if (position === "right") box.left = r.left + r.width / 2;
+  if (position === "top" || position === "bottom") box.height = r.height / 2;
+  if (position === "bottom") box.top = r.top + r.height / 2;
+  Object.assign(preview.style, {
+    left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`,
+  });
+}
+
+/// 別の窓の見出しの何も無いところをドラッグして窓を動かす。主の窓の上で放すと戻す。
+function enablePopoutDrag(group, doc) {
+  if (doc.pmaDrag) return;
+  doc.pmaDrag = true;
+  // dockview も同じところで組のドラッグ（ポインターと HTML5 の両方）を始める。別の窓では
+  // 主の窓の中の位置として扱われて配置が崩れるので、ここで先に受けて dockview へは渡さない。
+  doc.addEventListener("dragstart", (e) => {
+    if (e.target.closest?.(".dv-void-container")) e.preventDefault();
+  }, true);
+  doc.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    const handle = e.target.closest?.(".dv-void-container");
+    if (!handle) return;
+    const label = popoutLabels.get(group);
+    if (!label) return;
+    e.preventDefault();
+    e.stopPropagation();
+    handle.setPointerCapture(e.pointerId);
+    const start = { x: e.screenX, y: e.screenY, clientX: e.clientX, clientY: e.clientY };
+    let info = null;
+    let last = null;
+    let frame = 0;
+    let target = null;
+    let finished = false;
+    (async () => {
+      const win = await TauriWindow.Window.getByLabel(label);
+      const main = TauriWindow.getCurrentWindow();
+      if (!win) return;
+      const [scale, pos, mainPos, mainSize, mainScale] = await Promise.all([
+        win.scaleFactor(), win.outerPosition(), main.innerPosition(), main.innerSize(), main.scaleFactor(),
+      ]);
+      info = { win, scale, pos, main: { x: mainPos.x, y: mainPos.y, width: mainSize.width, height: mainSize.height, scale: mainScale } };
+      if (last && !finished) apply();
+    })();
+    const apply = () => {
+      frame = 0;
+      if (!info || !last) return;
+      const dx = (last.screenX - start.x) * info.scale;
+      const dy = (last.screenY - start.y) * info.scale;
+      info.win.setPosition(new PhysicalPosition(Math.round(info.pos.x + dx), Math.round(info.pos.y + dy))).catch(() => {});
+      // 指の下の画面の点：窓の左上（動かす前）＋押した点＋動かした分。
+      const px = info.pos.x + start.clientX * info.scale + dx;
+      const py = info.pos.y + start.clientY * info.scale + dy;
+      target = dropTarget(px, py, info.main);
+      showDropPreview(target);
+    };
+    const move = (ev) => {
+      last = ev;
+      if (!frame) frame = requestAnimationFrame(apply);
+    };
+    const up = () => {
+      finished = true;
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      if (frame) cancelAnimationFrame(frame);
+      showDropPreview(null);
+      if (target) {
+        // dockview が別の窓からパネルを移し、空になった窓を閉じる。
+        group.api.moveTo({ group: target.group, position: target.position });
+        target.group.api.setActive?.();
+      }
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  }, true);
 }
 
 /// 既定の並び（パネルの id → 置く場所）。
@@ -121,7 +277,38 @@ const titleOf = title;
 
 // パネルの組の一番細い幅。dockview の既定（100px）だと、ツールのパネルが 3 列より細くならない。
 // ツールはアイコン 1 列（30px と余白）まで細くできる（Qt の width_for_columns(1)）。
-const MINIMUM_WIDTHS = { tools: 40 };
+// ツールのパネルの幅：パネルの内側の余白（左右 4px）＋ 1 列 30px × 列数 ＋ 1px（Qt の
+// ToolSelectorPanel.width_for_columns と同じ考え）。
+const TOOL_CELL = 30;
+const toolsWidth = (columns) => 8 + TOOL_CELL * Math.max(1, columns) + 1;
+
+const MINIMUM_WIDTHS = { tools: toolsWidth(1) };
+
+/// ツールの横の仕切りをドラッグして放したら、いちばん近い列数の幅へ吸い付かせる
+/// （Qt の _snap_tool_selector_width：人が仕切りを動かしたときだけ。配置を戻すときや
+/// 窓の大きさを変えたときは触らない）。
+function enableToolsSnap() {
+  let before = null;
+  document.addEventListener("pointerdown", (e) => {
+    if (!e.target.closest?.(".dv-sash")) return;
+    const group = api.getPanel("tools")?.group;
+    before = group?.api.location.type === "grid" ? group.api.width : null;
+  }, true);
+  window.addEventListener("pointerup", () => {
+    if (before == null) return;
+    const start = before;
+    before = null;
+    requestAnimationFrame(() => {
+      const group = api.getPanel("tools")?.group;
+      if (!group || group.api.location.type !== "grid") return;
+      const width = group.api.width;
+      if (width === start) return;
+      const columns = Math.max(1, Math.floor((width - 9 + TOOL_CELL / 2) / TOOL_CELL));
+      const target = toolsWidth(columns);
+      if (target !== width) group.api.setSize({ width: target });
+    });
+  }, true);
+}
 
 function addPanel(id, position) {
   const panel = api.addPanel({ id, component: id, title: titleOf(id), position, minimumWidth: MINIMUM_WIDTHS[id] });
@@ -282,6 +469,7 @@ function syncPopoutTheme(group, tries = 20) {
     return;
   }
   blockBrowserMenu(doc);
+  enablePopoutDrag(group, doc);
   const from = document.documentElement;
   const to = doc.documentElement;
   to.dataset.theme = from.dataset.theme ?? "";
@@ -307,7 +495,7 @@ export function fitDefaultSizes() {
 // 既定の幅と高さ（Qt 版の既定に近づける）。
 function sizeDefaults() {
   const set = (id, size) => api.getPanel(id)?.group.api.setSize(size);
-  set("tools", { width: 100 }); // 既定は 3 列（細くすると 2 列・1 列になる）
+  set("tools", { width: toolsWidth(3) }); // 既定は 3 列（細くすると 2 列・1 列になる）
   set("tool-properties", { width: 220 });
   // 右の列は、使用色へできるだけ高さを回す（サークルとスライダーは中身の分だけ）。
   set("color-wheel", { width: 260 });

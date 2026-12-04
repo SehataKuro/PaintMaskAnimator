@@ -301,17 +301,28 @@ fn open_main_window(app: &tauri::App) -> tauri::Result<()> {
     tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
         .title("PaintMaskAnimator")
         .inner_size(1440.0, 900.0)
+        // Windows は題名の帯を画面が描く（メニューを同じ帯に並べる。titlebar.js）。
+        .decorations(cfg!(target_os = "macos"))
         .on_new_window(move |url, features| {
             let n = count.fetch_add(1, Ordering::SeqCst) + 1;
-            match tauri::WebviewWindowBuilder::new(
+            // 別の窓は Qt の浮いたパネルと同じく枠を付けない（パネルの見出しを題名の帯にする）。
+            // 主の窓の持ち物にして、主の窓より前に出し、タスクバーにも並べない。
+            let mut builder = tauri::WebviewWindowBuilder::new(
                 &handle,
                 format!("popout-{n}"),
                 tauri::WebviewUrl::External(url),
             )
             .window_features(features)
             .title("PaintMaskAnimator")
-            .build()
-            {
+            .decorations(false)
+            .skip_taskbar(true);
+            if let Some(main) = handle.get_webview_window("main") {
+                builder = match builder.parent(&main) {
+                    Ok(b) => b,
+                    Err(_) => return tauri::webview::NewWindowResponse::Deny,
+                };
+            }
+            match builder.build() {
                 Ok(window) => tauri::webview::NewWindowResponse::Create { window },
                 Err(_) => tauri::webview::NewWindowResponse::Deny,
             }
@@ -585,6 +596,8 @@ fn main() {
             i18n::i18n_init,
             shell::shell_init,
             shell::shell_menu_state,
+            menu::menu_model,
+            menu::menu_select,
             shell::shell_set_update,
             shell::project_state,
             shell::prefs_get,

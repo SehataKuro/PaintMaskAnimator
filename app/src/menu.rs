@@ -17,9 +17,9 @@ use crate::actions::{self, Action};
 use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use tauri::menu::{
-    CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu, SubmenuBuilder,
-};
+#[cfg(target_os = "macos")]
+use tauri::menu::SubmenuBuilder;
+use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Wry};
 
 /// 画面の側が持つメニューの状態（パネルの表示・切り替えの状態・お知らせ）。
@@ -98,8 +98,49 @@ fn split_key(key: &str) -> Vec<&str> {
     key.split('+').filter(|s| !s.is_empty()).collect()
 }
 
+/// メニューの中身（OS のメニューにも、画面に描くメニューにも使う）。
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Node {
+    Item {
+        id: String,
+        label: String,
+        enabled: bool,
+        /// 切り替えの項目なら今の状態。
+        #[serde(skip_serializing_if = "Option::is_none")]
+        checked: Option<bool>,
+        /// メニューに出すキー（Qt の PortableText。修飾キー付きのものだけ）。
+        #[serde(skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
+    },
+    Separator,
+    Submenu {
+        label: String,
+        items: Vec<Node>,
+    },
+}
+
+fn item(id: impl Into<String>, label: impl Into<String>, enabled: bool) -> Node {
+    Node::Item {
+        id: id.into(),
+        label: label.into(),
+        enabled,
+        checked: None,
+        key: None,
+    }
+}
+
+fn check(id: impl Into<String>, label: impl Into<String>, checked: bool) -> Node {
+    Node::Item {
+        id: id.into(),
+        label: label.into(),
+        enabled: true,
+        checked: Some(checked),
+        key: None,
+    }
+}
+
 struct Builder<'a> {
-    app: &'a AppHandle,
     state: &'a MenuState,
 }
 
@@ -108,244 +149,158 @@ impl Builder<'_> {
         tr(&self.state.language, text)
     }
 
-    fn action(&self, id: &str) -> tauri::Result<Box<dyn IsMenuItem<Wry>>> {
+    fn action(&self, id: &str) -> Node {
         let action: &Action = actions::find(id).expect("一覧に無い操作");
-        let accel = self
+        let key = self
             .state
             .keys
             .get(id)
             .and_then(|keys| keys.first())
-            .and_then(|k| accelerator(k));
-        let label = self.t(action.label);
-        if action.checkable {
-            let checked = self.state.ui.checked.get(id).copied().unwrap_or(false);
-            Ok(Box::new(CheckMenuItem::with_id(
-                self.app,
-                id,
-                label,
-                true,
-                checked,
-                accel.as_deref(),
-            )?))
-        } else {
-            Ok(Box::new(MenuItem::with_id(
-                self.app,
-                id,
-                label,
-                true,
-                accel.as_deref(),
-            )?))
-        }
-    }
-
-    fn item(
-        &self,
-        id: impl Into<String>,
-        label: &str,
-        enabled: bool,
-    ) -> tauri::Result<Box<dyn IsMenuItem<Wry>>> {
-        Ok(Box::new(MenuItem::with_id(
-            self.app,
-            id.into(),
-            label,
-            enabled,
-            None::<&str>,
-        )?))
-    }
-
-    fn check(
-        &self,
-        id: impl Into<String>,
-        label: &str,
-        enabled: bool,
-        checked: bool,
-    ) -> tauri::Result<Box<dyn IsMenuItem<Wry>>> {
-        Ok(Box::new(CheckMenuItem::with_id(
-            self.app,
-            id.into(),
-            label,
-            enabled,
+            .filter(|k| accelerator(k).is_some())
+            .cloned();
+        let checked = action
+            .checkable
+            .then(|| self.state.ui.checked.get(id).copied().unwrap_or(false));
+        Node::Item {
+            id: id.to_string(),
+            label: self.t(action.label),
+            enabled: true,
             checked,
-            None::<&str>,
-        )?))
-    }
-
-    fn sep(&self) -> tauri::Result<Box<dyn IsMenuItem<Wry>>> {
-        Ok(Box::new(PredefinedMenuItem::separator(self.app)?))
+            key,
+        }
     }
 
     /// 項目の並び（"-" は区切り、"recent" は最近使ったファイルの小メニュー）。
-    fn submenu(&self, title: &str, ids: &[&str]) -> tauri::Result<Submenu<Wry>> {
-        let mut items = Vec::new();
-        for id in ids {
-            items.push(match *id {
-                "-" => self.sep()?,
-                "recent" => Box::new(self.recent()?),
-                id => self.action(id)?,
-            });
+    fn submenu(&self, title: &str, ids: &[&str]) -> Node {
+        let items = ids
+            .iter()
+            .map(|id| match *id {
+                "-" => Node::Separator,
+                "recent" => self.recent(),
+                id => self.action(id),
+            })
+            .collect();
+        Node::Submenu {
+            label: self.t(title),
+            items,
         }
-        let refs: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(|b| b.as_ref()).collect();
-        Submenu::with_items(self.app, self.t(title), true, &refs)
     }
 
     /// ファイル › 最近使用したファイル（main_window_project_io.fill_recent_menu）。
-    fn recent(&self) -> tauri::Result<Submenu<Wry>> {
-        let mut builder = SubmenuBuilder::new(self.app, self.t("最近使用したファイル"));
+    fn recent(&self) -> Node {
+        let mut items = Vec::new();
         if self.state.recent.is_empty() {
-            builder = builder.item(&MenuItem::with_id(
-                self.app,
-                "recent:none",
-                self.t("（なし）"),
-                false,
-                None::<&str>,
-            )?);
-            return builder.build();
+            items.push(item("recent:none", self.t("（なし）"), false));
+        } else {
+            for (index, path) in self.state.recent.iter().enumerate() {
+                let name = std::path::Path::new(path)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| path.clone());
+                let n = index + 1;
+                // Qt の「&1  名前」の番号（10 番目は 0）。
+                let label = if n <= 10 {
+                    format!("{}  {name}", n % 10)
+                } else {
+                    name
+                };
+                items.push(item(format!("recent:{index}"), label, true));
+            }
+            items.push(Node::Separator);
+            items.push(item("recent:clear", self.t("一覧を消去"), true));
         }
-        for (index, path) in self.state.recent.iter().enumerate() {
-            let name = std::path::Path::new(path)
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| path.clone());
-            let n = index + 1;
-            // Qt の「&1  名前」の番号（10 番目は 0）。
-            let label = if n <= 10 {
-                format!("{}  {name}", n % 10)
-            } else {
-                name
-            };
-            builder = builder.item(&MenuItem::with_id(
-                self.app,
-                format!("recent:{index}"),
-                label,
-                true,
-                None::<&str>,
-            )?);
+        Node::Submenu {
+            label: self.t("最近使用したファイル"),
+            items,
         }
-        builder = builder.separator().item(&MenuItem::with_id(
-            self.app,
-            "recent:clear",
-            self.t("一覧を消去"),
-            true,
-            None::<&str>,
-        )?);
-        builder.build()
     }
 
     /// ワークスペース（main_window_workspace.refresh_menu）。
-    fn workspace(&self) -> tauri::Result<Submenu<Wry>> {
+    fn workspace(&self) -> Node {
         let s = self.state;
         let mut items = vec![
-            self.item("workspace:save", &self.t("現在の配置を保存…"), true)?,
-            self.sep()?,
+            item("workspace:save", self.t("現在の配置を保存…"), true),
+            Node::Separator,
         ];
         let active = s
             .active_workspace
             .as_ref()
             .filter(|a| s.workspaces.contains(a));
-        items.push(self.check(
+        items.push(check(
             "workspace:default",
-            &self.t("初期設定"),
-            true,
+            self.t("初期設定"),
             active.is_none(),
-        )?);
+        ));
         if !s.workspaces.is_empty() {
             for (index, name) in s.workspaces.iter().enumerate() {
-                items.push(self.check(
+                items.push(check(
                     format!("workspace:{index}"),
-                    name,
-                    true,
+                    name.clone(),
                     Some(name) == active,
-                )?);
+                ));
             }
-            items.push(self.sep()?);
-            items.push(self.item("workspace:manage", &self.t("ワークスペースを管理…"), true)?);
+            items.push(Node::Separator);
+            items.push(item(
+                "workspace:manage",
+                self.t("ワークスペースを管理…"),
+                true,
+            ));
         }
-        let refs: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(|b| b.as_ref()).collect();
-        Submenu::with_items(self.app, self.t("ワークスペース"), true, &refs)
+        Node::Submenu {
+            label: self.t("ワークスペース"),
+            items,
+        }
     }
 
     /// パネル（各パネルの toggleViewAction）。
-    fn panels(&self) -> tauri::Result<Submenu<Wry>> {
-        let mut items = Vec::new();
-        for (id, title, visible) in &self.state.ui.panels {
-            if id == "canvas" {
-                continue;
-            }
-            items.push(self.check(format!("panel:{id}"), &self.t(title), true, *visible)?);
+    fn panels(&self) -> Node {
+        let items = self
+            .state
+            .ui
+            .panels
+            .iter()
+            .filter(|(id, _, _)| id != "canvas")
+            .map(|(id, title, visible)| check(format!("panel:{id}"), self.t(title), *visible))
+            .collect();
+        Node::Submenu {
+            label: self.t("パネル"),
+            items,
         }
-        let refs: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(|b| b.as_ref()).collect();
-        Submenu::with_items(self.app, self.t("パネル"), true, &refs)
     }
 
-    fn help(&self) -> tauri::Result<Submenu<Wry>> {
-        let items = [
-            self.item("help:check_update", &self.t("更新を確認…"), true)?,
-            self.sep()?,
-            self.item("help:about", &self.t("バージョン情報…"), true)?,
-        ];
-        let refs: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(|b| b.as_ref()).collect();
-        Submenu::with_items(self.app, self.t("ヘルプ"), true, &refs)
+    fn help(&self) -> Node {
+        Node::Submenu {
+            label: self.t("ヘルプ"),
+            items: vec![
+                item("help:check_update", self.t("更新を確認…"), true),
+                Node::Separator,
+                item("help:about", self.t("バージョン情報…"), true),
+            ],
+        }
     }
 
     /// 新しい版のお知らせ（main_window_update_notice._build_menu。macOS の共通メニューバー
     /// にはボタンを置けないので、Qt と同じくメニューを足す）。
-    fn update(&self, latest: &str) -> tauri::Result<Submenu<Wry>> {
-        let title = self
-            .t("新しいバージョン v{latest} があります")
-            .replace("{latest}", latest);
-        let items = [
-            self.item(
-                "update:install",
-                &self.t("ダウンロードしてインストール…"),
-                true,
-            )?,
-            self.item("update:notes", &self.t("リリースノートを見る"), true)?,
-            self.sep()?,
-            self.item("update:skip", &self.t("この版は知らせない"), true)?,
-        ];
-        let refs: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(|b| b.as_ref()).collect();
-        Submenu::with_items(self.app, title, true, &refs)
+    fn update(&self, latest: &str) -> Node {
+        Node::Submenu {
+            label: self
+                .t("新しいバージョン v{latest} があります")
+                .replace("{latest}", latest),
+            items: vec![
+                item(
+                    "update:install",
+                    self.t("ダウンロードしてインストール…"),
+                    true,
+                ),
+                item("update:notes", self.t("リリースノートを見る"), true),
+                Node::Separator,
+                item("update:skip", self.t("この版は知らせない"), true),
+            ],
+        }
     }
 
-    /// macOS のアプリ名のメニュー（Qt が PreferencesRole の「環境設定…」を移す先）。
-    #[cfg(target_os = "macos")]
-    fn app_menu(&self) -> tauri::Result<Submenu<Wry>> {
-        let quit = MenuItem::with_id(
-            self.app,
-            "app:quit",
-            // .ts に無い言葉（Qt はアプリ名のメニューを OS に任せていた）。
-            if self.state.language == "en" {
-                "Quit PaintMaskAnimator".to_string()
-            } else {
-                "PaintMaskAnimator を終了".to_string()
-            },
-            true,
-            Some("CmdOrCtrl+Q"),
-        )?;
-        // macOS が用意する項目も、言葉は自分で渡す（渡さないと日本語でも英語になる）。
-        // 日本語は macOS の標準のアプリ（Finder など）と同じ言葉。
-        let ja = self.state.language != "en";
-        let pick = |ja_text: &str, en_text: &str| {
-            if ja {
-                ja_text.to_string()
-            } else {
-                en_text.to_string()
-            }
-        };
-        SubmenuBuilder::new(self.app, "PaintMaskAnimator")
-            .item(self.action("a_preferences")?.as_ref())
-            .separator()
-            .services_with_text(pick("サービス", "Services"))
-            .separator()
-            .hide_with_text(pick("PaintMaskAnimatorを非表示", "Hide PaintMaskAnimator"))
-            .hide_others_with_text(pick("ほかを非表示", "Hide Others"))
-            .show_all_with_text(pick("すべてを表示", "Show All"))
-            .separator()
-            .item(&quit)
-            .build()
-    }
-
-    fn menu(&self) -> tauri::Result<Menu<Wry>> {
+    /// メニューバーの並び（macOS のアプリ名のメニューは含まない）。
+    fn menus(&self) -> Vec<Node> {
         let file = self.submenu(
             "ファイル",
             &[
@@ -372,7 +327,7 @@ impl Builder<'_> {
                 "a_export_psd",
                 "a_export_mp4",
             ],
-        )?;
+        );
         let mut edit_ids = vec![
             "a_undo",
             "a_redo",
@@ -404,7 +359,7 @@ impl Builder<'_> {
         if !cfg!(target_os = "macos") {
             edit_ids.push("a_preferences");
         }
-        let edit = self.submenu("編集", &edit_ids)?;
+        let edit = self.submenu("編集", &edit_ids);
         let auto = self.submenu(
             "自動塗り",
             &[
@@ -417,7 +372,7 @@ impl Builder<'_> {
                 "-",
                 "a_reference_check",
             ],
-        )?;
+        );
         let selection = self.submenu(
             "選択範囲",
             &[
@@ -437,7 +392,7 @@ impl Builder<'_> {
                 "a_transform_commit",
                 "a_transform_cancel",
             ],
-        )?;
+        );
         let animation = self.submenu(
             "アニメーション",
             &[
@@ -450,33 +405,143 @@ impl Builder<'_> {
                 "a_tl_paste_time_remap",
                 "a_tl_copy_time_remap",
             ],
-        )?;
-        let workspace = self.workspace()?;
-        let panels = self.panels()?;
-        let help = self.help()?;
-        let update = match &self.state.update {
-            Some(latest) => Some(self.update(latest)?),
-            None => None,
-        };
-        let menu = Menu::new(self.app)?;
-        #[cfg(target_os = "macos")]
-        menu.append(&self.app_menu()?)?;
-        for sub in [
-            &file, &edit, &auto, &selection, &animation, &workspace, &panels, &help,
-        ] {
-            menu.append(sub)?;
+        );
+        let mut menus = vec![
+            file,
+            edit,
+            auto,
+            selection,
+            animation,
+            self.workspace(),
+            self.panels(),
+            self.help(),
+        ];
+        if let Some(latest) = &self.state.update {
+            menus.push(self.update(latest));
         }
-        if let Some(update) = &update {
-            menu.append(update)?;
-        }
-        Ok(menu)
+        menus
     }
 }
 
-/// メニューを組み直して窓に付ける。
+// ---- OS のメニュー（macOS） ----
+
+fn native_item(app: &AppHandle, node: &Node) -> tauri::Result<Box<dyn IsMenuItem<Wry>>> {
+    Ok(match node {
+        Node::Separator => Box::new(PredefinedMenuItem::separator(app)?),
+        Node::Item {
+            id,
+            label,
+            enabled,
+            checked,
+            key,
+        } => {
+            let accel = key.as_deref().and_then(accelerator);
+            match checked {
+                Some(on) => Box::new(CheckMenuItem::with_id(
+                    app,
+                    id,
+                    label,
+                    *enabled,
+                    *on,
+                    accel.as_deref(),
+                )?),
+                None => Box::new(MenuItem::with_id(
+                    app,
+                    id,
+                    label,
+                    *enabled,
+                    accel.as_deref(),
+                )?),
+            }
+        }
+        Node::Submenu { .. } => Box::new(native_submenu(app, node)?),
+    })
+}
+
+fn native_submenu(app: &AppHandle, node: &Node) -> tauri::Result<Submenu<Wry>> {
+    let Node::Submenu { label, items } = node else {
+        unreachable!("小メニューではない");
+    };
+    let built = items
+        .iter()
+        .map(|n| native_item(app, n))
+        .collect::<tauri::Result<Vec<_>>>()?;
+    let refs: Vec<&dyn IsMenuItem<Wry>> = built.iter().map(|b| b.as_ref()).collect();
+    Submenu::with_items(app, label, true, &refs)
+}
+
+/// macOS のアプリ名のメニュー（Qt が PreferencesRole の「環境設定…」を移す先）。
+#[cfg(target_os = "macos")]
+fn app_menu(app: &AppHandle, builder: &Builder) -> tauri::Result<Submenu<Wry>> {
+    let language = &builder.state.language;
+    let quit = MenuItem::with_id(
+        app,
+        "app:quit",
+        // .ts に無い言葉（Qt はアプリ名のメニューを OS に任せていた）。
+        if language == "en" {
+            "Quit PaintMaskAnimator".to_string()
+        } else {
+            "PaintMaskAnimator を終了".to_string()
+        },
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
+    // macOS が用意する項目も、言葉は自分で渡す（渡さないと日本語でも英語になる）。
+    // 日本語は macOS の標準のアプリ（Finder など）と同じ言葉。
+    let ja = language != "en";
+    let pick = |ja_text: &str, en_text: &str| {
+        if ja {
+            ja_text.to_string()
+        } else {
+            en_text.to_string()
+        }
+    };
+    let preferences = native_item(app, &builder.action("a_preferences"))?;
+    SubmenuBuilder::new(app, "PaintMaskAnimator")
+        .item(preferences.as_ref())
+        .separator()
+        .services_with_text(pick("サービス", "Services"))
+        .separator()
+        .hide_with_text(pick("PaintMaskAnimatorを非表示", "Hide PaintMaskAnimator"))
+        .hide_others_with_text(pick("ほかを非表示", "Hide Others"))
+        .show_all_with_text(pick("すべてを表示", "Show All"))
+        .separator()
+        .item(&quit)
+        .build()
+}
+
+/// 画面に描くメニューの今の中身（Windows）。画面が起動したときに取りに来る。
+static MODEL: std::sync::Mutex<Vec<Node>> = std::sync::Mutex::new(Vec::new());
+
+/// 画面に描くメニューの今の中身。
+#[tauri::command]
+pub fn menu_model() -> Vec<Node> {
+    MODEL.lock().unwrap().clone()
+}
+
+/// 画面に描いたメニューの項目を選んだとき（OS のメニューの on_event と同じ）。
+#[tauri::command]
+pub fn menu_select(app: AppHandle, id: String) {
+    on_event(&app, &id);
+}
+
+/// メニューを組み直す。macOS は OS のメニューバーに付ける。Windows は窓の題名の帯に
+/// 画面が描く（OS のメニューは題名の帯と別の帯になるため。shell.js の titlebar）。
 pub fn install(app: &AppHandle, state: &MenuState) -> tauri::Result<()> {
-    let menu = Builder { app, state }.menu()?;
-    app.set_menu(menu)?;
+    let builder = Builder { state };
+    let menus = builder.menus();
+    if cfg!(target_os = "macos") {
+        let menu = Menu::new(app)?;
+        #[cfg(target_os = "macos")]
+        menu.append(&app_menu(app, &builder)?)?;
+        for sub in &menus {
+            menu.append(&native_submenu(app, sub)?)?;
+        }
+        app.set_menu(menu)?;
+    } else {
+        *MODEL.lock().unwrap() = menus.clone();
+        let _ = app.emit_to("main", "menu-model", menus);
+    }
     Ok(())
 }
 
