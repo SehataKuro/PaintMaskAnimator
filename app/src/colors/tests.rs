@@ -407,3 +407,27 @@ fn deleting_a_solid_line_fills_the_paint_under_it() {
     assert!(!s.colors.palette.contains(a));
     assert!(s.colors.palette.line_colors().is_empty());
 }
+
+#[test]
+fn background_row_shows_the_background_display_color() {
+    let mut s = opened("basic-bank-sheet.pman");
+    s.tools.settings.background_color = [0x2E, 0xDD, 0x23];
+    assert!(
+        sync(&mut s).palette,
+        "背景色が変わったら使用色パネルを出し直す"
+    );
+    let view = s.palette_view();
+    let RowView::Color {
+        hex,
+        code,
+        rgb,
+        background: true,
+        ..
+    } = &view.rows[0]
+    else {
+        panic!("先頭は背景の行");
+    };
+    assert_eq!((hex.as_str(), code.as_str()), ("#2EDD23", "2EDD23"));
+    // 操作に使う値は画素の値（白）のまま。
+    assert_eq!(*rgb, [255, 255, 255]);
+}

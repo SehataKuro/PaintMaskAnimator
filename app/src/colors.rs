@@ -224,6 +224,10 @@ pub fn sync(s: &mut Session) -> Synced {
     let wanted = s.colors.wanted_display();
     // 絞り込みは選択レイヤーにだけ掛けるので、選択レイヤーが変わったときも合成し直す。
     let layer_moved = out.palette && wanted != DisplayOptions::default();
+    if background != s.colors.shown_background {
+        // 使用色パネルの背景の行も表示色で見せている。
+        out.palette = true;
+    }
     if wanted != s.colors.display || layer_moved || background != s.colors.shown_background {
         s.colors.display = wanted;
         s.colors.shown_background = background;
@@ -326,13 +330,22 @@ impl Session {
     pub fn palette_view(&self) -> PaletteView {
         let c = &self.colors;
         let palette = &c.palette;
+        // 背景の行は、画素の値（白）でなく背景色の表示色で見せる（Qt 版の
+        // `_background_display_hex`）。操作に使う `rgb` は画素の値のまま。
+        let shown = |rgb: Rgb| {
+            if rgb == BACKGROUND {
+                tup(self.tools.settings.background_color)
+            } else {
+                rgb
+            }
+        };
         let rows = palette
             .rows()
             .into_iter()
             .map(|row| match row {
                 Row::Color { rgb, in_category } => RowView::Color {
-                    hex: hex(rgb),
-                    code: code(rgb),
+                    hex: hex(shown(rgb)),
+                    code: code(shown(rgb)),
                     rgb: rgb3(rgb),
                     background: rgb == BACKGROUND,
                     in_category,
