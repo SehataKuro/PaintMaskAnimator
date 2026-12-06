@@ -7,21 +7,21 @@
    ここの値は、それが付く前の既定。--text-soft・--text-disabled・--border-strong は Web 版で足した
    中間の色。タイムラインの升目の色（--tl-*）は timeline.js が読んで描く。 */
 :root, :root[data-theme="dark"] {
-  --window: #22252b;
-  --surface: #2b2f37;
-  --surface-alt: #31363f;
-  --border: #3c424c;
-  --border-strong: #5a616c;
-  --text: #e6e9ee;
-  --text-soft: #c9ced6;
-  --text-muted: #9aa2ad;
-  --text-disabled: #6b727c;
+  --window: #1c1e22;
+  --surface: #24272c;
+  --surface-alt: #2c3036;
+  --border: #353a41;
+  --border-strong: #4d535c;
+  --text: #e8eaed;
+  --text-soft: #c6cad1;
+  --text-muted: #9aa0a8;
+  --text-disabled: #646a73;
   --accent: #4d8bff;
   --accent-text: #ffffff;
   --accent-hover: #3f79e6;
-  --hover: #3a404a;
-  --selection: #33507f;
-  --statusbar: #1d2025;
+  --hover: #30343b;
+  --selection: #2d4672;
+  --statusbar: #1c1e22;
   --success: #4cc47c;
   --warning: #e0a63a;
   --error: #ff6b6b;
@@ -37,20 +37,20 @@
   color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --window: #f4f5f7;
+  --window: #eef0f3;
   --surface: #ffffff;
-  --surface-alt: #eceef1;
-  --border: #d3d7de;
-  --border-strong: #aab0b9;
+  --surface-alt: #f3f4f6;
+  --border: #dfe2e7;
+  --border-strong: #b6bbc3;
   --text: #1f2329;
   --text-soft: #3d434b;
   --text-muted: #6b7280;
   --text-disabled: #a3a9b1;
   --accent: #2f6fed;
   --accent-hover: #245ad0;
-  --hover: #e4e8ef;
-  --selection: #cfe0ff;
-  --statusbar: #ffffff;
+  --hover: #eaecf0;
+  --selection: #dbe7ff;
+  --statusbar: #eef0f3;
   --success: #1a8a4a;
   --warning: #b8730a;
   --error: #c62828;
