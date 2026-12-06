@@ -299,15 +299,19 @@ function enableToolsSnap() {
     const start = before;
     before = null;
     requestAnimationFrame(() => {
-      const group = api.getPanel("tools")?.group;
-      if (!group || group.api.location.type !== "grid") return;
-      const width = group.api.width;
-      if (width === start) return;
-      const columns = Math.max(1, Math.floor((width - 9 + TOOL_CELL / 2) / TOOL_CELL));
-      const target = toolsWidth(columns);
-      if (target !== width) group.api.setSize({ width: target });
+      if (api.getPanel("tools")?.group.api.width !== start) snapToolsWidth();
     });
   }, true);
+}
+
+/// ツールのパネルを、いちばん近い列数の幅にする。
+function snapToolsWidth() {
+  const group = api.getPanel("tools")?.group;
+  if (!group || group.api.location.type !== "grid") return;
+  const width = group.api.width;
+  const columns = Math.max(1, Math.floor((width - 9 + TOOL_CELL / 2) / TOOL_CELL));
+  const target = toolsWidth(columns);
+  if (target !== width) group.api.setSize({ width: target });
 }
 
 function addPanel(id, position) {
@@ -367,6 +371,8 @@ export function loadLayout(layout) {
     api.fromJSON(layout);
     retitle();
     applyConstraints();
+    // 保存した幅は窓の大きさに合わせて割り振り直されるので、列の幅に揃え直す。
+    snapToolsWidth();
     return true;
   } catch {
     return false;
@@ -433,6 +439,7 @@ export function loadQtLayout(ws) {
       for (const id of ids) if (id !== head) put(id, { referencePanel: head, direction: "within" });
     });
     if (!api.getPanel("canvas")) addPanel("canvas", { direction: "right" });
+    snapToolsWidth();
     return true;
   } catch (e) {
     console.error(e);
@@ -495,7 +502,8 @@ export function fitDefaultSizes() {
 // 既定の幅と高さ（Qt 版の既定に近づける）。
 function sizeDefaults() {
   const set = (id, size) => api.getPanel(id)?.group.api.setSize(size);
-  set("tools", { width: toolsWidth(3) }); // 既定は 3 列（細くすると 2 列・1 列になる）
+  // 既定は 1 列（Qt の ToolSelectorPanel.sizeHint：width_for_columns(1)）。広げると列が増える。
+  set("tools", { width: toolsWidth(1) });
   set("tool-properties", { width: 220 });
   // 右の列は、使用色へできるだけ高さを回す（サークルとスライダーは中身の分だけ）。
   set("color-wheel", { width: 260 });
