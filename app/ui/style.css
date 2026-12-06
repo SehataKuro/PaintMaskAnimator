@@ -322,7 +322,7 @@ button:hover { background: var(--hover); }
   pointer-events: none;
 }
 .pma-tooltip-title { font-weight: 700; }
-.pma-tools { padding: 4px; display: flex; flex-direction: column; gap: 8px; user-select: none; -webkit-user-select: none; }
+.pma-tools { padding: 4px 2px; display: flex; flex-direction: column; gap: 8px; user-select: none; -webkit-user-select: none; }
 .pma-tool-grid { display: grid; grid-template-columns: repeat(auto-fill, 30px); justify-content: center; }
 /* 描画モード・描画範囲が既定でないツールの印（#103） */
 .pma-tool-badge {

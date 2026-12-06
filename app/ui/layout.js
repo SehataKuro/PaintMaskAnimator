@@ -277,10 +277,11 @@ const titleOf = title;
 
 // パネルの組の一番細い幅。dockview の既定（100px）だと、ツールのパネルが 3 列より細くならない。
 // ツールはアイコン 1 列（30px と余白）まで細くできる（Qt の width_for_columns(1)）。
-// ツールのパネルの幅：パネルの内側の余白（左右 4px）＋ 1 列 30px × 列数 ＋ 1px（Qt の
+// ツールのパネルの幅：パネルの内側の余白（左右 2px）＋ 1 列 30px × 列数 ＋ 1px（Qt の
 // ToolSelectorPanel.width_for_columns と同じ考え）。
 const TOOL_CELL = 30;
-const toolsWidth = (columns) => 8 + TOOL_CELL * Math.max(1, columns) + 1;
+const TOOL_MARGIN = 2;
+const toolsWidth = (columns) => TOOL_MARGIN * 2 + TOOL_CELL * Math.max(1, columns) + 1;
 
 const MINIMUM_WIDTHS = { tools: toolsWidth(1) };
 
@@ -309,7 +310,7 @@ function snapToolsWidth() {
   const group = api.getPanel("tools")?.group;
   if (!group || group.api.location.type !== "grid") return;
   const width = group.api.width;
-  const columns = Math.max(1, Math.floor((width - 9 + TOOL_CELL / 2) / TOOL_CELL));
+  const columns = Math.max(1, Math.floor((width - TOOL_MARGIN * 2 - 1 + TOOL_CELL / 2) / TOOL_CELL));
   const target = toolsWidth(columns);
   if (target !== width) group.api.setSize({ width: target });
 }
