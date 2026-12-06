@@ -13,6 +13,7 @@ import { createLayout } from "./layout.js";
 import { installTitlebar } from "./titlebar.js";
 // タイムラインのパネル（timeline.js）。
 import { createTimelinePanel } from "./timeline.js";
+import { createTimesheetPaperPanel } from "./timesheet_paper.js";
 // 色のパネル（カラーサークル・カラースライダー・使用色。color_state.js が状態を持つ）。
 import { createColorWheelPanel } from "./color_wheel.js";
 import { createColorSlidersPanel } from "./color_sliders.js";
@@ -72,6 +73,8 @@ createLayout(document.getElementById("dock"), {
   "color-sliders": () => createColorSlidersPanel(),
   "used-colors": () => createUsedColorsPanel(),
   subview: () => createSubviewPanel(), // 【Group C】
+  // 紙のタイムシート（timesheet_paper.js）。
+  "timesheet-paper": () => createTimesheetPaperPanel({ invoke, listen }),
 });
 // 【アプリの外枠】shell.js（main で始める）。
 let shell = null;

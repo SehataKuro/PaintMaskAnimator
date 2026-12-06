@@ -114,37 +114,40 @@ from the repository linked in the table.
 - option-ext 0.2.0: `MPL-2.0`
 - selectors 0.38.0: `MPL-2.0`
 
-## Rust crates (270)
+## Rust crates (276)
 
 | Crate | Version | License | Used in | Licence text |
 |---|---|---|---|---|
-| [adler2](https://github.com/oyvindln/adler2) | 2.0.1 | 0BSD OR MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [2](#text-2) [3](#text-3) |
-| [aho-corasick](https://github.com/BurntSushi/aho-corasick) | 1.1.5 | Unlicense OR MIT | macOS, Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
-| [alloc-no-stdlib](https://github.com/dropbox/rust-alloc-no-stdlib) | 3.0.0 | BSD-3-Clause | macOS, Windows | [7](#text-7) |
-| [alloc-stdlib](https://github.com/dropbox/rust-alloc-no-stdlib)¹ | 0.3.0 | BSD-3-Clause | macOS, Windows | [7](#text-7) |
-| [anyhow](https://github.com/dtolnay/anyhow) | 1.0.105 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [arboard](https://github.com/1Password/arboard) | 3.7.0 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [9](#text-9) |
+| [ab_glyph](https://github.com/alexheretic/ab-glyph) | 0.2.32 | Apache-2.0 | macOS, Windows | [1](#text-1) |
+| [ab_glyph_rasterizer](https://github.com/alexheretic/ab-glyph) | 0.1.10 | Apache-2.0 | macOS, Windows | [1](#text-1) |
+| [adler2](https://github.com/oyvindln/adler2) | 2.0.1 | 0BSD OR MIT OR Apache-2.0 | macOS, Windows | [2](#text-2) [3](#text-3) [4](#text-4) |
+| [aho-corasick](https://github.com/BurntSushi/aho-corasick) | 1.1.5 | Unlicense OR MIT | macOS, Windows | [5](#text-5) [6](#text-6) [7](#text-7) |
+| [alloc-no-stdlib](https://github.com/dropbox/rust-alloc-no-stdlib) | 3.0.0 | BSD-3-Clause | macOS, Windows | [8](#text-8) |
+| [alloc-stdlib](https://github.com/dropbox/rust-alloc-no-stdlib)¹ | 0.3.0 | BSD-3-Clause | macOS, Windows | [8](#text-8) |
+| [anyhow](https://github.com/dtolnay/anyhow) | 1.0.105 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
+| [arboard](https://github.com/1Password/arboard) | 3.7.0 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [9](#text-9) |
 | [base64](https://github.com/marshallpierce/rust-base64) | 0.21.7 | MIT OR Apache-2.0 | macOS | [10](#text-10) [11](#text-11) |
 | [base64](https://github.com/marshallpierce/rust-base64) | 0.23.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [12](#text-12) |
 | [bit-set](https://github.com/contain-rs/bit-set) | 0.8.0 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [13](#text-13) |
 | [bit-vec](https://github.com/contain-rs/bit-vec) | 0.8.0 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [13](#text-13) |
 | [bitflags](https://github.com/bitflags/bitflags) | 2.13.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
 | [block2](https://github.com/madsmtm/objc2)¹ | 0.6.2 | MIT | macOS | [15](#text-15) |
-| [brotli](https://github.com/dropbox/rust-brotli) | 9.1.3 | BSD-3-Clause AND MIT | macOS, Windows | [7](#text-7) [16](#text-16) |
-| [brotli-decompressor](https://github.com/dropbox/rust-brotli-decompressor) | 6.4.0 | BSD-3-Clause/MIT | macOS, Windows | [7](#text-7) |
+| [brotli](https://github.com/dropbox/rust-brotli) | 9.1.3 | BSD-3-Clause AND MIT | macOS, Windows | [8](#text-8) [16](#text-16) |
+| [brotli-decompressor](https://github.com/dropbox/rust-brotli-decompressor) | 6.4.0 | BSD-3-Clause/MIT | macOS, Windows | [8](#text-8) |
 | [bs58](https://github.com/Nullus157/bs58-rs) | 0.5.1 | MIT/Apache-2.0 | macOS, Windows | [10](#text-10) [17](#text-17) |
 | [bytemuck](https://github.com/Lokathor/bytemuck) | 1.25.2 | Zlib OR Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [18](#text-18) [19](#text-19) |
-| [byteorder-lite](https://github.com/image-rs/byteorder-lite) | 0.1.0 | Unlicense OR MIT | macOS, Windows | [5](#text-5) [6](#text-6) |
+| [byteorder-lite](https://github.com/image-rs/byteorder-lite) | 0.1.0 | Unlicense OR MIT | macOS, Windows | [6](#text-6) [7](#text-7) |
 | [bytes](https://github.com/tokio-rs/bytes) | 1.12.2 | MIT | macOS, Windows | [20](#text-20) |
-| [camino](https://github.com/camino-rs/camino) | 1.2.6 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [3](#text-3) |
-| [cargo-platform](https://github.com/rust-lang/cargo) | 0.1.9 | MIT OR Apache-2.0 | macOS, Windows | [2](#text-2) [3](#text-3) |
-| [cargo_metadata](https://github.com/oli-obk/cargo_metadata) | 0.19.2 | MIT | macOS, Windows | [3](#text-3) |
+| [camino](https://github.com/camino-rs/camino) | 1.2.6 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [4](#text-4) |
+| [cargo-platform](https://github.com/rust-lang/cargo) | 0.1.9 | MIT OR Apache-2.0 | macOS, Windows | [3](#text-3) [4](#text-4) |
+| [cargo_metadata](https://github.com/oli-obk/cargo_metadata) | 0.19.2 | MIT | macOS, Windows | [4](#text-4) |
 | [cfb](https://github.com/mdsteele/rust-cfb) | 0.14.0 | MIT | macOS, Windows | [21](#text-21) |
 | [cfg-if](https://github.com/rust-lang/cfg-if) | 1.0.5 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [22](#text-22) |
 | [chrono](https://github.com/chronotope/chrono) | 0.4.45 | MIT OR Apache-2.0 | macOS, Windows | [23](#text-23) |
+| clip2xdts-paper¹ | 0.2.0 | Apache-2.0 | macOS, Windows | [1](#text-1) |
 | [clipboard-win](https://github.com/DoumanAsh/clipboard-win)¹ | 5.4.3 | BSL-1.0 | Windows | [24](#text-24) |
 | [clipfile](https://github.com/Aodaruma/clipfile-rs) (vendored, modified: `native/vendor`) | 1.2.0 | MIT | macOS, Windows | [25](#text-25) |
-| [constant_time_eq](https://codeberg.org/cesarb/constant_time_eq) | 0.6.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 | macOS, Windows | [8](#text-8) [26](#text-26) [27](#text-27) |
+| [constant_time_eq](https://codeberg.org/cesarb/constant_time_eq) | 0.6.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 | macOS, Windows | [1](#text-1) [26](#text-26) [27](#text-27) |
 | [cookie](https://github.com/SergioBenitez/cookie-rs) | 0.18.3 | MIT OR Apache-2.0 | macOS, Windows | [28](#text-28) [29](#text-29) |
 | [core-foundation](https://github.com/servo/core-foundation-rs) | 0.10.1 | MIT OR Apache-2.0 | macOS | [10](#text-10) [30](#text-30) |
 | [core-foundation-sys](https://github.com/servo/core-foundation-rs) | 0.8.7 | MIT OR Apache-2.0 | macOS | [10](#text-10) [30](#text-30) |
@@ -156,7 +159,7 @@ from the repository linked in the table.
 | [crossbeam-epoch](https://github.com/crossbeam-rs/crossbeam) | 0.9.21 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [34](#text-34) |
 | [crossbeam-utils](https://github.com/crossbeam-rs/crossbeam) | 0.8.23 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [34](#text-34) |
 | [cssparser](https://github.com/servo/rust-cssparser) | 0.37.0 | MPL-2.0 | macOS, Windows | [36](#text-36) |
-| [ctor](https://github.com/mmastrac/linktime) | 1.0.14 | Apache-2.0 OR MIT | macOS, Windows | [32](#text-32) [3](#text-3) |
+| [ctor](https://github.com/mmastrac/linktime) | 1.0.14 | Apache-2.0 OR MIT | macOS, Windows | [32](#text-32) [4](#text-4) |
 | [deranged](https://github.com/jhpratt/deranged) | 0.5.9 | MIT OR Apache-2.0 | macOS, Windows | [37](#text-37) [38](#text-38) |
 | [derive_more](https://github.com/JelteF/derive_more) | 2.1.1 | MIT | macOS, Windows | [39](#text-39) |
 | [dirs](https://codeberg.org/dirs/dirs-rs) | 7.0.0 | MIT OR Apache-2.0 | macOS, Windows | [40](#text-40) [41](#text-41) |
@@ -164,19 +167,19 @@ from the repository linked in the table.
 | [dispatch2](https://github.com/madsmtm/objc2)¹ | 0.3.1 | Zlib OR Apache-2.0 OR MIT | macOS | [42](#text-42) |
 | [dom_query](https://github.com/niklak/dom_query) | 0.28.0 | MIT | macOS, Windows | [43](#text-43) |
 | [dpi](https://github.com/rust-windowing/winit) | 0.1.2 | Apache-2.0 AND MIT | macOS, Windows | [32](#text-32) [44](#text-44) |
-| [dtoa](https://github.com/dtolnay/dtoa) | 1.0.11 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
+| [dtoa](https://github.com/dtolnay/dtoa) | 1.0.11 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
 | [dtoa-short](https://github.com/upsuper/dtoa-short) | 0.3.5 | MPL-2.0 | macOS, Windows | [36](#text-36) |
 | [dunce](https://gitlab.com/kornelski/dunce) | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 | macOS, Windows | [26](#text-26) |
-| [dyn-clone](https://github.com/dtolnay/dyn-clone) | 1.0.20 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
+| [dyn-clone](https://github.com/dtolnay/dyn-clone) | 1.0.20 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
 | [either](https://github.com/rayon-rs/either) | 1.19.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [45](#text-45) |
 | [embed_plist](https://github.com/nvzqz/embed-plist-rs) | 1.2.2 | MIT OR Apache-2.0 | macOS | [10](#text-10) [46](#text-46) |
 | [equivalent](https://github.com/indexmap-rs/equivalent) | 1.0.3 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [47](#text-47) |
-| [erased-serde](https://github.com/dtolnay/erased-serde) | 0.4.11 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
+| [erased-serde](https://github.com/dtolnay/erased-serde) | 0.4.11 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
 | [error-code](https://github.com/DoumanAsh/error-code) | 3.4.0 | BSL-1.0 | Windows | [24](#text-24) |
 | [fallible-iterator](https://github.com/sfackler/rust-fallible-iterator) | 0.3.0 | MIT/Apache-2.0 | macOS, Windows | [32](#text-32) [48](#text-48) |
 | [fallible-streaming-iterator](https://github.com/sfackler/fallible-streaming-iterator) | 0.1.9 | MIT/Apache-2.0 | macOS, Windows | [32](#text-32) [49](#text-49) |
 | [fax](https://github.com/pdf-rs/fax) | 0.2.7 | MIT | macOS, Windows | [50](#text-50) |
-| [fdeflate](https://github.com/image-rs/fdeflate) | 0.3.7 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [51](#text-51) |
+| [fdeflate](https://github.com/image-rs/fdeflate) | 0.3.7 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [51](#text-51) |
 | [flate2](https://github.com/rust-lang/flate2-rs) | 1.1.11 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [52](#text-52) |
 | [fnv](https://github.com/servo/rust-fnv) | 1.0.7 | Apache-2.0 / MIT | macOS, Windows | [10](#text-10) [53](#text-53) |
 | [foldhash](https://github.com/orlp/foldhash) | 0.2.0 | Zlib | macOS, Windows | [54](#text-54) |
@@ -187,7 +190,7 @@ from the repository linked in the table.
 | [getrandom](https://github.com/rust-random/getrandom) | 0.3.4 | MIT OR Apache-2.0 | macOS, Windows | [57](#text-57) [59](#text-59) |
 | [getrandom](https://github.com/rust-random/getrandom) | 0.4.3 | MIT OR Apache-2.0 | macOS, Windows | [57](#text-57) [60](#text-60) |
 | [glob](https://github.com/rust-lang/glob) | 0.3.4 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
-| [half](https://github.com/VoidStarKat/half-rs) | 2.7.1 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [51](#text-51) |
+| [half](https://github.com/VoidStarKat/half-rs) | 2.7.1 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [51](#text-51) |
 | [hashbrown](https://github.com/rust-lang/hashbrown) | 0.12.3 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [61](#text-61) |
 | [hashbrown](https://github.com/rust-lang/hashbrown) | 0.17.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [61](#text-61) |
 | [heck](https://github.com/withoutboats/heck) | 0.5.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [62](#text-62) |
@@ -205,33 +208,33 @@ from the repository linked in the table.
 | [icu_provider](https://github.com/unicode-org/icu4x) | 2.4.0 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
 | [idna](https://github.com/servo/rust-url/) | 1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [71](#text-71) |
 | [idna_adapter](https://github.com/hsivonen/idna_adapter) | 1.2.2 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [72](#text-72) |
-| [image](https://github.com/image-rs/image) | 0.25.10 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [51](#text-51) |
+| [image](https://github.com/image-rs/image) | 0.25.10 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [51](#text-51) |
 | [indexmap](https://github.com/bluss/indexmap) | 1.9.3 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [73](#text-73) |
 | [indexmap](https://github.com/indexmap-rs/indexmap) | 2.14.2 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [73](#text-73) |
 | [infer](https://github.com/bojand/infer) | 0.22.0 | MIT | macOS, Windows | [74](#text-74) |
-| [itoa](https://github.com/dtolnay/itoa) | 1.0.19 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [jiff](https://github.com/BurntSushi/jiff) | 0.2.46 | Unlicense OR MIT | macOS, Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
-| [jiff](https://github.com/BurntSushi/jiff) | 1.0.3 | Unlicense OR MIT | macOS, Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
-| [jiff-core](https://github.com/BurntSushi/jiff) | 0.1.8 | Unlicense OR MIT | macOS, Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
-| [jiff-core](https://github.com/BurntSushi/jiff) | 1.0.2 | Unlicense OR MIT | macOS, Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
-| [jiff-tzdb](https://github.com/BurntSushi/jiff) | 0.1.10 | Unlicense OR MIT | Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
-| [jiff-tzdb](https://github.com/BurntSushi/jiff) | 1.0.0 | Unlicense OR MIT | Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
-| [jiff-tzdb-platform](https://github.com/BurntSushi/jiff) | 0.1.3 | Unlicense OR MIT | Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
-| [jiff-tzdb-platform](https://github.com/BurntSushi/jiff) | 1.0.0 | Unlicense OR MIT | Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
+| [itoa](https://github.com/dtolnay/itoa) | 1.0.19 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
+| [jiff](https://github.com/BurntSushi/jiff) | 0.2.46 | Unlicense OR MIT | macOS, Windows | [5](#text-5) [6](#text-6) [7](#text-7) |
+| [jiff](https://github.com/BurntSushi/jiff) | 1.0.3 | Unlicense OR MIT | macOS, Windows | [5](#text-5) [6](#text-6) [7](#text-7) |
+| [jiff-core](https://github.com/BurntSushi/jiff) | 0.1.8 | Unlicense OR MIT | macOS, Windows | [5](#text-5) [6](#text-6) [7](#text-7) |
+| [jiff-core](https://github.com/BurntSushi/jiff) | 1.0.2 | Unlicense OR MIT | macOS, Windows | [5](#text-5) [6](#text-6) [7](#text-7) |
+| [jiff-tzdb](https://github.com/BurntSushi/jiff) | 0.1.10 | Unlicense OR MIT | Windows | [5](#text-5) [6](#text-6) [7](#text-7) |
+| [jiff-tzdb](https://github.com/BurntSushi/jiff) | 1.0.0 | Unlicense OR MIT | Windows | [5](#text-5) [6](#text-6) [7](#text-7) |
+| [jiff-tzdb-platform](https://github.com/BurntSushi/jiff) | 0.1.3 | Unlicense OR MIT | Windows | [5](#text-5) [6](#text-6) [7](#text-7) |
+| [jiff-tzdb-platform](https://github.com/BurntSushi/jiff) | 1.0.0 | Unlicense OR MIT | Windows | [5](#text-5) [6](#text-6) [7](#text-7) |
 | [json-patch](https://github.com/idubrov/json-patch) | 4.2.0 | MIT/Apache-2.0 | macOS, Windows | [32](#text-32) [75](#text-75) |
 | [jsonptr](https://github.com/chanced/jsonptr) | 0.7.1 | MIT OR Apache-2.0 | macOS, Windows | [76](#text-76) [77](#text-77) |
 | [kamadak-exif](https://github.com/kamadak/exif-rs) | 0.6.2 | BSD-2-Clause | macOS, Windows | [78](#text-78) |
 | [keyboard-types](https://github.com/rust-windowing/keyboard-types) | 0.8.3 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [79](#text-79) |
-| [libc](https://github.com/rust-lang/libc) | 0.2.191 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [80](#text-80) |
+| [libc](https://github.com/rust-lang/libc) | 0.2.191 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [80](#text-80) |
 | [libsqlite3-sys](https://github.com/rusqlite/rusqlite) | 0.37.0 | MIT | macOS, Windows | [81](#text-81) |
 | [litemap](https://github.com/unicode-org/icu4x) | 0.8.3 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
 | [lock_api](https://github.com/Amanieu/parking_lot) | 0.4.14 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [82](#text-82) |
 | [log](https://github.com/rust-lang/log) | 0.4.35 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
 | [markup5ever](https://github.com/servo/html5ever) | 0.39.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [64](#text-64) |
-| [memchr](https://github.com/BurntSushi/memchr) | 2.8.3 | Unlicense OR MIT | macOS, Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
+| [memchr](https://github.com/BurntSushi/memchr) | 2.8.3 | Unlicense OR MIT | macOS, Windows | [5](#text-5) [6](#text-6) [7](#text-7) |
 | [mime](https://github.com/hyperium/mime) | 0.3.18 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [83](#text-83) |
-| [miniz_oxide](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) | 0.8.9 | MIT OR Zlib OR Apache-2.0 | macOS, Windows | [84](#text-84) [8](#text-8) [85](#text-85) |
-| [miniz_oxide](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) | 0.9.1 | MIT OR Zlib OR Apache-2.0 | macOS, Windows | [84](#text-84) [8](#text-8) [85](#text-85) |
+| [miniz_oxide](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) | 0.8.9 | MIT OR Zlib OR Apache-2.0 | macOS, Windows | [84](#text-84) [1](#text-1) [85](#text-85) |
+| [miniz_oxide](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) | 0.9.1 | MIT OR Zlib OR Apache-2.0 | macOS, Windows | [84](#text-84) [1](#text-1) [85](#text-85) |
 | [mio](https://github.com/tokio-rs/mio) | 1.2.5 | MIT | macOS, Windows | [86](#text-86) |
 | [moxcms](https://github.com/awxkee/moxcms.git) | 0.8.1 | BSD-3-Clause OR Apache-2.0 | macOS, Windows | [87](#text-87) [88](#text-88) |
 | [muda](https://github.com/tauri-apps/muda) | 0.20.0 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [89](#text-89) [90](#text-90) |
@@ -239,7 +242,7 @@ from the repository linked in the table.
 | [new_debug_unreachable](https://github.com/mbrubeck/rust-debug-unreachable) | 1.0.6 | MIT | macOS, Windows | [92](#text-92) |
 | [nix](https://github.com/nix-rust/nix) | 0.32.0 | MIT | macOS | [93](#text-93) |
 | [num-complex](https://github.com/rust-num/num-complex) | 0.4.6 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
-| [num-conv](https://github.com/jhpratt/num-conv) | 0.2.2 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [94](#text-94) |
+| [num-conv](https://github.com/jhpratt/num-conv) | 0.2.2 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [94](#text-94) |
 | [num-integer](https://github.com/rust-num/num-integer) | 0.1.47 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
 | [num-traits](https://github.com/rust-num/num-traits) | 0.2.19 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
 | [objc2](https://github.com/madsmtm/objc2)¹ | 0.6.5 | MIT | macOS | [15](#text-15) |
@@ -258,58 +261,59 @@ from the repository linked in the table.
 | [objc2-metal](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [95](#text-95) |
 | [objc2-quartz-core](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [95](#text-95) |
 | [objc2-web-kit](https://github.com/madsmtm/objc2)¹ | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS | [95](#text-95) |
-| [once_cell](https://github.com/matklad/once_cell) | 1.21.4 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [3](#text-3) |
+| [once_cell](https://github.com/matklad/once_cell) | 1.21.4 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [4](#text-4) |
 | [option-ext](https://github.com/soc/option-ext.git) | 0.2.0 | MPL-2.0 | macOS, Windows | [96](#text-96) |
+| [owned_ttf_parser](https://github.com/alexheretic/owned-ttf-parser) | 0.25.1 | Apache-2.0 | macOS, Windows | [1](#text-1) |
 | [parking_lot](https://github.com/Amanieu/parking_lot) | 0.12.5 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [82](#text-82) |
 | [parking_lot_core](https://github.com/Amanieu/parking_lot) | 0.9.12 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [82](#text-82) |
 | [percent-encoding](https://github.com/servo/rust-url/) | 2.3.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [71](#text-71) |
 | [phf](https://github.com/rust-phf/rust-phf) | 0.13.1 | MIT | macOS, Windows | [97](#text-97) |
 | [phf_shared](https://github.com/rust-phf/rust-phf) | 0.13.1 | MIT | macOS, Windows | [97](#text-97) |
-| [pin-project-lite](https://github.com/taiki-e/pin-project-lite) | 0.2.18 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [3](#text-3) |
+| [pin-project-lite](https://github.com/taiki-e/pin-project-lite) | 0.2.18 | Apache-2.0 OR MIT | macOS, Windows | [1](#text-1) [4](#text-4) |
 | [plist](https://github.com/ebarnard/rust-plist/) | 1.10.4 | MIT | macOS, Windows | [98](#text-98) |
 | [png](https://github.com/image-rs/image-png) | 0.18.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [99](#text-99) |
 | [potential_utf](https://github.com/unicode-org/icu4x) | 0.1.6 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
 | [powerfmt](https://github.com/jhpratt/powerfmt) | 0.2.1 | MIT OR Apache-2.0 | macOS, Windows | [100](#text-100) [101](#text-101) |
 | [precomputed-hash](https://github.com/emilio/precomputed-hash) | 0.1.1 | MIT | macOS, Windows | [102](#text-102) |
 | [primal-check](https://github.com/huonw/primal) | 0.3.4 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [103](#text-103) |
-| [proc-macro2](https://github.com/dtolnay/proc-macro2) | 1.0.107 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
+| [proc-macro2](https://github.com/dtolnay/proc-macro2) | 1.0.107 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
 | [pxfm](https://github.com/awxkee/pxfm) | 0.1.30 | BSD-3-Clause OR Apache-2.0 | macOS, Windows | [87](#text-87) [88](#text-88) |
 | [quick-error](http://github.com/tailhook/quick-error) | 2.0.1 | MIT/Apache-2.0 | macOS, Windows | [32](#text-32) [104](#text-104) |
 | [quick-xml](https://github.com/tafia/quick-xml) | 0.42.0 | MIT | macOS, Windows | [105](#text-105) |
-| [quote](https://github.com/dtolnay/quote) | 1.0.47 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [raw-window-handle](https://github.com/rust-windowing/raw-window-handle) | 0.6.2 | MIT OR Apache-2.0 OR Zlib | macOS, Windows | [8](#text-8) [106](#text-106) [107](#text-107) |
+| [quote](https://github.com/dtolnay/quote) | 1.0.47 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
+| [raw-window-handle](https://github.com/rust-windowing/raw-window-handle) | 0.6.2 | MIT OR Apache-2.0 OR Zlib | macOS, Windows | [1](#text-1) [106](#text-106) [107](#text-107) |
 | [rayon](https://github.com/rayon-rs/rayon) | 1.12.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [108](#text-108) |
 | [rayon-core](https://github.com/rayon-rs/rayon) | 1.13.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [108](#text-108) |
 | [realfft](https://github.com/HEnquist/realfft) | 3.5.1 | MIT | macOS, Windows | [109](#text-109) |
-| [ref-cast](https://github.com/dtolnay/ref-cast) | 1.0.27 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
+| [ref-cast](https://github.com/dtolnay/ref-cast) | 1.0.27 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
 | [regex](https://github.com/rust-lang/regex) | 1.13.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
 | [regex-automata](https://github.com/rust-lang/regex) | 0.4.19 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
 | [regex-syntax](https://github.com/rust-lang/regex) | 0.8.12 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [14](#text-14) |
 | [rfd](https://github.com/PolyMeilex/rfd) | 0.17.2 | MIT | macOS, Windows | [110](#text-110) |
 | [ring](https://github.com/briansmith/ring) | 0.17.14 | Apache-2.0 AND ISC | macOS, Windows | [111](#text-111) [112](#text-112) [113](#text-113) |
 | [rusqlite](https://github.com/rusqlite/rusqlite) | 0.39.0 | MIT | macOS, Windows | [81](#text-81) |
-| [rustc-hash](https://github.com/rust-lang/rustc-hash) | 2.1.3 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [3](#text-3) |
+| [rustc-hash](https://github.com/rust-lang/rustc-hash) | 2.1.3 | Apache-2.0 OR MIT | macOS, Windows | [1](#text-1) [4](#text-4) |
 | [rustfft](https://github.com/ejmahler/RustFFT) | 6.4.1 | MIT OR Apache-2.0 | macOS, Windows | [32](#text-32) [114](#text-114) |
 | [rustls](https://github.com/rustls/rustls) | 0.23.46 | Apache-2.0 OR ISC OR MIT | macOS, Windows | [10](#text-10) [115](#text-115) [116](#text-116) |
 | [rustls-pki-types](https://github.com/rustls/pki-types) | 1.16.0 | MIT OR Apache-2.0 | macOS, Windows | [117](#text-117) [118](#text-118) |
 | [rustls-webpki](https://github.com/rustls/webpki) | 0.103.17 | ISC | macOS, Windows | [119](#text-119) |
-| [same-file](https://github.com/BurntSushi/same-file) | 1.0.6 | Unlicense/MIT | macOS, Windows | [4](#text-4) [120](#text-120) [6](#text-6) |
+| [same-file](https://github.com/BurntSushi/same-file) | 1.0.6 | Unlicense/MIT | macOS, Windows | [5](#text-5) [120](#text-120) [7](#text-7) |
 | [schemars](https://github.com/GREsau/schemars) | 0.8.22 | MIT | macOS, Windows | [121](#text-121) |
 | [schemars](https://github.com/GREsau/schemars) | 0.9.0 | MIT | macOS, Windows | [121](#text-121) |
 | [schemars](https://github.com/GREsau/schemars) | 1.2.3 | MIT | macOS, Windows | [121](#text-121) |
 | [scopeguard](https://github.com/bluss/scopeguard) | 1.2.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [122](#text-122) |
 | [selectors](https://github.com/servo/stylo)¹ | 0.38.0 | MPL-2.0 | macOS, Windows | [36](#text-36) |
-| [semver](https://github.com/dtolnay/semver) | 1.0.28 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [serde](https://github.com/serde-rs/serde) | 1.0.229 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [serde-untagged](https://github.com/dtolnay/serde-untagged) | 0.1.9 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [serde_core](https://github.com/serde-rs/serde) | 1.0.229 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [serde_json](https://github.com/serde-rs/json) | 1.0.154 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
+| [semver](https://github.com/dtolnay/semver) | 1.0.28 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
+| [serde](https://github.com/serde-rs/serde) | 1.0.229 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
+| [serde-untagged](https://github.com/dtolnay/serde-untagged) | 0.1.9 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
+| [serde_core](https://github.com/serde-rs/serde) | 1.0.229 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
+| [serde_json](https://github.com/serde-rs/json) | 1.0.154 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
 | [serde_spanned](https://github.com/toml-rs/toml) | 1.1.3 | MIT OR Apache-2.0 | macOS, Windows | [123](#text-123) [124](#text-124) |
 | [serde_with](https://github.com/jonasbb/serde_with/) | 3.25.0 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [45](#text-45) |
 | [serialize-to-javascript](https://github.com/chippers/serialize-to-javascript) | 0.1.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [125](#text-125) |
-| [servo_arc](https://github.com/servo/stylo) | 0.4.3 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [3](#text-3) |
+| [servo_arc](https://github.com/servo/stylo) | 0.4.3 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [4](#text-4) |
 | [simd-adler32](https://github.com/mcountryman/simd-adler32) | 0.3.10 | MIT | macOS, Windows | [126](#text-126) |
-| [siphasher](https://github.com/jedisct1/rust-siphash) | 1.0.4 | MIT OR Apache-2.0 | macOS, Windows | [127](#text-127) [10](#text-10) [3](#text-3) |
+| [siphasher](https://github.com/jedisct1/rust-siphash) | 1.0.4 | MIT OR Apache-2.0 | macOS, Windows | [127](#text-127) [10](#text-10) [4](#text-4) |
 | [smallvec](https://github.com/smallvec/smallvec) | 1.16.6 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [128](#text-128) |
 | [socket2](https://github.com/rust-lang/socket2) | 0.6.5 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [22](#text-22) |
 | [softbuffer](https://github.com/rust-windowing/softbuffer) | 0.4.8 | MIT OR Apache-2.0 | Windows | [129](#text-129) [130](#text-130) |
@@ -319,19 +323,19 @@ from the repository linked in the table.
 | [subtle](https://github.com/dalek-cryptography/subtle) | 2.6.1 | BSD-3-Clause | macOS, Windows | [132](#text-132) |
 | [swift-rs](https://github.com/Brendonovich/swift-rs) | 1.0.9 | MIT OR Apache-2.0 | macOS | [133](#text-133) [134](#text-134) |
 | [tao](https://github.com/tauri-apps/tao) | 0.37.3 | Apache-2.0 | macOS, Windows | [32](#text-32) [135](#text-135) |
-| [tauri](https://github.com/tauri-apps/tauri) | 2.12.7 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [136](#text-136) |
-| [tauri-plugin-dialog](https://github.com/tauri-apps/plugins-workspace) | 2.8.4 | Apache-2.0 OR MIT | macOS, Windows | [137](#text-137) [8](#text-8) [136](#text-136) |
-| [tauri-plugin-fs](https://github.com/tauri-apps/plugins-workspace) | 2.7.1 | Apache-2.0 OR MIT | macOS, Windows | [137](#text-137) [8](#text-8) [136](#text-136) |
-| [tauri-runtime](https://github.com/tauri-apps/tauri) | 2.12.4 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [136](#text-136) |
-| [tauri-runtime-wry](https://github.com/tauri-apps/tauri) | 2.12.5 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [136](#text-136) |
-| [tauri-utils](https://github.com/tauri-apps/tauri) | 2.10.4 | Apache-2.0 OR MIT | macOS, Windows | [8](#text-8) [136](#text-136) |
+| [tauri](https://github.com/tauri-apps/tauri) | 2.12.7 | Apache-2.0 OR MIT | macOS, Windows | [1](#text-1) [136](#text-136) |
+| [tauri-plugin-dialog](https://github.com/tauri-apps/plugins-workspace) | 2.8.4 | Apache-2.0 OR MIT | macOS, Windows | [137](#text-137) [1](#text-1) [136](#text-136) |
+| [tauri-plugin-fs](https://github.com/tauri-apps/plugins-workspace) | 2.7.1 | Apache-2.0 OR MIT | macOS, Windows | [137](#text-137) [1](#text-1) [136](#text-136) |
+| [tauri-runtime](https://github.com/tauri-apps/tauri) | 2.12.4 | Apache-2.0 OR MIT | macOS, Windows | [1](#text-1) [136](#text-136) |
+| [tauri-runtime-wry](https://github.com/tauri-apps/tauri) | 2.12.5 | Apache-2.0 OR MIT | macOS, Windows | [1](#text-1) [136](#text-136) |
+| [tauri-utils](https://github.com/tauri-apps/tauri) | 2.10.4 | Apache-2.0 OR MIT | macOS, Windows | [1](#text-1) [136](#text-136) |
 | [tendril](https://github.com/servo/html5ever) | 0.5.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [138](#text-138) |
-| [thiserror](https://github.com/dtolnay/thiserror) | 2.0.21 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
+| [thiserror](https://github.com/dtolnay/thiserror) | 2.0.21 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
 | [tiff](https://github.com/image-rs/image-tiff) | 0.11.3 | MIT | macOS, Windows | [139](#text-139) |
-| [time](https://github.com/time-rs/time) | 0.3.55 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [140](#text-140) |
-| [time-core](https://github.com/time-rs/time) | 0.1.9 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [140](#text-140) |
+| [time](https://github.com/time-rs/time) | 0.3.55 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [140](#text-140) |
+| [time-core](https://github.com/time-rs/time) | 0.1.9 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [140](#text-140) |
 | [tinystr](https://github.com/unicode-org/icu4x) | 0.8.5 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
-| [tinyvec](https://github.com/Lokathor/tinyvec) | 1.13.3 | Zlib OR Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [3](#text-3) [19](#text-19) |
+| [tinyvec](https://github.com/Lokathor/tinyvec) | 1.13.3 | Zlib OR Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [4](#text-4) [19](#text-19) |
 | [tokio](https://github.com/tokio-rs/tokio) | 1.54.1 | MIT | macOS, Windows | [141](#text-141) |
 | [toml](https://github.com/toml-rs/toml) | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [123](#text-123) [124](#text-124) |
 | [toml_datetime](https://github.com/toml-rs/toml) | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [123](#text-123) [124](#text-124) |
@@ -341,53 +345,55 @@ from the repository linked in the table.
 | [tracing-core](https://github.com/tokio-rs/tracing) | 0.1.36 | MIT | Windows | [142](#text-142) |
 | [transpose](https://github.com/ejmahler/transpose) | 0.2.3 | MIT OR Apache-2.0 | macOS, Windows | [143](#text-143) [144](#text-144) |
 | [tray-icon](https://github.com/tauri-apps/tray-icon) | 0.25.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [89](#text-89) [145](#text-145) |
-| [typed-path](https://github.com/chipsenkbeil/typed-path) | 0.13.0 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [typeid](https://github.com/dtolnay/typeid) | 1.0.3 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [unicode-ident](https://github.com/dtolnay/unicode-ident) | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | macOS, Windows | [8](#text-8) [3](#text-3) [146](#text-146) |
+| [ttf-parser](https://github.com/harfbuzz/ttf-parser) | 0.25.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [146](#text-146) |
+| [typed-path](https://github.com/chipsenkbeil/typed-path) | 0.13.0 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
+| [typeid](https://github.com/dtolnay/typeid) | 1.0.3 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
+| [unicode-ident](https://github.com/dtolnay/unicode-ident) | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | macOS, Windows | [1](#text-1) [4](#text-4) [147](#text-147) |
 | [unicode-segmentation](https://github.com/unicode-rs/unicode-segmentation) | 1.13.3 | MIT OR Apache-2.0 | Windows | [31](#text-31) [10](#text-10) [62](#text-62) |
-| [untrusted](https://github.com/briansmith/untrusted) | 0.9.0 | ISC | macOS, Windows | [147](#text-147) |
-| [ureq](https://github.com/algesten/ureq) | 3.5.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [148](#text-148) |
-| [ureq-proto](https://github.com/algesten/ureq-proto) | 0.7.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [149](#text-149) |
+| [untrusted](https://github.com/briansmith/untrusted) | 0.9.0 | ISC | macOS, Windows | [148](#text-148) |
+| [ureq](https://github.com/algesten/ureq) | 3.5.2 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [149](#text-149) |
+| [ureq-proto](https://github.com/algesten/ureq-proto) | 0.7.1 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [150](#text-150) |
 | [url](https://github.com/servo/rust-url) | 2.5.9 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [71](#text-71) |
-| [urlpattern](https://github.com/denoland/rust-urlpattern) | 0.6.0 | MIT | macOS, Windows | [150](#text-150) |
-| [utf8-zero](https://github.com/algesten/utf8-zero) | 0.8.1 | MIT OR Apache-2.0 | macOS, Windows | [8](#text-8) [3](#text-3) |
-| [utf8_iter](https://github.com/hsivonen/utf8_iter) | 1.1.0 | Apache-2.0 OR MIT | macOS, Windows | [151](#text-151) [10](#text-10) [152](#text-152) |
-| [utf_types](https://github.com/hsivonen/utf_types) | 1.0.0 | Apache-2.0 OR MIT | macOS, Windows | [153](#text-153) [10](#text-10) [152](#text-152) |
-| [uuid](https://github.com/uuid-rs/uuid) | 1.29.3 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [154](#text-154) |
-| [walkdir](https://github.com/BurntSushi/walkdir) | 2.5.1 | Unlicense/MIT | macOS, Windows | [4](#text-4) [5](#text-5) [6](#text-6) |
-| [web-time](https://github.com/daxpedda/web-time) | 1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [155](#text-155) [156](#text-156) |
+| [urlpattern](https://github.com/denoland/rust-urlpattern) | 0.6.0 | MIT | macOS, Windows | [151](#text-151) |
+| [utf8-zero](https://github.com/algesten/utf8-zero) | 0.8.1 | MIT OR Apache-2.0 | macOS, Windows | [1](#text-1) [4](#text-4) |
+| [utf8_iter](https://github.com/hsivonen/utf8_iter) | 1.1.0 | Apache-2.0 OR MIT | macOS, Windows | [152](#text-152) [10](#text-10) [153](#text-153) |
+| [utf_types](https://github.com/hsivonen/utf_types) | 1.0.0 | Apache-2.0 OR MIT | macOS, Windows | [154](#text-154) [10](#text-10) [153](#text-153) |
+| [uuid](https://github.com/uuid-rs/uuid) | 1.29.3 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [155](#text-155) |
+| [walkdir](https://github.com/BurntSushi/walkdir) | 2.5.1 | Unlicense/MIT | macOS, Windows | [5](#text-5) [6](#text-6) [7](#text-7) |
+| [web-time](https://github.com/daxpedda/web-time) | 1.1.0 | MIT OR Apache-2.0 | macOS, Windows | [156](#text-156) [157](#text-157) |
 | [web_atoms](https://github.com/servo/html5ever) | 0.2.6 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [64](#text-64) |
-| [webpki-roots](https://github.com/rustls/webpki-roots) | 1.0.12 | CDLA-Permissive-2.0 | macOS, Windows | [157](#text-157) |
-| [webview2-com](https://github.com/wravery/webview2-rs)¹ | 0.39.1 | MIT | Windows | [158](#text-158) |
-| [webview2-com-sys](https://github.com/wravery/webview2-rs)¹ | 0.39.1 | MIT | Windows | [158](#text-158) |
-| [weezl](https://github.com/image-rs/weezl) | 0.1.12 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [159](#text-159) |
-| [winapi-util](https://github.com/BurntSushi/winapi-util) | 0.1.11 | Unlicense OR MIT | Windows | [4](#text-4) [120](#text-120) [6](#text-6) |
-| [window-vibrancy](https://github.com/tauri-apps/tauri-plugin-vibrancy) | 0.8.1 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [160](#text-160) [161](#text-161) |
-| [windows](https://github.com/microsoft/windows-rs) | 0.62.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
-| [windows-collections](https://github.com/microsoft/windows-rs) | 0.3.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
-| [windows-core](https://github.com/microsoft/windows-rs) | 0.62.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
-| [windows-future](https://github.com/microsoft/windows-rs) | 0.3.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
-| [windows-link](https://github.com/microsoft/windows-rs) | 0.2.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
-| [windows-numerics](https://github.com/microsoft/windows-rs) | 0.3.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
-| [windows-result](https://github.com/microsoft/windows-rs) | 0.4.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
-| [windows-strings](https://github.com/microsoft/windows-rs) | 0.5.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
-| [windows-sys](https://github.com/microsoft/windows-rs) | 0.61.2 | MIT OR Apache-2.0 | Windows | [162](#text-162) [163](#text-163) |
-| [windows-threading](https://github.com/microsoft/windows-rs) | 0.2.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [162](#text-162) [163](#text-163) |
-| [windows-version](https://github.com/microsoft/windows-rs) | 0.1.7 | MIT OR Apache-2.0 | Windows | [162](#text-162) [163](#text-163) |
-| [winnow](https://github.com/winnow-rs/winnow) | 1.0.5 | MIT | macOS, Windows | [3](#text-3) |
+| [webpki-roots](https://github.com/rustls/webpki-roots) | 1.0.12 | CDLA-Permissive-2.0 | macOS, Windows | [158](#text-158) |
+| [webview2-com](https://github.com/wravery/webview2-rs)¹ | 0.39.1 | MIT | Windows | [159](#text-159) |
+| [webview2-com-sys](https://github.com/wravery/webview2-rs)¹ | 0.39.1 | MIT | Windows | [159](#text-159) |
+| [weezl](https://github.com/image-rs/weezl) | 0.1.12 | MIT OR Apache-2.0 | macOS, Windows | [10](#text-10) [160](#text-160) |
+| [winapi-util](https://github.com/BurntSushi/winapi-util) | 0.1.11 | Unlicense OR MIT | Windows | [5](#text-5) [120](#text-120) [7](#text-7) |
+| [window-vibrancy](https://github.com/tauri-apps/tauri-plugin-vibrancy) | 0.8.1 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [161](#text-161) [162](#text-162) |
+| [windows](https://github.com/microsoft/windows-rs) | 0.62.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [163](#text-163) [164](#text-164) |
+| [windows-collections](https://github.com/microsoft/windows-rs) | 0.3.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [163](#text-163) [164](#text-164) |
+| [windows-core](https://github.com/microsoft/windows-rs) | 0.62.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [163](#text-163) [164](#text-164) |
+| [windows-future](https://github.com/microsoft/windows-rs) | 0.3.2 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [163](#text-163) [164](#text-164) |
+| [windows-link](https://github.com/microsoft/windows-rs) | 0.2.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [163](#text-163) [164](#text-164) |
+| [windows-numerics](https://github.com/microsoft/windows-rs) | 0.3.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [163](#text-163) [164](#text-164) |
+| [windows-result](https://github.com/microsoft/windows-rs) | 0.4.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [163](#text-163) [164](#text-164) |
+| [windows-strings](https://github.com/microsoft/windows-rs) | 0.5.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [163](#text-163) [164](#text-164) |
+| [windows-sys](https://github.com/microsoft/windows-rs) | 0.61.2 | MIT OR Apache-2.0 | Windows | [163](#text-163) [164](#text-164) |
+| [windows-threading](https://github.com/microsoft/windows-rs) | 0.2.1 | MIT OR Apache-2.0 | Windows, Windows thumbnail DLL | [163](#text-163) [164](#text-164) |
+| [windows-version](https://github.com/microsoft/windows-rs) | 0.1.7 | MIT OR Apache-2.0 | Windows | [163](#text-163) [164](#text-164) |
+| [winnow](https://github.com/winnow-rs/winnow) | 1.0.5 | MIT | macOS, Windows | [4](#text-4) |
 | [writeable](https://github.com/unicode-org/icu4x) | 0.6.4 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
-| [wry](https://github.com/tauri-apps/wry) | 0.57.4 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [164](#text-164) [165](#text-165) |
+| [wry](https://github.com/tauri-apps/wry) | 0.57.4 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [165](#text-165) [166](#text-166) |
+| [xdts](https://github.com/SehataKuro/xdts) | 0.3.0 | Apache-2.0 | macOS, Windows | [167](#text-167) [168](#text-168) |
 | [yoke](https://github.com/unicode-org/icu4x) | 0.8.4 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
-| [zerocopy](https://github.com/google/zerocopy) | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | macOS, Windows | [166](#text-166) [167](#text-167) [168](#text-168) |
+| [zerocopy](https://github.com/google/zerocopy) | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | macOS, Windows | [169](#text-169) [170](#text-170) [171](#text-171) |
 | [zerofrom](https://github.com/unicode-org/icu4x) | 0.1.8 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
-| [zeroize](https://github.com/RustCrypto/utils) | 1.9.2 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [169](#text-169) |
+| [zeroize](https://github.com/RustCrypto/utils) | 1.9.2 | Apache-2.0 OR MIT | macOS, Windows | [10](#text-10) [172](#text-172) |
 | [zerotrie](https://github.com/unicode-org/icu4x) | 0.2.5 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
 | [zerovec](https://github.com/unicode-org/icu4x) | 0.11.9 | Unicode-3.0 | macOS, Windows | [70](#text-70) |
-| [zip](https://github.com/zip-rs/zip2) | 9.8.2 | MIT | macOS, Windows | [170](#text-170) |
-| [zlib-rs](https://github.com/trifectatechfoundation/zlib-rs) | 0.6.9 | Zlib | macOS, Windows | [171](#text-171) |
-| [zmij](https://github.com/dtolnay/zmij) | 1.0.23 | MIT | macOS, Windows | [3](#text-3) |
-| [zune-core](https://github.com/etemesi254/zune-image) | 0.5.3 | MIT OR Apache-2.0 OR Zlib | macOS, Windows | [10](#text-10) [172](#text-172) [173](#text-173) |
-| [zune-jpeg](https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg) | 0.5.15 | MIT OR Apache-2.0 OR Zlib | macOS, Windows | [10](#text-10) [172](#text-172) [173](#text-173) |
+| [zip](https://github.com/zip-rs/zip2) | 9.8.2 | MIT | macOS, Windows | [173](#text-173) |
+| [zlib-rs](https://github.com/trifectatechfoundation/zlib-rs) | 0.6.9 | Zlib | macOS, Windows | [174](#text-174) |
+| [zmij](https://github.com/dtolnay/zmij) | 1.0.23 | MIT | macOS, Windows | [4](#text-4) |
+| [zune-core](https://github.com/etemesi254/zune-image) | 0.5.3 | MIT OR Apache-2.0 OR Zlib | macOS, Windows | [10](#text-10) [175](#text-175) [176](#text-176) |
+| [zune-jpeg](https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg) | 0.5.15 | MIT OR Apache-2.0 OR Zlib | macOS, Windows | [10](#text-10) [175](#text-175) [176](#text-176) |
 
 Crates marked ¹ do not ship a licence file in their package; their text is
 the standard text of the declared licence with the authors named in `Cargo.toml`.
@@ -397,6 +403,191 @@ the standard text of the declared licence with the authors named in `Cargo.toml`
 <a id="text-1"></a>
 
 ### 1
+
+Used by: ab_glyph 0.2.32 (`LICENSE`), ab_glyph_rasterizer 0.1.10 (`LICENSE`), anyhow 1.0.105 (`LICENSE-APACHE`), arboard 3.7.0 (`LICENSE-APACHE.txt`), clip2xdts-paper 0.2.0¹, constant_time_eq 0.6.2 (`LICENSE-APACHE`), dtoa 1.0.11 (`LICENSE-APACHE`), dyn-clone 1.0.20 (`LICENSE-APACHE`), erased-serde 0.4.11 (`LICENSE-APACHE`), fdeflate 0.3.7 (`LICENSE-APACHE`), half 2.7.1 (`LICENSE-APACHE`), image 0.25.10 (`LICENSE-APACHE`), itoa 1.0.19 (`LICENSE-APACHE`), libc 0.2.191 (`LICENSE-APACHE`), miniz_oxide 0.8.9 (`LICENSE-APACHE.md`), miniz_oxide 0.9.1 (`LICENSE-APACHE.md`), num-conv 0.2.2 (`LICENSE-Apache`), owned_ttf_parser 0.25.1 (`LICENSE`), pin-project-lite 0.2.18 (`LICENSE-APACHE`), proc-macro2 1.0.107 (`LICENSE-APACHE`), quote 1.0.47 (`LICENSE-APACHE`), raw-window-handle 0.6.2 (`LICENSE-APACHE.md`), ref-cast 1.0.27 (`LICENSE-APACHE`), rustc-hash 2.1.3 (`LICENSE-APACHE`), semver 1.0.28 (`LICENSE-APACHE`), serde 1.0.229 (`LICENSE-APACHE`), serde-untagged 0.1.9 (`LICENSE-APACHE`), serde_core 1.0.229 (`LICENSE-APACHE`), serde_json 1.0.154 (`LICENSE-APACHE`), tauri 2.12.7 (`LICENSE-APACHE-2.0`), tauri-plugin-dialog 2.8.4 (`LICENSE_APACHE-2.0`), tauri-plugin-fs 2.7.1 (`LICENSE_APACHE-2.0`), tauri-runtime 2.12.4 (`LICENSE-APACHE-2.0`), tauri-runtime-wry 2.12.5 (`LICENSE-APACHE-2.0`), tauri-utils 2.10.4 (`LICENSE-APACHE-2.0`), thiserror 2.0.21 (`LICENSE-APACHE`), time 0.3.55 (`LICENSE-Apache`), time-core 0.1.9 (`LICENSE-Apache`), typed-path 0.13.0 (`LICENSE-APACHE`), typeid 1.0.3 (`LICENSE-APACHE`), unicode-ident 1.0.27 (`LICENSE-APACHE`), utf8-zero 0.8.1 (`LICENSE-APACHE`)
+
+```text
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+```
+
+<a id="text-2"></a>
+
+### 2
 
 Used by: adler2 2.0.1 (`LICENSE-0BSD`)
 
@@ -415,9 +606,9 @@ AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-<a id="text-2"></a>
+<a id="text-3"></a>
 
-### 2
+### 3
 
 Used by: adler2 2.0.1 (`LICENSE-APACHE`), cargo-platform 0.1.9 (`LICENSE-APACHE`)
 
@@ -625,9 +816,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-<a id="text-3"></a>
+<a id="text-4"></a>
 
-### 3
+### 4
 
 Used by: adler2 2.0.1 (`LICENSE-MIT`), anyhow 1.0.105 (`LICENSE-MIT`), camino 1.2.6 (`LICENSE-MIT`), cargo-platform 0.1.9 (`LICENSE-MIT`), cargo_metadata 0.19.2 (`LICENSE-MIT`), ctor 1.0.14 (`LICENSE-MIT`), dtoa 1.0.11 (`LICENSE-MIT`), dyn-clone 1.0.20 (`LICENSE-MIT`), erased-serde 0.4.11 (`LICENSE-MIT`), itoa 1.0.19 (`LICENSE-MIT`), once_cell 1.21.4 (`LICENSE-MIT`), pin-project-lite 0.2.18 (`LICENSE-MIT`), proc-macro2 1.0.107 (`LICENSE-MIT`), quote 1.0.47 (`LICENSE-MIT`), ref-cast 1.0.27 (`LICENSE-MIT`), rustc-hash 2.1.3 (`LICENSE-MIT`), semver 1.0.28 (`LICENSE-MIT`), serde 1.0.229 (`LICENSE-MIT`), serde-untagged 0.1.9 (`LICENSE-MIT`), serde_core 1.0.229 (`LICENSE-MIT`), serde_json 1.0.154 (`LICENSE-MIT`), servo_arc 0.4.3 (`LICENSE-MIT`), siphasher 1.0.4 (`LICENSE-MIT`), thiserror 2.0.21 (`LICENSE-MIT`), tinyvec 1.13.3 (`LICENSE-MIT.md`), typed-path 0.13.0 (`LICENSE-MIT`), typeid 1.0.3 (`LICENSE-MIT`), unicode-ident 1.0.27 (`LICENSE-MIT`), utf8-zero 0.8.1 (`LICENSE-MIT`), winnow 1.0.5 (`LICENSE-MIT`), zmij 1.0.23 (`LICENSE-MIT`)
 
@@ -657,9 +848,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-4"></a>
+<a id="text-5"></a>
 
-### 4
+### 5
 
 Used by: aho-corasick 1.1.5 (`COPYING`), jiff 0.2.46 (`COPYING`), jiff 1.0.3 (`COPYING`), jiff-core 0.1.8 (`COPYING`), jiff-core 1.0.2 (`COPYING`), jiff-tzdb 0.1.10 (`COPYING`), jiff-tzdb 1.0.0 (`COPYING`), jiff-tzdb-platform 0.1.3 (`COPYING`), jiff-tzdb-platform 1.0.0 (`COPYING`), memchr 2.8.3 (`COPYING`), same-file 1.0.6 (`COPYING`), walkdir 2.5.1 (`COPYING`), winapi-util 0.1.11 (`COPYING`)
 
@@ -669,9 +860,9 @@ This project is dual-licensed under the Unlicense and MIT licenses.
 You may use this code under the terms of either license.
 ```
 
-<a id="text-5"></a>
+<a id="text-6"></a>
 
-### 5
+### 6
 
 Used by: aho-corasick 1.1.5 (`LICENSE-MIT`), byteorder-lite 0.1.0 (`LICENSE-MIT`), jiff 0.2.46 (`LICENSE-MIT`), jiff 1.0.3 (`LICENSE-MIT`), jiff-core 0.1.8 (`LICENSE-MIT`), jiff-core 1.0.2 (`LICENSE-MIT`), jiff-tzdb 0.1.10 (`LICENSE-MIT`), jiff-tzdb 1.0.0 (`LICENSE-MIT`), jiff-tzdb-platform 0.1.3 (`LICENSE-MIT`), jiff-tzdb-platform 1.0.0 (`LICENSE-MIT`), memchr 2.8.3 (`LICENSE-MIT`), walkdir 2.5.1 (`LICENSE-MIT`)
 
@@ -699,9 +890,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-<a id="text-6"></a>
+<a id="text-7"></a>
 
-### 6
+### 7
 
 Used by: aho-corasick 1.1.5 (`UNLICENSE`), byteorder-lite 0.1.0 (`UNLICENSE`), jiff 0.2.46 (`UNLICENSE`), jiff 1.0.3 (`UNLICENSE`), jiff-core 0.1.8 (`UNLICENSE`), jiff-core 1.0.2 (`UNLICENSE`), jiff-tzdb 0.1.10 (`UNLICENSE`), jiff-tzdb 1.0.0 (`UNLICENSE`), jiff-tzdb-platform 0.1.3 (`UNLICENSE`), jiff-tzdb-platform 1.0.0 (`UNLICENSE`), memchr 2.8.3 (`UNLICENSE`), same-file 1.0.6 (`UNLICENSE`), walkdir 2.5.1 (`UNLICENSE`), winapi-util 0.1.11 (`UNLICENSE`)
 
@@ -732,9 +923,9 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 ```
 
-<a id="text-7"></a>
+<a id="text-8"></a>
 
-### 7
+### 8
 
 Used by: alloc-no-stdlib 3.0.0 (`LICENSE`), alloc-stdlib 0.3.0¹, brotli 9.1.3 (`LICENSE.BSD-3-Clause`), brotli-decompressor 6.4.0 (`LICENSE`)
 
@@ -751,191 +942,6 @@ Redistribution and use in source and binary forms, with or without modification,
 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
-
-<a id="text-8"></a>
-
-### 8
-
-Used by: anyhow 1.0.105 (`LICENSE-APACHE`), arboard 3.7.0 (`LICENSE-APACHE.txt`), constant_time_eq 0.6.2 (`LICENSE-APACHE`), dtoa 1.0.11 (`LICENSE-APACHE`), dyn-clone 1.0.20 (`LICENSE-APACHE`), erased-serde 0.4.11 (`LICENSE-APACHE`), fdeflate 0.3.7 (`LICENSE-APACHE`), half 2.7.1 (`LICENSE-APACHE`), image 0.25.10 (`LICENSE-APACHE`), itoa 1.0.19 (`LICENSE-APACHE`), libc 0.2.191 (`LICENSE-APACHE`), miniz_oxide 0.8.9 (`LICENSE-APACHE.md`), miniz_oxide 0.9.1 (`LICENSE-APACHE.md`), num-conv 0.2.2 (`LICENSE-Apache`), pin-project-lite 0.2.18 (`LICENSE-APACHE`), proc-macro2 1.0.107 (`LICENSE-APACHE`), quote 1.0.47 (`LICENSE-APACHE`), raw-window-handle 0.6.2 (`LICENSE-APACHE.md`), ref-cast 1.0.27 (`LICENSE-APACHE`), rustc-hash 2.1.3 (`LICENSE-APACHE`), semver 1.0.28 (`LICENSE-APACHE`), serde 1.0.229 (`LICENSE-APACHE`), serde-untagged 0.1.9 (`LICENSE-APACHE`), serde_core 1.0.229 (`LICENSE-APACHE`), serde_json 1.0.154 (`LICENSE-APACHE`), tauri 2.12.7 (`LICENSE-APACHE-2.0`), tauri-plugin-dialog 2.8.4 (`LICENSE_APACHE-2.0`), tauri-plugin-fs 2.7.1 (`LICENSE_APACHE-2.0`), tauri-runtime 2.12.4 (`LICENSE-APACHE-2.0`), tauri-runtime-wry 2.12.5 (`LICENSE-APACHE-2.0`), tauri-utils 2.10.4 (`LICENSE-APACHE-2.0`), thiserror 2.0.21 (`LICENSE-APACHE`), time 0.3.55 (`LICENSE-Apache`), time-core 0.1.9 (`LICENSE-Apache`), typed-path 0.13.0 (`LICENSE-APACHE`), typeid 1.0.3 (`LICENSE-APACHE`), unicode-ident 1.0.27 (`LICENSE-APACHE`), utf8-zero 0.8.1 (`LICENSE-APACHE`)
-
-```text
-                              Apache License
-                        Version 2.0, January 2004
-                     http://www.apache.org/licenses/
-
-TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-1. Definitions.
-
-   "License" shall mean the terms and conditions for use, reproduction,
-   and distribution as defined by Sections 1 through 9 of this document.
-
-   "Licensor" shall mean the copyright owner or entity authorized by
-   the copyright owner that is granting the License.
-
-   "Legal Entity" shall mean the union of the acting entity and all
-   other entities that control, are controlled by, or are under common
-   control with that entity. For the purposes of this definition,
-   "control" means (i) the power, direct or indirect, to cause the
-   direction or management of such entity, whether by contract or
-   otherwise, or (ii) ownership of fifty percent (50%) or more of the
-   outstanding shares, or (iii) beneficial ownership of such entity.
-
-   "You" (or "Your") shall mean an individual or Legal Entity
-   exercising permissions granted by this License.
-
-   "Source" form shall mean the preferred form for making modifications,
-   including but not limited to software source code, documentation
-   source, and configuration files.
-
-   "Object" form shall mean any form resulting from mechanical
-   transformation or translation of a Source form, including but
-   not limited to compiled object code, generated documentation,
-   and conversions to other media types.
-
-   "Work" shall mean the work of authorship, whether in Source or
-   Object form, made available under the License, as indicated by a
-   copyright notice that is included in or attached to the work
-   (an example is provided in the Appendix below).
-
-   "Derivative Works" shall mean any work, whether in Source or Object
-   form, that is based on (or derived from) the Work and for which the
-   editorial revisions, annotations, elaborations, or other modifications
-   represent, as a whole, an original work of authorship. For the purposes
-   of this License, Derivative Works shall not include works that remain
-   separable from, or merely link (or bind by name) to the interfaces of,
-   the Work and Derivative Works thereof.
-
-   "Contribution" shall mean any work of authorship, including
-   the original version of the Work and any modifications or additions
-   to that Work or Derivative Works thereof, that is intentionally
-   submitted to Licensor for inclusion in the Work by the copyright owner
-   or by an individual or Legal Entity authorized to submit on behalf of
-   the copyright owner. For the purposes of this definition, "submitted"
-   means any form of electronic, verbal, or written communication sent
-   to the Licensor or its representatives, including but not limited to
-   communication on electronic mailing lists, source code control systems,
-   and issue tracking systems that are managed by, or on behalf of, the
-   Licensor for the purpose of discussing and improving the Work, but
-   excluding communication that is conspicuously marked or otherwise
-   designated in writing by the copyright owner as "Not a Contribution."
-
-   "Contributor" shall mean Licensor and any individual or Legal Entity
-   on behalf of whom a Contribution has been received by Licensor and
-   subsequently incorporated within the Work.
-
-2. Grant of Copyright License. Subject to the terms and conditions of
-   this License, each Contributor hereby grants to You a perpetual,
-   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-   copyright license to reproduce, prepare Derivative Works of,
-   publicly display, publicly perform, sublicense, and distribute the
-   Work and such Derivative Works in Source or Object form.
-
-3. Grant of Patent License. Subject to the terms and conditions of
-   this License, each Contributor hereby grants to You a perpetual,
-   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-   (except as stated in this section) patent license to make, have made,
-   use, offer to sell, sell, import, and otherwise transfer the Work,
-   where such license applies only to those patent claims licensable
-   by such Contributor that are necessarily infringed by their
-   Contribution(s) alone or by combination of their Contribution(s)
-   with the Work to which such Contribution(s) was submitted. If You
-   institute patent litigation against any entity (including a
-   cross-claim or counterclaim in a lawsuit) alleging that the Work
-   or a Contribution incorporated within the Work constitutes direct
-   or contributory patent infringement, then any patent licenses
-   granted to You under this License for that Work shall terminate
-   as of the date such litigation is filed.
-
-4. Redistribution. You may reproduce and distribute copies of the
-   Work or Derivative Works thereof in any medium, with or without
-   modifications, and in Source or Object form, provided that You
-   meet the following conditions:
-
-   (a) You must give any other recipients of the Work or
-       Derivative Works a copy of this License; and
-
-   (b) You must cause any modified files to carry prominent notices
-       stating that You changed the files; and
-
-   (c) You must retain, in the Source form of any Derivative Works
-       that You distribute, all copyright, patent, trademark, and
-       attribution notices from the Source form of the Work,
-       excluding those notices that do not pertain to any part of
-       the Derivative Works; and
-
-   (d) If the Work includes a "NOTICE" text file as part of its
-       distribution, then any Derivative Works that You distribute must
-       include a readable copy of the attribution notices contained
-       within such NOTICE file, excluding those notices that do not
-       pertain to any part of the Derivative Works, in at least one
-       of the following places: within a NOTICE text file distributed
-       as part of the Derivative Works; within the Source form or
-       documentation, if provided along with the Derivative Works; or,
-       within a display generated by the Derivative Works, if and
-       wherever such third-party notices normally appear. The contents
-       of the NOTICE file are for informational purposes only and
-       do not modify the License. You may add Your own attribution
-       notices within Derivative Works that You distribute, alongside
-       or as an addendum to the NOTICE text from the Work, provided
-       that such additional attribution notices cannot be construed
-       as modifying the License.
-
-   You may add Your own copyright statement to Your modifications and
-   may provide additional or different license terms and conditions
-   for use, reproduction, or distribution of Your modifications, or
-   for any such Derivative Works as a whole, provided Your use,
-   reproduction, and distribution of the Work otherwise complies with
-   the conditions stated in this License.
-
-5. Submission of Contributions. Unless You explicitly state otherwise,
-   any Contribution intentionally submitted for inclusion in the Work
-   by You to the Licensor shall be under the terms and conditions of
-   this License, without any additional terms or conditions.
-   Notwithstanding the above, nothing herein shall supersede or modify
-   the terms of any separate license agreement you may have executed
-   with Licensor regarding such Contributions.
-
-6. Trademarks. This License does not grant permission to use the trade
-   names, trademarks, service marks, or product names of the Licensor,
-   except as required for reasonable and customary use in describing the
-   origin of the Work and reproducing the content of the NOTICE file.
-
-7. Disclaimer of Warranty. Unless required by applicable law or
-   agreed to in writing, Licensor provides the Work (and each
-   Contributor provides its Contributions) on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-   implied, including, without limitation, any warranties or conditions
-   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-   PARTICULAR PURPOSE. You are solely responsible for determining the
-   appropriateness of using or redistributing the Work and assume any
-   risks associated with Your exercise of permissions under this License.
-
-8. Limitation of Liability. In no event and under no legal theory,
-   whether in tort (including negligence), contract, or otherwise,
-   unless required by applicable law (such as deliberate and grossly
-   negligent acts) or agreed to in writing, shall any Contributor be
-   liable to You for damages, including any direct, indirect, special,
-   incidental, or consequential damages of any character arising as a
-   result of this License or out of the use or inability to use the
-   Work (including but not limited to damages for loss of goodwill,
-   work stoppage, computer failure or malfunction, or any and all
-   other commercial damages or losses), even if such Contributor
-   has been advised of the possibility of such damages.
-
-9. Accepting Warranty or Additional Liability. While redistributing
-   the Work or Derivative Works thereof, You may choose to offer,
-   and charge a fee for, acceptance of support, warranty, indemnity,
-   or other liability obligations and/or rights consistent with this
-   License. However, in accepting such obligations, You may act only
-   on Your own behalf and on Your sole responsibility, not on behalf
-   of any other Contributor, and only if You agree to indemnify,
-   defend, and hold each Contributor harmless for any liability
-   incurred by, or claims asserted against, such Contributor by reason
-   of your accepting any such warranty or additional liability.
-
-END OF TERMS AND CONDITIONS
 ```
 
 <a id="text-9"></a>
@@ -972,7 +978,7 @@ SOFTWARE.
 
 ### 10
 
-Used by: base64 0.21.7 (`LICENSE-APACHE`), base64 0.23.1 (`LICENSE-APACHE`), bit-set 0.8.0 (`LICENSE-APACHE`), bit-vec 0.8.0 (`LICENSE-APACHE`), bitflags 2.13.2 (`LICENSE-APACHE`), bs58 0.5.1 (`LICENSE-APACHE`), bytemuck 1.25.2 (`LICENSE-APACHE`), camino 1.2.6 (`LICENSE-APACHE`), cfg-if 1.0.5 (`LICENSE-APACHE`), core-foundation 0.10.1 (`LICENSE-APACHE`), core-foundation-sys 0.8.7 (`LICENSE-APACHE`), core-graphics 0.25.0 (`LICENSE-APACHE`), core-graphics-types 0.2.0 (`LICENSE-APACHE`), crossbeam-channel 0.5.17 (`LICENSE-APACHE`), crossbeam-deque 0.8.8 (`LICENSE-APACHE`), crossbeam-epoch 0.9.21 (`LICENSE-APACHE`), crossbeam-utils 0.8.23 (`LICENSE-APACHE`), either 1.19.0 (`LICENSE-APACHE`), embed_plist 1.2.2 (`LICENSE-APACHE`), equivalent 1.0.3 (`LICENSE-APACHE`), flate2 1.1.11 (`LICENSE-APACHE`), fnv 1.0.7 (`LICENSE-APACHE`), form_urlencoded 1.2.3 (`LICENSE-APACHE`), glob 0.3.4 (`LICENSE-APACHE`), hashbrown 0.12.3 (`LICENSE-APACHE`), hashbrown 0.17.2 (`LICENSE-APACHE`), heck 0.5.0 (`LICENSE-APACHE`), html5ever 0.39.0 (`LICENSE-APACHE`), httparse 1.10.1 (`LICENSE-APACHE`), idna 1.1.0 (`LICENSE-APACHE`), idna_adapter 1.2.2 (`LICENSE-APACHE`), indexmap 1.9.3 (`LICENSE-APACHE`), indexmap 2.14.2 (`LICENSE-APACHE`), keyboard-types 0.8.3 (`LICENSE-APACHE`), lock_api 0.4.14 (`LICENSE-APACHE`), log 0.4.35 (`LICENSE-APACHE`), markup5ever 0.39.0 (`LICENSE-APACHE`), mime 0.3.18 (`LICENSE-APACHE`), muda 0.20.0 (`LICENSE-APACHE`), num-complex 0.4.6 (`LICENSE-APACHE`), num-integer 0.1.47 (`LICENSE-APACHE`), num-traits 0.2.19 (`LICENSE-APACHE`), once_cell 1.21.4 (`LICENSE-APACHE`), parking_lot 0.12.5 (`LICENSE-APACHE`), parking_lot_core 0.9.12 (`LICENSE-APACHE`), percent-encoding 2.3.2 (`LICENSE-APACHE`), png 0.18.1 (`LICENSE-APACHE`), primal-check 0.3.4 (`LICENSE-APACHE`), rayon 1.12.0 (`LICENSE-APACHE`), rayon-core 1.13.0 (`LICENSE-APACHE`), regex 1.13.2 (`LICENSE-APACHE`), regex-automata 0.4.19 (`LICENSE-APACHE`), regex-syntax 0.8.12 (`LICENSE-APACHE`), rustls 0.23.46 (`LICENSE-APACHE`), scopeguard 1.2.0 (`LICENSE-APACHE`), serde_with 3.25.0 (`LICENSE-APACHE`), serialize-to-javascript 0.1.2 (`LICENSE-APACHE`), servo_arc 0.4.3 (`LICENSE-APACHE`), siphasher 1.0.4 (`LICENSE-APACHE`), smallvec 1.16.6 (`LICENSE-APACHE`), socket2 0.6.5 (`LICENSE-APACHE`), stable_deref_trait 1.2.1 (`LICENSE-APACHE`), string_cache 0.9.0 (`LICENSE-APACHE`), tendril 0.5.1 (`LICENSE-APACHE`), tinyvec 1.13.3 (`LICENSE-APACHE.md`), tray-icon 0.25.1 (`LICENSE-APACHE`), unicode-segmentation 1.13.3 (`LICENSE-APACHE`), ureq 3.5.2 (`LICENSE-APACHE`), ureq-proto 0.7.1 (`LICENSE-APACHE.txt`), url 2.5.9 (`LICENSE-APACHE`), utf8_iter 1.1.0 (`LICENSE-APACHE`), utf_types 1.0.0 (`LICENSE-APACHE`), uuid 1.29.3 (`LICENSE-APACHE`), web_atoms 0.2.6 (`LICENSE-APACHE`), weezl 0.1.12 (`LICENSE-APACHE`), window-vibrancy 0.8.1 (`LICENSE-APACHE`), wry 0.57.4 (`LICENSE-APACHE`), zeroize 1.9.2 (`LICENSE-APACHE`), zune-core 0.5.3 (`LICENSE-APACHE`), zune-jpeg 0.5.15 (`LICENSE-APACHE`)
+Used by: base64 0.21.7 (`LICENSE-APACHE`), base64 0.23.1 (`LICENSE-APACHE`), bit-set 0.8.0 (`LICENSE-APACHE`), bit-vec 0.8.0 (`LICENSE-APACHE`), bitflags 2.13.2 (`LICENSE-APACHE`), bs58 0.5.1 (`LICENSE-APACHE`), bytemuck 1.25.2 (`LICENSE-APACHE`), camino 1.2.6 (`LICENSE-APACHE`), cfg-if 1.0.5 (`LICENSE-APACHE`), core-foundation 0.10.1 (`LICENSE-APACHE`), core-foundation-sys 0.8.7 (`LICENSE-APACHE`), core-graphics 0.25.0 (`LICENSE-APACHE`), core-graphics-types 0.2.0 (`LICENSE-APACHE`), crossbeam-channel 0.5.17 (`LICENSE-APACHE`), crossbeam-deque 0.8.8 (`LICENSE-APACHE`), crossbeam-epoch 0.9.21 (`LICENSE-APACHE`), crossbeam-utils 0.8.23 (`LICENSE-APACHE`), either 1.19.0 (`LICENSE-APACHE`), embed_plist 1.2.2 (`LICENSE-APACHE`), equivalent 1.0.3 (`LICENSE-APACHE`), flate2 1.1.11 (`LICENSE-APACHE`), fnv 1.0.7 (`LICENSE-APACHE`), form_urlencoded 1.2.3 (`LICENSE-APACHE`), glob 0.3.4 (`LICENSE-APACHE`), hashbrown 0.12.3 (`LICENSE-APACHE`), hashbrown 0.17.2 (`LICENSE-APACHE`), heck 0.5.0 (`LICENSE-APACHE`), html5ever 0.39.0 (`LICENSE-APACHE`), httparse 1.10.1 (`LICENSE-APACHE`), idna 1.1.0 (`LICENSE-APACHE`), idna_adapter 1.2.2 (`LICENSE-APACHE`), indexmap 1.9.3 (`LICENSE-APACHE`), indexmap 2.14.2 (`LICENSE-APACHE`), keyboard-types 0.8.3 (`LICENSE-APACHE`), lock_api 0.4.14 (`LICENSE-APACHE`), log 0.4.35 (`LICENSE-APACHE`), markup5ever 0.39.0 (`LICENSE-APACHE`), mime 0.3.18 (`LICENSE-APACHE`), muda 0.20.0 (`LICENSE-APACHE`), num-complex 0.4.6 (`LICENSE-APACHE`), num-integer 0.1.47 (`LICENSE-APACHE`), num-traits 0.2.19 (`LICENSE-APACHE`), once_cell 1.21.4 (`LICENSE-APACHE`), parking_lot 0.12.5 (`LICENSE-APACHE`), parking_lot_core 0.9.12 (`LICENSE-APACHE`), percent-encoding 2.3.2 (`LICENSE-APACHE`), png 0.18.1 (`LICENSE-APACHE`), primal-check 0.3.4 (`LICENSE-APACHE`), rayon 1.12.0 (`LICENSE-APACHE`), rayon-core 1.13.0 (`LICENSE-APACHE`), regex 1.13.2 (`LICENSE-APACHE`), regex-automata 0.4.19 (`LICENSE-APACHE`), regex-syntax 0.8.12 (`LICENSE-APACHE`), rustls 0.23.46 (`LICENSE-APACHE`), scopeguard 1.2.0 (`LICENSE-APACHE`), serde_with 3.25.0 (`LICENSE-APACHE`), serialize-to-javascript 0.1.2 (`LICENSE-APACHE`), servo_arc 0.4.3 (`LICENSE-APACHE`), siphasher 1.0.4 (`LICENSE-APACHE`), smallvec 1.16.6 (`LICENSE-APACHE`), socket2 0.6.5 (`LICENSE-APACHE`), stable_deref_trait 1.2.1 (`LICENSE-APACHE`), string_cache 0.9.0 (`LICENSE-APACHE`), tendril 0.5.1 (`LICENSE-APACHE`), tinyvec 1.13.3 (`LICENSE-APACHE.md`), tray-icon 0.25.1 (`LICENSE-APACHE`), ttf-parser 0.25.1 (`LICENSE-APACHE`), unicode-segmentation 1.13.3 (`LICENSE-APACHE`), ureq 3.5.2 (`LICENSE-APACHE`), ureq-proto 0.7.1 (`LICENSE-APACHE.txt`), url 2.5.9 (`LICENSE-APACHE`), utf8_iter 1.1.0 (`LICENSE-APACHE`), utf_types 1.0.0 (`LICENSE-APACHE`), uuid 1.29.3 (`LICENSE-APACHE`), web_atoms 0.2.6 (`LICENSE-APACHE`), weezl 0.1.12 (`LICENSE-APACHE`), window-vibrancy 0.8.1 (`LICENSE-APACHE`), wry 0.57.4 (`LICENSE-APACHE`), zeroize 1.9.2 (`LICENSE-APACHE`), zune-core 0.5.3 (`LICENSE-APACHE`), zune-jpeg 0.5.15 (`LICENSE-APACHE`)
 
 ```text
                               Apache License
@@ -9838,6 +9844,34 @@ Creator: Person: Daniel Thompson-Yvetot
 
 ### 146
 
+Used by: ttf-parser 0.25.1 (`LICENSE-MIT`)
+
+```text
+Copyright (c) 2018 Yevhenii Reizner
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+<a id="text-147"></a>
+
+### 147
+
 Used by: unicode-ident 1.0.27 (`LICENSE-UNICODE`)
 
 ```text
@@ -9882,9 +9916,9 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-<a id="text-147"></a>
+<a id="text-148"></a>
 
-### 147
+### 148
 
 Used by: untrusted 0.9.0 (`LICENSE.txt`)
 
@@ -9904,9 +9938,9 @@ Used by: untrusted 0.9.0 (`LICENSE.txt`)
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-<a id="text-148"></a>
+<a id="text-149"></a>
 
-### 148
+### 149
 
 Used by: ureq 3.5.2 (`LICENSE-MIT`)
 
@@ -9934,9 +9968,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-149"></a>
+<a id="text-150"></a>
 
-### 149
+### 150
 
 Used by: ureq-proto 0.7.1 (`LICENSE-MIT.txt`)
 
@@ -9950,9 +9984,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-150"></a>
+<a id="text-151"></a>
 
-### 150
+### 151
 
 Used by: urlpattern 0.6.0 (`LICENSE`)
 
@@ -9980,9 +10014,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-151"></a>
+<a id="text-152"></a>
 
-### 151
+### 152
 
 Used by: utf8_iter 1.1.0 (`COPYRIGHT`)
 
@@ -10031,9 +10065,9 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ```
 
-<a id="text-152"></a>
+<a id="text-153"></a>
 
-### 152
+### 153
 
 Used by: utf8_iter 1.1.0 (`LICENSE-MIT`), utf_types 1.0.0 (`LICENSE-MIT`)
 
@@ -10065,9 +10099,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-153"></a>
+<a id="text-154"></a>
 
-### 153
+### 154
 
 Used by: utf_types 1.0.0 (`COPYRIGHT`)
 
@@ -10094,9 +10128,9 @@ Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 ```
 
-<a id="text-154"></a>
+<a id="text-155"></a>
 
-### 154
+### 155
 
 Used by: uuid 1.29.3 (`LICENSE-MIT`)
 
@@ -10129,9 +10163,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-155"></a>
+<a id="text-156"></a>
 
-### 155
+### 156
 
 Used by: web-time 1.1.0 (`LICENSE-APACHE`)
 
@@ -10339,9 +10373,9 @@ Used by: web-time 1.1.0 (`LICENSE-APACHE`)
    limitations under the License.
 ```
 
-<a id="text-156"></a>
+<a id="text-157"></a>
 
-### 156
+### 157
 
 Used by: web-time 1.1.0 (`LICENSE-MIT`)
 
@@ -10369,9 +10403,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-157"></a>
+<a id="text-158"></a>
 
-### 157
+### 158
 
 Used by: webpki-roots 1.0.12 (`LICENSE`)
 
@@ -10439,9 +10473,9 @@ of Data, including for example machine learning models and models'
 insights.
 ```
 
-<a id="text-158"></a>
+<a id="text-159"></a>
 
-### 158
+### 159
 
 Used by: webview2-com 0.39.1¹, webview2-com-sys 0.39.1¹
 
@@ -10473,9 +10507,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-159"></a>
+<a id="text-160"></a>
 
-### 159
+### 160
 
 Used by: weezl 0.1.12 (`LICENSE-MIT`)
 
@@ -10503,9 +10537,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-160"></a>
+<a id="text-161"></a>
 
-### 160
+### 161
 
 Used by: window-vibrancy 0.8.1 (`LICENSE-MIT`)
 
@@ -10533,9 +10567,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-161"></a>
+<a id="text-162"></a>
 
-### 161
+### 162
 
 Used by: window-vibrancy 0.8.1 (`LICENSE.spdx`)
 
@@ -10561,9 +10595,9 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/window-vibrancy.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-<a id="text-162"></a>
+<a id="text-163"></a>
 
-### 162
+### 163
 
 Used by: windows 0.62.2 (`license-apache-2.0`), windows-collections 0.3.2 (`license-apache-2.0`), windows-core 0.62.2 (`license-apache-2.0`), windows-future 0.3.2 (`license-apache-2.0`), windows-link 0.2.1 (`license-apache-2.0`), windows-numerics 0.3.1 (`license-apache-2.0`), windows-result 0.4.1 (`license-apache-2.0`), windows-strings 0.5.1 (`license-apache-2.0`), windows-sys 0.61.2 (`license-apache-2.0`), windows-threading 0.2.1 (`license-apache-2.0`), windows-version 0.1.7 (`license-apache-2.0`)
 
@@ -10771,9 +10805,9 @@ Used by: windows 0.62.2 (`license-apache-2.0`), windows-collections 0.3.2 (`lice
    limitations under the License.
 ```
 
-<a id="text-163"></a>
+<a id="text-164"></a>
 
-### 163
+### 164
 
 Used by: windows 0.62.2 (`license-mit`), windows-collections 0.3.2 (`license-mit`), windows-core 0.62.2 (`license-mit`), windows-future 0.3.2 (`license-mit`), windows-link 0.2.1 (`license-mit`), windows-numerics 0.3.1 (`license-mit`), windows-result 0.4.1 (`license-mit`), windows-strings 0.5.1 (`license-mit`), windows-sys 0.61.2 (`license-mit`), windows-threading 0.2.1 (`license-mit`), windows-version 0.1.7 (`license-mit`)
 
@@ -10801,9 +10835,9 @@ Used by: windows 0.62.2 (`license-mit`), windows-collections 0.3.2 (`license-mit
     SOFTWARE
 ```
 
-<a id="text-164"></a>
+<a id="text-165"></a>
 
-### 164
+### 165
 
 Used by: wry 0.57.4 (`LICENSE-MIT`)
 
@@ -10831,9 +10865,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-165"></a>
+<a id="text-166"></a>
 
-### 165
+### 166
 
 Used by: wry 0.57.4 (`LICENSE.spdx`)
 
@@ -10860,9 +10894,339 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/wry.git
 Creator: Person: Daniel Thompson-Yvetot
 ```
 
-<a id="text-166"></a>
+<a id="text-167"></a>
 
-### 166
+### 167
+
+Used by: xdts 0.3.0 (`LICENSE`)
+
+```text
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright 2026 sheetscan-rs contributors
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+```
+
+<a id="text-168"></a>
+
+### 168
+
+Used by: xdts 0.3.0 (`NOTICE`)
+
+```text
+xdts
+Copyright 2026 xdts contributors
+
+This product includes software developed by the xdts contributors.
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The XDTS and TDTS readers and writers were first written for sheetscan-rs
+(Apache-2.0) and extracted here.
+
+---
+
+tests/data/synthetic_v7.tdts, tests/data/synthetic_v5.xdts
+
+  Synthetic sample sheets from the vdts-editor project. Their contents are
+  invented, not taken from any production timesheet, and so is their shape:
+  synthetic_v7.tdts spells one key `showHeaderDummy` where a sheet saved by
+  the application has `showHeadDummy`. They are fixtures for reading.
+  Neither is a key-order reference: tests/data/saved_v10.tdts is that for
+  TDTS and tests/data/csp_5_1_5_*.xdts are that for XDTS.
+
+  Copyright (c) 2026 lunafuse
+  https://github.com/lunafuse/vdts-editor
+  Licensed under the MIT License.
+
+---
+
+tests/data/saved_v10.tdts
+
+  Written by this crate, and the reference for what a saved TDTS sheet looks
+  like. Its key set, key order, indent and line endings were checked against
+  a sheet the 東映 digital timesheet itself saved, key for key and byte for
+  byte; the sheet itself is not here and none of its contents are — the
+  columns, the cell numbers and the timing in this file are invented.
+
+---
+
+tests/data/csp_5_1_5_camera.xdts, tests/data/csp_5_1_5_nocamera.xdts,
+tests/data/csp_5_1_5_camera2.xdts
+
+  Exported by CLIP STUDIO PAINT EX 5.1.5 (build 202609151957, macOS) with
+  File > Export animation > Timesheet information, and copied unchanged.
+  The canvas was made for this crate and its contents are invented: a
+  24-frame timeline, two cell folders with numbered blank cels, and a 2D
+  camera folder with made-up keys and range labels. No production sheet was
+  opened. camera and camera2 differ only in a second range label on the
+  camera; nocamera is camera with the camera folder hidden. These are the
+  reference for how this crate writes XDTS.
+
+---
+
+tests/data/tabs_v10.tdts, tests/data/cuts_v10.tdts
+
+  Saved by the 東映 digital timesheet v2.45.0 (Windows) itself, and copied
+  unchanged (incoming/tdts/kenyou/kenyou_2_sheet3.tdts and
+  kenyou_cutno.tdts). The sheets were made for this crate and their
+  contents are invented: a few cell numbers, cuts added with
+  タイムシート > 兼用カット追加, tabs added with the tab bar's +, and in
+  cuts_v10.tdts the cut numbers 12 and 13 and the episode 7. No production
+  sheet was opened. They are the reference for how this crate reads and
+  writes a file of several cuts, and the tabs of a cut.
+
+---
+
+tests/data/synthetic.tnz
+
+  Written by hand for this crate, in the shape OpenToonz saves a scene —
+  TOStream's tokens, its unescaped `&`, its references by id — as read off
+  OpenToonz's source (toonz/sources/common/tstream/tstream.cpp and the
+  column, level and xsheet savers in toonz/sources/toonzlib). The scene is
+  invented: no level, path or timing in it comes from any production scene
+  or from OpenToonz's sample scenes, which are CC BY-NC 4.0 and are not here.
+
+---
+
+tests/data/ditis_new.ditis, tests/data/ditis_imported.ditis
+
+  Written by DiTiS's own code: buildDitisJson, normalizeSheetForSave and
+  importExchangeTimesheet from DiTiS's js/fileOperations.js and
+  js/parsers.js, run under Node. ditis_new.ditis is a sheet as DiTiS's
+  createNewSheet makes one, with invented cells; ditis_imported.ditis is an
+  XDTS sheet of invented contents imported by DiTiS, and so holds those
+  contents and nothing else.
+
+  DiTiS: Copyright (c) 2026 MisakiAkatsuki
+  https://github.com/MisakiAkatsuki/ditis
+  Licensed under the MIT License.
+
+---
+
+tests/data/remaptria_sjis.sts
+
+  An STS sheet from AE_RemapTria's sample data
+  (AE_RemapTria/sampleCode/sampleData/newTimesheet1.sts, commit 20189a9),
+  copied unchanged. Which program wrote it — AE_RemapTria, which has its own
+  STS writer, or the original application — is not recorded. Its column
+  names are Shift_JIS and its cells are invented test values.
+
+  Copyright (c) 2019 bryful
+  https://github.com/bryful/AE_RemapTria
+  Licensed under the MIT License.
+
+---
+
+src/cp932.rs
+
+  The CP932 (Shift_JIS as Japanese Windows has it) to Unicode table,
+  generated by tools/gen-cp932.py from the `cp932` codec of the Python
+  standard library. It is a table of character correspondences and nothing
+  else; `python3 tools/gen-cp932.py` writes it again byte for byte.
+```
+
+<a id="text-169"></a>
+
+### 169
 
 Used by: zerocopy 0.8.66 (`LICENSE-APACHE`)
 
@@ -11070,9 +11434,9 @@ Used by: zerocopy 0.8.66 (`LICENSE-APACHE`)
    limitations under the License.
 ```
 
-<a id="text-167"></a>
+<a id="text-170"></a>
 
-### 167
+### 170
 
 Used by: zerocopy 0.8.66 (`LICENSE-BSD`)
 
@@ -11103,9 +11467,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-<a id="text-168"></a>
+<a id="text-171"></a>
 
-### 168
+### 171
 
 Used by: zerocopy 0.8.66 (`LICENSE-MIT`)
 
@@ -11137,9 +11501,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-169"></a>
+<a id="text-172"></a>
 
-### 169
+### 172
 
 Used by: zeroize 1.9.2 (`LICENSE-MIT`)
 
@@ -11171,9 +11535,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-<a id="text-170"></a>
+<a id="text-173"></a>
 
-### 170
+### 173
 
 Used by: zip 9.8.2 (`LICENSE`)
 
@@ -11201,9 +11565,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-171"></a>
+<a id="text-174"></a>
 
-### 171
+### 174
 
 Used by: zlib-rs 0.6.9 (`LICENSE`)
 
@@ -11229,9 +11593,9 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-<a id="text-172"></a>
+<a id="text-175"></a>
 
-### 172
+### 175
 
 Used by: zune-core 0.5.3 (`LICENSE-MIT`), zune-jpeg 0.5.15 (`LICENSE-MIT`)
 
@@ -11259,9 +11623,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-<a id="text-173"></a>
+<a id="text-176"></a>
 
-### 173
+### 176
 
 Used by: zune-core 0.5.3 (`LICENSE-ZLIB`), zune-jpeg 0.5.15 (`LICENSE-ZLIB`)
 

@@ -490,5 +490,10 @@
   "最小化": "Minimize",
   "最大化": "Maximize",
   "元のサイズに戻す": "Restore Down",
-  "パネルのメニュー": "Panel menu"
+  "パネルのメニュー": "Panel menu",
+  "縮小": "Zoom out",
+  "幅に合わせる": "Fit width",
+  "絵番号（数字）か × を書いてください。": "Write a drawing number or ×.",
+  "その番号の絵はまだありません。": "There is no drawing with that number yet.",
+  "タイムシートが空です。": "The timesheet is empty."
 }

@@ -36,7 +36,8 @@ mod screen_color; // 画面のどこからでも色を拾うスポイト。
 mod session;
 // タイムラインのパネル（timeline.rs）。
 mod timeline;
-// ツール・ツールプロパティ・アクションのパネル（tools.rs）。
+mod timesheet_paper; // 紙のタイムシートのパネル（clip2xdts-paper）。
+                     // ツール・ツールプロパティ・アクションのパネル（tools.rs）。
 mod tools;
 // 選択範囲の変形（transform.rs）。
 mod line_thickness; // 【Group C】使用色の「線の太さを調整」。
@@ -367,6 +368,7 @@ fn setup_shell(app: &tauri::App, sample: bool) -> Result<(), Box<dyn std::error:
         app.manage::<shell::ShellShared>(std::sync::Mutex::new(sh));
     }
     app.manage(autosave::Autosave::new(dir.join("autosave.pmap")));
+    app.manage(timesheet_paper::PaperCache::default());
     let handle = app.handle().clone();
     autosave::start(app.handle().clone(), move || {
         let shell = handle.state::<shell::ShellShared>();
@@ -449,6 +451,12 @@ fn main() {
             timeline::timeline_set_frame,
             timeline::timeline_navigate,
             timeline::timeline_edit,
+            timesheet_paper::paper_render,
+            timesheet_paper::paper_page,
+            timesheet_paper::paper_hit,
+            timesheet_paper::paper_marks,
+            timesheet_paper::paper_select,
+            timesheet_paper::paper_write,
             timeline::timeline_set_mode,
             timeline::timeline_set_fps,
             timeline::timeline_set_range,
