@@ -353,6 +353,12 @@ pub fn bucket_begin(s: &mut Session, x: f64, y: f64, shift: bool) -> Result<Feed
     let selection = selection_mask(s);
     let mut started = None;
     s.edit_with(None, |doc, _| {
+        // 番号の無いコマなら、塗る前に次の番号の絵にする（issue #167）。塗らなかったら戻す。
+        let unnumbered = doc.clone();
+        let numbered = !doc
+            .number_for_drawing(frame, layer)
+            .map_err(err)?
+            .is_empty();
         let mut result = BucketDrag::begin(doc, frame, layer, settings, paint, selection, (x, y))
             .map_err(err)?;
         if let Some((_, step)) = &mut result {
@@ -361,6 +367,9 @@ pub fn bucket_begin(s: &mut Session, x: f64, y: f64, shift: bool) -> Result<Feed
         let changed = result
             .as_ref()
             .is_some_and(|(_, step)| !step.edits.is_empty());
+        if numbered && !changed {
+            *doc = unnumbered;
+        }
         started = result;
         Ok(((), changed))
     })?;
