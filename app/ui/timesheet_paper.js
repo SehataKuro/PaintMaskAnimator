@@ -5,6 +5,9 @@
 // - CELL（動画）欄に書ける：数字で書き始めて Enter（今ある絵番号だけ）、x で ×、
 //   Delete・Backspace でそのコマの絵の区切りを消す。書いたら 1 コマ下へ進む。
 // - ↑↓ でコマ、←→ でレイヤーを移る。
+// - コピー：見えている紙 1 枚を画像で、またはシート全体を表の文字（タブ区切り）で。
+// - 書き出し：PNG（1 枚ずつ）・PDF・表の文字（TSV）。
+// 紙の色・レイアウトは環境設定の「タイムシート」。変わったら（paper-settings-changed）描き直す。
 // 文書が変わると（document-changed）描き直す。今のコマの行と選んでいる欄に印を付ける。
 
 import { tr } from "./i18n.js";
@@ -20,8 +23,10 @@ export function createTimesheetPaperPanel({ invoke, listen }) {
   const zoomOut = el("button", { type: "button", className: "tp-btn", title: tr("縮小") }, "−");
   const zoomIn = el("button", { type: "button", className: "tp-btn", title: tr("拡大") }, "＋");
   const fit = el("button", { type: "button", className: "tp-btn", title: tr("幅に合わせる") }, tr("幅に合わせる"));
+  const copy = el("button", { type: "button", className: "tp-btn", title: tr("クリップボードへコピー") }, tr("コピー") + " ▾");
+  const save = el("button", { type: "button", className: "tp-btn", title: tr("タイムシートを書き出す") }, tr("書き出し") + " ▾");
   const status = el("span", { className: "tp-status" });
-  const bar = el("div", { className: "tp-bar" }, zoomOut, zoomIn, fit, status);
+  const bar = el("div", { className: "tp-bar" }, zoomOut, zoomIn, fit, copy, save, status);
   const scroll = el("div", { className: "tp-scroll" });
   const sheet = el("div", { className: "tp-sheet" });
   const row = el("div", { className: "tp-row" });
@@ -245,6 +250,64 @@ export function createTimesheetPaperPanel({ invoke, listen }) {
     if (!scale) layoutPages();
   }).observe(scroll);
 
+  // ---- コピー・書き出し ----
+  // いちばん広く見えている紙（画像でコピーするのはこの 1 枚）。
+  function visiblePage() {
+    const top = scroll.scrollTop;
+    const bottom = top + scroll.clientHeight;
+    let best = 0;
+    let most = -1;
+    for (const [i, page] of pages.entries()) {
+      const shown = Math.min(bottom, page.box.offsetTop + page.box.offsetHeight) - Math.max(top, page.box.offsetTop);
+      if (shown > most) {
+        most = shown;
+        best = i;
+      }
+    }
+    return best;
+  }
+  function popup(button, items) {
+    const doc = root.ownerDocument;
+    doc.querySelectorAll(".tp-menu").forEach((m) => m.remove());
+    const menu = el("div", { className: "tl-menu tp-menu" });
+    for (const [label, run] of items) {
+      const item = el("div", { className: "tl-menu-item" }, label);
+      item.addEventListener("click", () => {
+        close();
+        run();
+      });
+      menu.append(item);
+    }
+    const r = button.getBoundingClientRect();
+    Object.assign(menu.style, { left: `${r.left}px`, top: `${r.bottom + 2}px` });
+    doc.body.append(menu);
+    const away = (e) => {
+      if (!menu.contains(e.target) && e.target !== button) close();
+    };
+    function close() {
+      menu.remove();
+      doc.removeEventListener("pointerdown", away, true);
+    }
+    doc.addEventListener("pointerdown", away, true);
+  }
+  const run = (command, args) => async () => {
+    try {
+      const message = await invoke(command, args);
+      if (message) say(message);
+    } catch (e) {
+      say(String(e), true);
+    }
+  };
+  copy.addEventListener("click", () => popup(copy, [
+    [tr("見えている紙を画像でコピー"), () => run("paper_copy_image", { page: visiblePage() })()],
+    [tr("表の文字でコピー（タブ区切り）"), run("paper_copy_text")],
+  ]));
+  save.addEventListener("click", () => popup(save, [
+    [tr("PNG 画像（1 枚ずつ）…"), run("paper_export", { kind: "png" })],
+    [tr("PDF…"), run("paper_export", { kind: "pdf" })],
+    [tr("表の文字（TSV）…"), run("paper_export", { kind: "tsv" })],
+  ]));
+
   // ---- 文書の変化 ----
   // 再生の刻みは印だけ動かす。ほかは描き直す（続けて来たら少し待ってまとめる）。
   let timer = 0;
@@ -269,6 +332,8 @@ export function createTimesheetPaperPanel({ invoke, listen }) {
       await follow();
     }, payload.structure ? 120 : 600);
   });
+
+  listen?.("paper-settings-changed", () => render().then(follow));
 
   render().then(follow);
   return root;

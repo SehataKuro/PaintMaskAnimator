@@ -47,6 +47,10 @@ pub const PRESSURE_PRESETS: &str = "pressure_presets";
 pub const PRESSURE_ACTIVE: &str = "pressure_active_preset";
 /// Tauri の版で足した設定：書き出す画像に sRGB のカラープロファイルを埋め込む（既定はしない）。
 pub const EXPORT_SRGB_PROFILE: &str = "export_embed_srgb_profile";
+/// Tauri の版で足した設定：紙のタイムシートの色・レイアウト・欄の名前（timesheet_paper.rs）。
+pub const TIMESHEET_PAPER: &str = "timesheet_paper";
+/// 名前を付けて残した紙の設定（各社の紙）。
+pub const TIMESHEET_PAPER_PRESETS: &str = "timesheet_paper_presets";
 /// Qt 版から写した印（写した元のファイル）。
 pub const MIGRATED_FROM: &str = "migrated_from_qt";
 
@@ -388,6 +392,16 @@ impl Prefs {
                 .cloned()
                 .unwrap_or(json!([])),
             pressure_active_preset: self.data.get(PRESSURE_ACTIVE).cloned().unwrap_or_default(),
+            timesheet_paper: crate::timesheet_paper::PaperSettings::from_value(
+                self.data.get(TIMESHEET_PAPER),
+            ),
+            timesheet_paper_presets: self
+                .data
+                .get(TIMESHEET_PAPER_PRESETS)
+                .cloned()
+                .and_then(|v| crate::timesheet_paper::checked_presets(v).ok())
+                .filter(|v| !v.is_null())
+                .unwrap_or(json!([])),
             workspaces: match self.data.get(WORKSPACES) {
                 Some(Value::Object(map)) => Value::Object(map.clone()),
                 _ => json!({}),
@@ -477,6 +491,12 @@ impl Prefs {
                 }
                 _ => return Err(bad()),
             },
+            TIMESHEET_PAPER => {
+                crate::timesheet_paper::checked_settings(value).map_err(|_| bad())?
+            }
+            TIMESHEET_PAPER_PRESETS => {
+                crate::timesheet_paper::checked_presets(value).map_err(|_| bad())?
+            }
             ACTIVE_WORKSPACE | LAYOUT_PAPER_LAST | PRESSURE_ACTIVE => match value {
                 Value::String(_) | Value::Null => value,
                 _ => return Err(bad()),
@@ -514,6 +534,8 @@ pub struct Resolved {
     pub layout_paper_last: Value,
     pub pressure_presets: Value,
     pub pressure_active_preset: Value,
+    pub timesheet_paper: crate::timesheet_paper::PaperSettings,
+    pub timesheet_paper_presets: Value,
     pub workspaces: Value,
     pub active_workspace: Value,
     pub config_path: String,

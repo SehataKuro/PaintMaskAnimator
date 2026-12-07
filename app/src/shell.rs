@@ -271,6 +271,10 @@ pub fn prefs_set(
     if key == prefs::WORKSPACES || key == prefs::ACTIVE_WORKSPACE {
         refresh_menu(&app);
     }
+    // 紙のタイムシートの色・レイアウトは、開いている紙のパネルが描き直す。
+    if key == prefs::TIMESHEET_PAPER {
+        let _ = tauri::Emitter::emit(&app, "paper-settings-changed", ());
+    }
     // 【キャンバスの見え方：view.rs】仮の色・市松模様・縮小表示はすぐ表示に使う。
     crate::view::prefs_changed(&app, &key);
     // 【Group C】設定を読むパネル（タイムラインの時間の表示など）へ知らせる。

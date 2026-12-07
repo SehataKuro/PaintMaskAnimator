@@ -397,7 +397,7 @@ dependencies = [
 [[package]]
 name = "clip2xdts-paper"
 version = "0.2.0"
-source = "git+https://github.com/SehataKuro/clip2xdts-rs?rev=2783e0d5e3f91902e98962141b58a8413f9192e7#2783e0d5e3f91902e98962141b58a8413f9192e7"
+source = "git+https://github.com/SehataKuro/clip2xdts-rs?rev=06c3ab4bd04cd3977b7914caaa07ba57a879e03a#06c3ab4bd04cd3977b7914caaa07ba57a879e03a"
 dependencies = [
  "ab_glyph",
  "image",
@@ -2762,6 +2762,7 @@ dependencies = [
  "arboard",
  "block2",
  "clip2xdts-paper",
+ "flate2",
  "image",
  "objc2",
  "objc2-app-kit",

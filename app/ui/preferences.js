@@ -470,6 +470,167 @@ export async function preferencesDialog(ctx, section = "general") {
     );
   }
 
+  // ---- タイムシート（紙のタイムシートのパネル） ----
+  // 紙の色・レイアウト・欄の名前。変えると開いている紙がすぐ描き直す。各社の紙は名前を付けて残し、
+  // ファイルで渡せる（timesheet_paper.rs）。値は Rust が描ける範囲に丸める。
+  function timesheet() {
+    const syncs = [];
+    const paper = () => prefs.timesheet_paper;
+    const change = async (patch) => {
+      await set("timesheet_paper", { ...paper(), ...patch });
+      for (const sync of syncs) sync();
+    };
+    const color = (field) => {
+      const button = el("button", { type: "button" });
+      const show = () => button.replaceChildren(el("span", { style: { display: "inline-block", width: "14px", height: "14px", background: paper()[field], border: "1px solid var(--border)", marginRight: "6px", verticalAlign: "middle" } }), paper()[field].toUpperCase());
+      show();
+      syncs.push(show);
+      button.addEventListener("click", async () => {
+        const v = await pickColor(paper()[field]);
+        if (v) await change({ [field]: v });
+      });
+      return button;
+    };
+    const number = (field, range, suffix) => {
+      const node = spin(paper()[field], range, 1, suffix, (v) => change({ [field]: v }));
+      const input = node.querySelector("input");
+      syncs.push(() => (input.value = String(paper()[field])));
+      return node;
+    };
+    const text = (get, put, width = "120px") => {
+      const input = el("input", { type: "text", value: get(), style: { width } });
+      input.addEventListener("change", () => change(put(input.value)));
+      syncs.push(() => (input.value = get()));
+      return input;
+    };
+    const labelInput = (field) => text(() => paper().labels[field], (v) => ({ labels: { ...paper().labels, [field]: v } }));
+    const headerLabel = (i) => text(() => paper().labels.header[i], (v) => {
+      const header = [...paper().labels.header];
+      header[i] = v;
+      return { labels: { ...paper().labels, header } };
+    }, "70px");
+    const sheet = select([["auto", tr("自動（列が多ければ 3 秒）")], ["six", tr("いつも 6 秒")], ["three", tr("いつも 3 秒")]], paper().sheet, (v) => change({ sheet: v }));
+    syncs.push(() => (sheet.value = paper().sheet));
+
+    const COLOR_PRESETS = [
+      [tr("緑の紙（Clip2xdts）"), { paper: "#c6ecb8", ink: "#34623e", pen: "#141814" }],
+      [tr("白い紙・黒の罫線"), { paper: "#ffffff", ink: "#3c3c3c", pen: "#000000" }],
+      [tr("白い紙・青の罫線"), { paper: "#ffffff", ink: "#2c5aa0", pen: "#141414" }],
+      [tr("水色の紙"), { paper: "#d6ecf6", ink: "#2b5d7a", pen: "#141814" }],
+      [tr("クリーム色の紙"), { paper: "#fbf3d5", ink: "#7a5a2b", pen: "#1a1410" }],
+    ];
+    const colorPreset = el("select");
+    colorPreset.append(el("option", { value: "" }, tr("色の組み合わせを選ぶ…")));
+    COLOR_PRESETS.forEach(([name], i) => colorPreset.append(el("option", { value: String(i) }, name)));
+    colorPreset.addEventListener("change", async () => {
+      const preset = COLOR_PRESETS[Number(colorPreset.value)];
+      colorPreset.value = "";
+      if (preset) await change(preset[1]);
+    });
+
+    // 各社の紙（名前を付けて残した設定）。
+    const list = el("div", { class: "sh-list" });
+    let selected = null;
+    const use = el("button", { type: "button", disabled: true }, tr("使う"));
+    const remove = el("button", { type: "button", disabled: true }, tr("削除"));
+    const share = el("button", { type: "button", disabled: true }, tr("ファイルへ書き出す…"));
+    const presets = () => prefs.timesheet_paper_presets ?? [];
+    function fillList() {
+      list.replaceChildren();
+      if (!presets().some((p) => p.name === selected)) selected = null;
+      for (const p of presets()) {
+        const item = el("div", { class: `sh-list-item${p.name === selected ? " active" : ""}` }, p.name);
+        item.addEventListener("click", () => {
+          selected = p.name;
+          fillList();
+        });
+        item.addEventListener("dblclick", () => use.click());
+        list.append(item);
+      }
+      use.disabled = remove.disabled = share.disabled = !selected;
+    }
+    const keep = async (name, settings) => {
+      const others = presets().filter((p) => p.name !== name);
+      await set("timesheet_paper_presets", [...others, { name, settings }]);
+      selected = name;
+      fillList();
+    };
+    const saveAs = el("button", { type: "button" }, tr("今の設定を名前を付けて残す…"));
+    saveAs.addEventListener("click", async () => {
+      const name = (await prompt(tr("紙の設定"), tr("名前（会社・作品など）"), selected ?? ""))?.trim();
+      if (!name) return;
+      if (presets().some((p) => p.name === name) && !(await ask(tr("紙の設定"), tr("「{name}」を今の設定で置き換えますか？", { name })))) return;
+      await keep(name, paper());
+    });
+    use.addEventListener("click", async () => {
+      const preset = presets().find((p) => p.name === selected);
+      if (preset) await change(preset.settings);
+    });
+    remove.addEventListener("click", async () => {
+      if (!selected || !(await ask(tr("紙の設定"), tr("「{name}」を消しますか？", { name: selected })))) return;
+      await set("timesheet_paper_presets", presets().filter((p) => p.name !== selected));
+      selected = null;
+      fillList();
+    });
+    share.addEventListener("click", async () => {
+      const preset = presets().find((p) => p.name === selected);
+      if (!preset) return;
+      try {
+        await invoke("paper_settings_export", { name: preset.name, settings: preset.settings });
+      } catch (e) {
+        await message(tr("紙の設定"), String(e));
+      }
+    });
+    const load = el("button", { type: "button" }, tr("ファイルから読み込む…"));
+    load.addEventListener("click", async () => {
+      let read;
+      try {
+        read = await invoke("paper_settings_import");
+      } catch (e) {
+        await message(tr("紙の設定"), String(e));
+        return;
+      }
+      if (!read) return;
+      if (presets().some((p) => p.name === read.name) && !(await ask(tr("紙の設定"), tr("「{name}」はもうあります。読み込んだもので置き換えますか？", { name: read.name })))) return;
+      await keep(read.name, read.settings);
+      if (await ask(tr("紙の設定"), tr("「{name}」を読み込みました。今すぐ使いますか？", { name: read.name }))) await change(read.settings);
+    });
+    const reset = el("button", { type: "button" }, tr("既定に戻す"));
+    reset.addEventListener("click", async () => {
+      await set("timesheet_paper", null);
+      for (const sync of syncs) sync();
+    });
+    fillList();
+
+    const row = (...nodes) => el("span", { class: "sh-row", style: { flexWrap: "wrap", gap: "6px" } }, ...nodes);
+    const named = (text, node) => el("span", { class: "sh-row", style: { gap: "4px" } }, el("span", {}, text), node);
+    const H = ["話数", "TITLE", "SCENE", "CUT", "SECOND", "NAME", "シート"];
+    return form(
+      hint(tr("紙のタイムシートのパネルの見た目です。変えるとすぐ描き直します。書き出す PNG・PDF もこの紙になります。")),
+      [tr("各社の紙"), el("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } }, list, row(use, saveAs, remove), row(load, share, reset))],
+      hint(tr("会社や作品ごとの紙を名前を付けて残せます。ファイルへ書き出すと、ほかの人の PC で読み込めます。")),
+      [tr("紙の色"), color("paper")],
+      [tr("罫線・印刷の色"), color("ink")],
+      [tr("書き込みの色"), color("pen")],
+      ["", colorPreset],
+      [tr("止め線"), number("hold", [0, 240], tr(" コマ以上止まったら引く"))],
+      [tr("1 枚の長さ"), sheet],
+      [tr("6 秒の紙の列"), number("six_columns", [1, 26], tr(" 列（A〜）"))],
+      [tr("3 秒の紙へ移る"), number("most_on_six", [1, 26], tr(" 列を超えたら（自動のとき）"))],
+      [tr("3 秒の紙の列"), number("three_columns", [1, 26], tr(" 列（A〜）"))],
+      [tr("行の高さ"), number("row", [12, 40], " px")],
+      [tr("コマ番号の幅"), number("frame_col", [20, 80], " px")],
+      [tr("秒の幅"), number("second_col", [0, 40], tr(" px（0 で無し）"))],
+      [tr("セリフの幅"), number("speech_col", [0, 200], tr(" px（0 で無し）"))],
+      [tr("カメラの幅"), number("camera_col", [0, 200], tr(" px（0 で無し）"))],
+      [tr("3 秒の段の幅"), number("block_width", [400, 900], " px")],
+      hint(tr("大きさは紙を 150 dpi で描いたときの画素です。既定は A4 になります。列が足りないときは、レイヤーの数まで広げます。コマ番号・秒・セリフ・カメラが段の半分を超えると、カメラ・セリフの順に狭めます。")),
+      [tr("欄の名前"), row(named("ACTION", labelInput("action")), named(tr("セリフ"), labelInput("speech")), named("CELL", labelInput("cell")), named("CAMERA", labelInput("camera")))],
+      [tr("上の欄の名前"), row(...H.map((name, i) => named(tr(name), headerLabel(i))))],
+      hint(tr("空にすると、その名前は書きません。")),
+    );
+  }
+
   // ---- パフォーマンス ----
   function performance() {
     return form(
@@ -488,6 +649,7 @@ export async function preferencesDialog(ctx, section = "general") {
     ["pressure", tr("筆圧"), pressure],
     ["view_check", tr("表示チェック"), viewCheck],
     ["workspaces", tr("ワークスペース"), workspaces],
+    ["timesheet", tr("タイムシート"), timesheet],
     ["performance", tr("パフォーマンス"), performance],
   ];
   const side = el("div", { class: "sh-prefs-sections" });

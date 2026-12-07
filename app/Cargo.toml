@@ -37,9 +37,11 @@ arboard = { version = "3.7", default-features = false, features = ["image-data"]
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 # 紙のタイムシートのパネル（timesheet_paper.rs）：Clip2xdts と同じ紙の形に描く。
 # clip2xdts-paper は SehataKuro/clip2xdts-rs の crate（git の版を固定）。xdts はその読み書き。
-clip2xdts-paper = { git = "https://github.com/SehataKuro/clip2xdts-rs", rev = "2783e0d5e3f91902e98962141b58a8413f9192e7" }
+clip2xdts-paper = { git = "https://github.com/SehataKuro/clip2xdts-rs", rev = "06c3ab4bd04cd3977b7914caaa07ba57a879e03a" }
 xdts = "0.3"
 image = { version = "0.25", default-features = false, features = ["png"] }
+# 紙のタイムシートの PDF の書き出し（画像を Flate で縮める）。png が使っているのと同じ crate。
+flate2 = "1"
 
 # 筆圧：WKWebView はペンの筆圧を JavaScript に渡さないので、NSEvent を直接読む。
 [target.'cfg(target_os = "macos")'.dependencies]
