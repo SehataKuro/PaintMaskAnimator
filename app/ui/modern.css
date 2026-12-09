@@ -1,0 +1,147 @@
+/* 【アプリの外枠】見た目の仕上げ（案 A：並び・大きさは今のまま、見た目だけ今風にする）。
+   theme.css の色の名前だけを使うので、明・暗・アクセントの切り替えにそのまま付いてくる。
+   ここでは部品の大きさ（幅・高さ・余白）を変えない。ツールの列の幅など、寸法で計算している
+   ところがあるため。 */
+
+:root {
+  --radius: 6px;
+  --radius-lg: 10px;
+  --shadow-popup: 0 10px 28px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.12);
+  --focus-ring: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+:root[data-theme="light"] { --chrome: #e3e6ea; }
+:root[data-theme="dark"], :root:not([data-theme]) {
+  --chrome: #16181b;
+  --shadow-popup: 0 12px 32px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+/* ---- パネルの枠（dockview）：見出しは平らに、仕切りは 1px の線 ---- */
+html .dockview-theme-dark, html .dockview-theme-light {
+  --dv-group-view-background-color: var(--window);
+  --dv-tabs-and-actions-container-background-color: var(--chrome);
+  --dv-tabs-and-actions-container-height: 30px;
+  --dv-tabs-and-actions-container-font-size: 12px;
+  --dv-activegroup-visiblepanel-tab-background-color: var(--window);
+  --dv-activegroup-visiblepanel-tab-color: var(--text);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-activegroup-hiddenpanel-tab-color: var(--text-muted);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--window);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--text-soft);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--text-muted);
+  --dv-tab-divider-color: transparent;
+  --dv-separator-border: var(--border);
+  --dv-paneview-header-border-color: var(--border);
+  --dv-paneview-active-outline-color: var(--accent);
+  --dv-active-sash-color: var(--accent);
+  --dv-icon-hover-background-color: var(--hover);
+  --dv-drag-over-background-color: color-mix(in srgb, var(--accent) 18%, transparent);
+  --dv-drag-over-border-color: var(--accent);
+  --dv-tabs-container-scrollbar-color: var(--border-strong);
+  --dv-tab-border-radius: var(--radius) var(--radius) 0 0;
+  --dv-floating-box-shadow: var(--shadow-popup);
+  --dv-floating-border: 1px solid var(--border);
+}
+/* タブ：選んだタブは中身と同じ色でつなげ、上にアクセントの細い線。 */
+html .dv-tab { padding: 0 10px; transition: color 0.12s, background-color 0.12s; }
+html .dv-tab:hover { color: var(--text); }
+html .dv-groupview.dv-active-group > .dv-tabs-and-actions-container .dv-tab.dv-active-tab {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+html .dv-tabs-and-actions-container { border-bottom: 1px solid var(--border); }
+html .dv-default-tab .dv-default-tab-action { border-radius: 4px; opacity: 0.6; }
+html .dv-default-tab:hover .dv-default-tab-action { opacity: 1; }
+
+/* ---- ボタン・入力 ---- */
+button { border-radius: var(--radius); transition: background-color 0.12s, border-color 0.12s, color 0.12s; }
+button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+input[type="text"], input[type="number"], input[type="search"], select, textarea {
+  border-radius: var(--radius);
+}
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+.tl-btn { border-radius: var(--radius); background: var(--surface); border-color: var(--border); }
+.tl-btn:hover:not(:disabled) { background: var(--hover); border-color: var(--border-strong); }
+.tl-btn.active { background: var(--selection); border-color: transparent; color: var(--text); }
+.tl-btn.tl-chip { border-radius: 999px; }
+
+.pma-tool { border-radius: 8px; transition: background-color 0.12s; }
+.pma-tool:hover { background: var(--hover); }
+.pma-tool.active { background: var(--selection); border-color: transparent; color: var(--accent); }
+
+.cu-tool, .cu-bottom-btn { border-radius: var(--radius); }
+.cu-tool:hover, .cu-bottom-btn:hover:not(:disabled) { background: var(--hover); border-color: var(--border-strong); }
+
+/* ---- 二択の切り替え（シート／連番・通常／置き換え）：溝の上をつまみが滑るスイッチ ----
+   どちらを選んでいるかは今までどおりボタンの active / checked で決まる。つまみは ::before で描き、
+   選んだ側へ動かす。 */
+.tl-tabs, .cu-mode {
+  position: relative;
+  isolation: isolate;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  padding: 2px;
+  background: var(--chrome);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.tl-tabs::before, .cu-mode::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 2px; bottom: 2px; left: 2px;
+  width: calc(50% - 2px);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  transition: transform 0.2s cubic-bezier(0.3, 0.7, 0.4, 1), background-color 0.2s;
+}
+.tl-tabs .tl-btn.tl-tab, .cu-mode .cu-mode-btn {
+  margin: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent !important;
+  color: var(--text-muted);
+  transition: color 0.2s;
+}
+.tl-tabs .tl-btn.tl-tab:hover:not(.active), .cu-mode .cu-mode-btn:hover:not(.checked) { color: var(--text); }
+/* シートは黄、連番は青（コマの色）。通常は白いつまみ、置き換えはアクセント。 */
+.tl-tabs:has(.sheet.active)::before { background: var(--tl-sheet-key); }
+.tl-tabs:has(.sequence.active)::before { transform: translateX(100%); background: var(--tl-key); }
+.tl-tabs .tl-btn.tl-tab.sheet.active { color: var(--tl-sheet-key-text); }
+.tl-tabs .tl-btn.tl-tab.sequence.active { color: var(--tl-key-text); }
+.cu-mode .cu-mode-btn.checked { color: var(--text); }
+.cu-mode:has(.replace.checked)::before { transform: translateX(100%); background: var(--accent); }
+.cu-mode .cu-mode-btn.replace.checked { color: var(--accent-text); }
+
+/* ---- 浮かぶもの（メニュー・窓・説明）：角を丸め、影を柔らかく ---- */
+.tb-dropdown, .tl-menu {
+  border-radius: 8px;
+  box-shadow: var(--shadow-popup);
+  padding: 4px;
+}
+.tb-item, .tl-menu-item { border-radius: 5px; }
+.sh-dialog, .tl-dialog { border-radius: var(--radius-lg); box-shadow: var(--shadow-popup); }
+.sh-dialog-buttons button, .sh-dialog button, .tl-dialog-buttons button { border-radius: var(--radius); }
+.sh-toast { border-radius: 8px; box-shadow: var(--shadow-popup); }
+.pma-tooltip { border-radius: 6px; box-shadow: var(--shadow-popup); }
+
+/* ---- 題名の帯・下の帯：パネルの見出しの帯と同じ色 ---- */
+#titlebar { background: var(--chrome); border-bottom: 1px solid var(--border); }
+.tb-menu-title { border-radius: 5px; }
+footer#status { background: var(--chrome); border-top: 1px solid var(--border); font-size: 12px; }
+
+/* ---- スクロールバー：細く、角を丸める ---- */
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background-color: var(--text-muted); }
+::-webkit-scrollbar-corner { background: transparent; }
