@@ -1986,6 +1986,12 @@ pub fn install(app: &tauri::AppHandle) {
     let mut s = state.lock().unwrap();
     s.tools.config = path;
     s.tools.load();
+    // 使用色の置換プレビューの入り切りは、アプリの設定（作品ごとではない。#183）。
+    if let Some(path) = &s.tools.config {
+        if let Some(Value::Bool(on)) = read_config(path).get(crate::prefs::REPLACEMENT_PREVIEW) {
+            s.colors.palette.replacement_preview = *on;
+        }
+    }
 }
 
 /// ツールの状態を変える操作をし、`tools-changed` の事件で画面へ知らせる。

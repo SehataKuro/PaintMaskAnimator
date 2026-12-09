@@ -1341,6 +1341,10 @@ pub fn palette_view(app: tauri::AppHandle) -> PaletteView {
 pub fn palette_op(app: tauri::AppHandle, op: PaletteOp) -> Result<Outcome, String> {
     // 「この色を選択範囲にする」は画素の選択範囲（tools.rs）を変えるので、ツールにも知らせる。
     let selects = matches!(op, PaletteOp::SelectPixels { .. });
+    let preview = match op {
+        PaletteOp::ReplacementPreview { on } => Some(on),
+        _ => None,
+    };
     let mut tools_view = None;
     let out = with_session(&app, "colors", |s| {
         // 文書を変えない操作でも、使用色パネルと表示を知らせる（with_session の sync）。
@@ -1353,6 +1357,17 @@ pub fn palette_op(app: tauri::AppHandle, op: PaletteOp) -> Result<Outcome, Strin
     });
     if let Some(view) = tools_view {
         let _ = app.emit("tools-changed", view);
+    }
+    // 置換プレビューの入り切りを覚える（Qt の config.set_value と同じ鍵。#183）。
+    if let (Some(on), Ok(_)) = (preview, &out) {
+        let shell = app.state::<crate::shell::ShellShared>();
+        let mut sh = shell.lock().unwrap();
+        if let Err(e) = sh.prefs.set(
+            crate::prefs::REPLACEMENT_PREVIEW,
+            serde_json::Value::Bool(on),
+        ) {
+            eprintln!("置換プレビューの設定を保存できなかった：{e}");
+        }
     }
     out
 }
