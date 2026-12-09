@@ -84,6 +84,11 @@ function onJob(event) {
 
 const itemLabel = (event) => tr("{number}枚目を書き出しています", { number: Math.min(event.value + 1, event.total) });
 
+// 書き出しの仕事のエラー（export.rs の write_error）。内部の印は言葉にして出す（#185）。
+function jobError(error) {
+  return error === "file_in_the_way" ? tr("同じ名前のファイルがあるため、フォルダーを作成できません。") : String(error);
+}
+
 // ---------------------------------------------------------------------------
 // 今のコマ（PNG・TGA）
 // ---------------------------------------------------------------------------
@@ -138,7 +143,7 @@ async function exportPsd() {
   }
   if (event.cancelled) return;
   if (event.error !== null && event.error !== undefined) {
-    await fail(title, tr("PSDを書き出せませんでした。\n\n{exc}", { exc: event.error }));
+    await fail(title, tr("PSDを書き出せませんでした。\n\n{exc}", { exc: jobError(event.error) }));
     return;
   }
   if (event.result?.no_keys) {
@@ -190,7 +195,7 @@ async function exportKeySequence(format) {
   }
   if (event.cancelled) return;
   if (event.error !== null && event.error !== undefined) {
-    await fail(tr("連番書き出しエラー"), tr("書き出し中にエラーが発生しました。\n\n{exc}", { exc: event.error }));
+    await fail(tr("連番書き出しエラー"), tr("書き出し中にエラーが発生しました。\n\n{exc}", { exc: jobError(event.error) }));
     return;
   }
   if (event.result.no_keys) {
@@ -256,7 +261,7 @@ async function exportShadow() {
   }
   if (event.cancelled) return;
   if (event.error !== null && event.error !== undefined) {
-    await fail(title, tr("書き出し中にエラーが発生しました。\n\n{exc}", { exc: event.error }));
+    await fail(title, tr("書き出し中にエラーが発生しました。\n\n{exc}", { exc: jobError(event.error) }));
     return;
   }
   if (event.result.nothing) {
@@ -944,7 +949,17 @@ async function cutFolderDialog(doc) {
   const retakeInput = el("input", { type: "text", value: "", placeholder: tr("空欄なら付けない") });
   retakeInput.title = tr("フォルダー名にはいつも、セルのファイル名には読み込んだときから変わったセルだけ、タイムシートの名前にはタイミングが変わったときだけ付けます。");
   valueEdits.retake = retakeInput;
-  valuesBox.append(el("span", { class: "sh-label" }, fieldLabel("retake")), retakeInput);
+  // 名前の規則にリテイクの部品が無いと、記号はどこにも付かない（組み込みのプリセットなど。#184）。
+  const retakeNote = el("div", { class: "cf-note", style: { gridColumn: "1 / -1", display: "none" } },
+    tr("この名前の規則にはリテイクの部品が無いので、リテイク記号は付きません。"));
+  valuesBox.append(el("span", { class: "sh-label" }, fieldLabel("retake")), retakeInput, retakeNote);
+  const showRetakeUse = (layout) => {
+    const templates = [layout.folder, layout.cell_folder, layout.cell_file, ...layout.extra_folders];
+    if (layout.write_timesheet !== false) templates.push(layout.timesheet, layout.timesheet_folder);
+    const used = templates.some((tpl) => tpl.some((token) => token.field === "retake"));
+    retakeInput.disabled = !used;
+    retakeNote.style.display = used ? "none" : "";
+  };
   if (doc.cut_hint) valueEdits.cut.value = doc.cut_hint;
   if (imported) {
     if (imported.cut) valueEdits.cut.value = imported.cut;
@@ -1156,7 +1171,9 @@ async function cutFolderDialog(doc) {
     const mine = ++seq;
     let plan;
     try {
-      plan = await invoke("export_cut_folder_plan", { layout: currentLayout(), values: values(), destination: destination.value });
+      const layout = currentLayout();
+      showRetakeUse(layout);
+      plan = await invoke("export_cut_folder_plan", { layout, values: values(), destination: destination.value });
     } catch (error) {
       problems.textContent = String(error);
       return;
@@ -1287,7 +1304,7 @@ async function exportCutFolder() {
   }
   if (event.cancelled) return;
   if (event.error !== null && event.error !== undefined) {
-    const exc = event.error === "file_in_the_way" ? tr("同じ名前のファイルがあるため、フォルダーを作成できません。") : event.error;
+    const exc = jobError(event.error);
     await fail(title, tr("書き出し中にエラーが発生しました。\n\n{exc}", { exc }));
     return;
   }

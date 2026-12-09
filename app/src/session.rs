@@ -304,7 +304,10 @@ impl Session {
         self.active = None;
         self.last = None;
         // 使用色パネル（colors.rs）：描画色・使用色フォルダー・カラーチャートを作品から読む。
+        // 置換プレビューの入り切りはアプリの設定なので、作品を替えても残す（#183）。
+        let replacement_preview = self.colors.palette.replacement_preview;
         self.colors = ColorUi::from_metadata(&project.metadata);
+        self.colors.palette.replacement_preview = replacement_preview;
         crate::colors::drawing_from_metadata(&project.metadata, &mut self.tools.settings);
         // ツール（tools.rs）：選択範囲は作品ごと。
         self.tools.selection.clear();
@@ -312,6 +315,15 @@ impl Session {
         self.tools.transform = None;
         // 塗り（paint_ops.rs）：なぞり塗り・串刺し塗りの途中と一覧は作品ごと。
         self.tools.paint.reset();
+        // 【キャンバスの見え方：view.rs】シルエット表示は作品ごと（Qt の
+        // display.silhouette_non_background。無ければ切る。#182）。
+        self.view.silhouette = matches!(
+            project
+                .metadata
+                .get("display")
+                .and_then(|d| d.get("silhouette_non_background")),
+            Some(pma_core::project::json::Json::Bool(true))
+        );
         project.undo.set_limits(self.history_limits);
         self.project = Some(project);
         self.timeline.reset();
@@ -1187,6 +1199,35 @@ mod tests {
         again.open(&out).unwrap();
         assert_eq!(again.summary().frames, sum.frames);
         let _ = std::fs::remove_file(out);
+    }
+
+    #[test]
+    fn silhouette_is_saved_with_the_project() {
+        let dir = fixture("v2");
+        let mut s = Session::empty(8, 8);
+        s.open(&dir.join("basic-bank-sheet.pman")).unwrap();
+        assert!(!s.view.silhouette);
+        s.view.silhouette = true;
+        crate::project_meta::store_from_session(&mut s);
+        let out = std::env::temp_dir().join(format!("pma-silhouette-{}.pman", std::process::id()));
+        s.save(Some(&out)).unwrap();
+        // 別の作品へ移ると、その作品の設定（無ければ切る）になる。
+        s.new_document(8, 8).unwrap();
+        assert!(!s.view.silhouette);
+        s.open(&out).unwrap();
+        assert!(s.view.silhouette);
+        let _ = std::fs::remove_file(out);
+    }
+
+    #[test]
+    fn replacement_preview_stays_when_another_project_opens() {
+        let mut s = Session::empty(8, 8);
+        s.colors.palette.replacement_preview = false;
+        s.open(&fixture("v2").join("basic-bank-sheet.pman"))
+            .unwrap();
+        assert!(!s.colors.palette.replacement_preview);
+        s.new_document(8, 8).unwrap();
+        assert!(!s.colors.palette.replacement_preview);
     }
 
     #[test]

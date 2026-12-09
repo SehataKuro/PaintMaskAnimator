@@ -272,6 +272,8 @@ pub fn store(s: &mut Session) {
     let int = |v: i64| Json::Int(v.to_string());
     let hex = |c: [u8; 3]| Json::Str(format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2]));
     display.set("onion_skin", Json::Bool(enabled));
+    // 【キャンバスの見え方：view.rs】シルエット表示も作品に残す（Qt と同じ鍵。#182）。
+    display.set("silhouette_non_background", Json::Bool(s.view.silhouette));
     for (name, side) in [("previous", &view.previous), ("next", &view.next)] {
         let key = |k: &str| format!("onion_{name}_{k}");
         display.set(&key("count"), int(side.count as i64));

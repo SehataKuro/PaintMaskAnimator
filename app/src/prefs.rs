@@ -52,6 +52,8 @@ pub const TIMESHEET_PAPER: &str = "timesheet_paper";
 /// 名前を付けて残した紙の設定（各社の紙）。
 pub const TIMESHEET_PAPER_PRESETS: &str = "timesheet_paper_presets";
 /// Qt 版から写した印（写した元のファイル）。
+/// 使用色の置換プレビューの入り切り（Qt の UsedColorPanel.REPLACEMENT_PREVIEW_KEY。#183）。
+pub const REPLACEMENT_PREVIEW: &str = "used_color_replacement_preview";
 pub const MIGRATED_FROM: &str = "migrated_from_qt";
 
 // ---- 既定値と範囲（preferences.py・constants.py） ----

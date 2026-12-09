@@ -668,9 +668,10 @@ mod tests {
         let want = expected(&s, &options, &ViewOptions::default(), Background::White);
         assert_eq!(s.display.rgba(), &want[..]);
         assert_ne!(s.display.rgba(), &plain[..]);
-        // 作品を開き直しても残る（Qt のキャンバスの属性と同じ）。
+        // 作品を開くと、その作品の設定に戻る（Qt も開いた作品の display を当てる。#182）。
         s.open(&fixture("v2/basic-bank-sheet.pman")).unwrap();
-        assert_eq!(s.display.rgba(), &want[..]);
+        assert!(!s.view.silhouette);
+        assert_eq!(s.display.rgba(), &plain[..]);
     }
 
     #[test]
