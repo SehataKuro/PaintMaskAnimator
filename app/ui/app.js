@@ -183,7 +183,7 @@ function feed(phase, device, x, y, pressure, tiltX, tiltY) {
   if (phase === "down") {
     // 線はキャンバスの上で押したときだけ始める（ボタンなどの上は除く）。
     if (!p.inside || document.elementFromPoint(x, y) !== canvas) return;
-    stroke = [{ x: p.x, y: p.y, pressure, device }];
+    stroke = [{ x: p.x, y: p.y, pressure, device, time: performance.now() }];
     strokes.push(stroke);
     pendingPoints = [];
     const q = viewer.screenToImage(p.x, p.y);
@@ -195,6 +195,7 @@ function feed(phase, device, x, y, pressure, tiltX, tiltY) {
       },
     });
     pump();
+    startStrokeTicks(stroke);
     return;
   } else if (panning) {
     viewer.panBy(x - panning.x, y - panning.y);
@@ -203,6 +204,8 @@ function feed(phase, device, x, y, pressure, tiltX, tiltY) {
   } else if (!stroke) {
     return;
   } else if (phase === "up") {
+    // 曲線で埋める途中の区間を描き切ってから終える。
+    curveAdvance(stroke, true);
     const last = stroke[stroke.length - 1];
     stroke = null;
     canvasTools.strokeEnded(last.x, last.y);
@@ -213,12 +216,110 @@ function feed(phase, device, x, y, pressure, tiltX, tiltY) {
     });
     pump();
     return;
-  } else {
-    stroke.push({ x: p.x, y: p.y, pressure, device });
   }
-  const q = viewer.screenToImage(p.x, p.y);
-  pendingPoints.push({ x: q.x, y: q.y, pressure, pen: device !== "mouse", time: performance.now() });
+  stroke.push({ x: p.x, y: p.y, pressure, device, time: performance.now() });
+  curveAdvance(stroke);
   requestAnimationFrame(pump);
+}
+
+// 手ぶれ補正の線は、Rust が時間とともにカーソルへ近づける。点はカーソルを動かしたときにしか
+// 来ないので、押したまま止めると線も止まり、カーソルに追いつかなかった。押しているあいだは、
+// 何も送っていないときに FOLLOW_TICK_MS ごとに時間だけを進める（stroke_tick）。
+const FOLLOW_TICK_MS = 16;
+function startStrokeTicks(s) {
+  const timer = setInterval(() => {
+    if (stroke !== s) {
+      clearInterval(timer);
+      return;
+    }
+    if (sending || queue.length || pendingPoints.length) return;
+    queue.push({ cmd: "stroke_tick", args: { time: performance.now() } });
+    pump();
+  }, FOLLOW_TICK_MS);
+}
+
+// 速く動かすと点（画面の書き換えごとに 1 つ、60/s ほど）の間が 100px 以上開き、直線で
+// つなぐと角が出る。点と点の間を Catmull-Rom の形の曲線で埋める。点での向きは前と後の点
+// から決めるので、区間 i→i+1 は点 i+2 が来てから描く（1 点ぶん遅れる）。止まったときは
+// CURVE_FLUSH_MS 待って最後の区間を描き切る。
+const CURVE_STEP = 2; // 埋める点の間隔（画面の px）
+const CURVE_MIN = 4; // これより近い点は直線でつなぐ
+const CURVE_MAX_STEPS = 128;
+const CURVE_FLUSH_MS = 30;
+
+function unit(dx, dy) {
+  const len = Math.hypot(dx, dy);
+  return len > 0 ? { x: dx / len, y: dy / len } : null;
+}
+
+/// 点 i での線の向き（前後の点から）。向きが 90° 以上変わる所（折り返し）は角として null。
+function tangentAt(s, i) {
+  const a = s[i - 1];
+  const b = s[i];
+  const c = s[i + 1];
+  if (!a || !c) return null;
+  if ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) <= 0) return null;
+  return unit(c.x - a.x, c.y - a.y);
+}
+
+/// まだ送っていない区間のうち、描ける所まで描く。flush なら最後の点まで描き切る。
+function curveAdvance(s, flush = false) {
+  s.drawn ??= 0;
+  const last = s.length - 1;
+  while (s.drawn < last && (flush || s.drawn < last - 1)) {
+    const i = s.drawn;
+    // 終わりの向き：次の点があれば前後から、無ければ（描き切るとき）この区間の弦。
+    const end = i + 1 < last ? tangentAt(s, i + 1) : null;
+    emitCurve(s[i], s[i + 1], s.startDir, end);
+    // 次の区間の始めの向き：角でなければ同じ向き（つなぎ目がなめらか）。
+    s.startDir = end;
+    s.drawn = i + 1;
+  }
+  clearTimeout(s.flushTimer);
+  if (!flush && s.drawn < last) {
+    s.flushTimer = setTimeout(() => {
+      if (stroke === s) {
+        curveAdvance(s, true);
+        requestAnimationFrame(pump);
+      }
+    }, CURVE_FLUSH_MS);
+  }
+}
+
+/// a から b まで（a は含まず b を含む）の点を送る列に足す。d0・d1 は両端の向き（null は弦）。
+function emitCurve(a, b, d0, d1) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  const pen = b.device !== "mouse";
+  const push = (x, y, pressure, time) => {
+    const q = viewer.screenToImage(x, y);
+    pendingPoints.push({ x: q.x, y: q.y, pressure, pen, time });
+  };
+  const t0 = a.time ?? b.time;
+  if (len < CURVE_MIN || (!d0 && !d1)) {
+    push(b.x, b.y, b.pressure, b.time);
+    return;
+  }
+  // 両端の向きの長さは区間の長さ（間の開きが不ぞろいでも膨らみすぎない）。
+  const m0 = d0 ? { x: d0.x * len, y: d0.y * len } : { x: dx, y: dy };
+  const m1 = d1 ? { x: d1.x * len, y: d1.y * len } : { x: dx, y: dy };
+  const steps = Math.min(CURVE_MAX_STEPS, Math.ceil(len / CURVE_STEP));
+  for (let k = 1; k < steps; k++) {
+    const t = k / steps;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const h10 = t3 - 2 * t2 + t;
+    const h01 = -2 * t3 + 3 * t2;
+    const h11 = t3 - t2;
+    push(
+      a.x + h10 * m0.x + h01 * dx + h11 * m1.x,
+      a.y + h10 * m0.y + h01 * dy + h11 * m1.y,
+      a.pressure + (b.pressure - a.pressure) * t,
+      t0 + (b.time - t0) * t,
+    );
+  }
+  push(b.x, b.y, b.pressure, b.time);
 }
 
 function usePointerEvents() {
@@ -242,7 +343,9 @@ function usePointerEvents() {
 }
 
 async function useNativePen() {
-  await listen("pen", ({ payload: s }) => feed(s.phase, s.device, s.x, s.y, s.pressure, s.tilt_x, s.tilt_y));
+  await listen("pen", ({ payload: s }) => {
+    feed(s.phase, s.device, s.x, s.y, s.pressure, s.tilt_x, s.tilt_y);
+  });
 }
 
 function useViewControls() {

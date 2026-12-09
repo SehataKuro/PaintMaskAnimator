@@ -758,6 +758,19 @@ impl Session {
         self.apply_stroke_rects(&rects)
     }
 
+    /// 点が来なくても時間を進める（手ぶれ補正の線が、止めたカーソルへ追いつく）。
+    /// `time` は点と同じ時計（ミリ秒）。変わった範囲を返す。
+    pub fn stroke_tick(&mut self, time: f64) -> Result<Option<Rect>, String> {
+        let Some(active) = &mut self.active else {
+            return Ok(None);
+        };
+        if !active.stroke.needs_ticks() {
+            return Ok(None);
+        }
+        let rects = active.stroke.advance_time(time).map_err(crate::i18n::err)?;
+        self.apply_stroke_rects(&rects)
+    }
+
     /// 線を終える。文書に何か描いたら取り消しに積む。変わった範囲を返す。
     pub fn stroke_end(&mut self, release: Option<Point>) -> Result<Option<Rect>, String> {
         let Some(active) = self.active.take() else {
