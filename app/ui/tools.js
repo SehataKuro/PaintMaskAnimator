@@ -285,14 +285,22 @@ export { hex, fromHex };
 /// 色を選ぶ。選んだら [r, g, b]、やめたら null を返す。
 // 【色のパネル】カラーサークルと同じカラーピッカー（color_state.js。HSB・RGB・コード・
 // キャンバスのスポイト）を使う。読み込めなければ OS の色の窓（pickColorNative）。
-export async function pickColor(initial) {
+export async function pickColor(initial, options = {}) {
   try {
     const { pickColor: picker } = await import("./color_state.js");
-    return await picker(initial);
+    return await picker(initial, options);
   } catch (e) {
     console.error(e);
     return pickColorNative(initial);
   }
+}
+
+/// 描画色（メイン・サブ・背景色の表示色）を選ぶ窓の題名とプレビュー（Qt の choose_color・
+/// choose_background_color）。プレビュー中は色だけを仮に変え、描画色のモードは決めるまで変えない。
+export function drawingColorOptions(which) {
+  const key = { main: "color_main", sub: "color_sub", transparent: "background_color" }[which];
+  const title = { main: tr("メイン色を選択"), sub: tr("サブ色を選択"), transparent: tr("背景色の表示色を選択") }[which];
+  return { title, preview: (rgb) => toolStore.set({ [key]: rgb }) };
 }
 
 /// OS の色の窓。選んだら [r, g, b] を返す。
@@ -433,6 +441,12 @@ export function createToolsPanel() {
   const grid = el("div", { class: "pma-tool-grid" });
   const swatch = el("div", { class: "pma-swatch" });
   panel.append(grid, swatch);
+  // アイコンが 1 列のときは、描画色も 1 列の並び（Qt の ColorSwatch.relayout の columns == 1：
+  // メインが上・サブが下・背景色の帯がその下。どれを選んでも並びは変えない）。
+  new ResizeObserver(() => {
+    const columns = Math.max(1, Math.floor((grid.clientWidth + 0.5) / 30));
+    swatch.classList.toggle("single", columns === 1);
+  }).observe(grid);
   // ショートカット設定で変えたキーを説明に出す。
   panel.addEventListener("pointerenter", () => refreshShortcuts());
 
@@ -446,14 +460,14 @@ export function createToolsPanel() {
   bg.addEventListener("click", () => toolStore.set({ color_mode: "transparent" }));
   const changeBackground = async (e) => {
     e.preventDefault();
-    const rgb = await pickColor(toolStore.settings.background_color);
+    const rgb = await pickColor(toolStore.settings.background_color, drawingColorOptions("transparent"));
     if (rgb) toolStore.set({ background_color: rgb, color_mode: "transparent" });
   };
   bg.addEventListener("contextmenu", changeBackground);
   bg.addEventListener("dblclick", changeBackground);
   for (const [button, key] of [[main, "color_main"], [sub, "color_sub"]]) {
     button.addEventListener("dblclick", async () => {
-      const rgb = await pickColor(toolStore.settings[key]);
+      const rgb = await pickColor(toolStore.settings[key], drawingColorOptions(key === "color_main" ? "main" : "sub"));
       if (rgb) toolStore.set({ [key]: rgb, color_mode: key === "color_main" ? "main" : "sub" });
     });
   }

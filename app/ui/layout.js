@@ -69,6 +69,7 @@ let popoutCount = 0;
 
 /// 配置を作る。panels は id → 中身の要素を作る関数。
 export function createLayout(host, panels) {
+  blockBrowserMenu(document);
   api = DV.createDockview(host, {
     theme: DV.themeDark,
     popoutUrl: "/popout.html",
@@ -118,8 +119,21 @@ const DEFAULT_POSITIONS = [
 const made = new Map();
 const titleOf = title;
 
+// パネルの組の一番細い幅。dockview の既定（100px）だと、ツールのパネルが 3 列より細くならない。
+// ツールはアイコン 1 列（30px と余白）まで細くできる（Qt の width_for_columns(1)）。
+const MINIMUM_WIDTHS = { tools: 40 };
+
 function addPanel(id, position) {
-  return api.addPanel({ id, component: id, title: titleOf(id), position });
+  const panel = api.addPanel({ id, component: id, title: titleOf(id), position, minimumWidth: MINIMUM_WIDTHS[id] });
+  applyConstraints();
+  return panel;
+}
+
+/// 保存した配置から戻したときも、細くできる幅を付け直す。
+function applyConstraints() {
+  for (const [id, minimumWidth] of Object.entries(MINIMUM_WIDTHS)) {
+    api.getPanel(id)?.group.api.setConstraints({ minimumWidth });
+  }
 }
 
 function addDefaults() {
@@ -165,6 +179,7 @@ export function loadLayout(layout) {
   try {
     api.fromJSON(layout);
     retitle();
+    applyConstraints();
     return true;
   } catch {
     return false;
@@ -266,11 +281,21 @@ function syncPopoutTheme(group, tries = 20) {
     if (tries > 0) setTimeout(() => syncPopoutTheme(group, tries - 1), 50);
     return;
   }
+  blockBrowserMenu(doc);
   const from = document.documentElement;
   const to = doc.documentElement;
   to.dataset.theme = from.dataset.theme ?? "";
   to.dataset.platform = from.dataset.platform ?? "";
   to.style.cssText = from.style.cssText;
+}
+
+/// 右クリックで WebView の既定のメニュー（戻る・再読み込み・印刷・検証など）を出さない。
+/// パネルが自分のメニューを出すときは、そのパネルが先に受ける（ここは最後に既定を止めるだけ）。
+const guarded = new WeakSet();
+function blockBrowserMenu(doc) {
+  if (guarded.has(doc)) return;
+  guarded.add(doc);
+  doc.addEventListener("contextmenu", (e) => e.preventDefault());
 }
 
 /// 【Group C】既定の幅と高さに戻す（パネルを外すと dockview が列を等分するので、
@@ -282,7 +307,7 @@ export function fitDefaultSizes() {
 // 既定の幅と高さ（Qt 版の既定に近づける）。
 function sizeDefaults() {
   const set = (id, size) => api.getPanel(id)?.group.api.setSize(size);
-  set("tools", { width: 64 });
+  set("tools", { width: 100 }); // 既定は 3 列（細くすると 2 列・1 列になる）
   set("tool-properties", { width: 220 });
   // 右の列は、使用色へできるだけ高さを回す（サークルとスライダーは中身の分だけ）。
   set("color-wheel", { width: 260 });

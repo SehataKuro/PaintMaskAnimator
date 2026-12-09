@@ -9,6 +9,7 @@
 import { clamp, fromHsv, hex, parseHex, sameColor, toHsv } from "./color_math.js";
 import { tr } from "./i18n.js";
 import { activeColor, drawingOp, el, pickColor, showMenu, showMessage, startColors, subscribe } from "./color_state.js";
+import { drawingColorOptions } from "./tools.js";
 
 const MODES_KEY = "pma.colorWheel";
 
@@ -347,8 +348,7 @@ export function createColorWheelPanel() {
   async function editColor(which) {
     if (!current) return;
     const initial = parseHex(current[which]);
-    const titles = { main: tr("メイン色"), sub: tr("サブ色"), transparent: tr("背景色の表示色") };
-    const c = await pickColor(initial, { title: titles[which] });
+    const c = await pickColor(initial, drawingColorOptions(which));
     if (!c) return;
     if (which === "transparent") await drawingOp({ op: "background", color: c });
     else await drawingOp({ op: "set", which, color: c });
