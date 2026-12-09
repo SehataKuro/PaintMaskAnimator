@@ -1,14 +1,21 @@
 // 【アプリの外枠】ショートカット（Qt 版の main_window_shortcuts と widgets.ShortcutDialog）。
 //
 // キーの書き方は Qt の PortableText（"Ctrl+Shift+S"、macOS では Ctrl が ⌘、Meta が control）。
-// - 修飾キーの付いたキーのうちメニューにある操作のものは、OS のメニューが受ける（menu.rs）。
+// - 修飾キーの付いたキーのうちメニューにある操作のものは、macOS では OS のメニューが受ける
+//   （menu.rs）。Windows はメニューを画面が描く（titlebar.js）ので、ここで受ける。
 // - それ以外（1・2・A・S・Delete・Shift+E・Ctrl+= など）はここで受けて、shell.js の run へ渡す。
 //   文字を入れる欄にいるとき・窓が開いているとき・ほかのパネルが受けたときは受けない。
+//   ただしメニューのキー（Ctrl+S など）は、文字の欄の中でも受ける（OS のメニューと同じ）。
+//   文字の欄の切り取り・コピー・貼り付け・取り消しなどは欄に任せる。
 
 import { tr } from "./i18n.js";
 import { el, openDialog, message, dialogOpen } from "./dialogs.js";
 
 const IS_MAC = /Mac/.test(navigator.platform);
+// OS のメニューがキーを受けるか（macOS）。
+const NATIVE_MENU = IS_MAC;
+// 文字の欄の中では欄に任せる操作。
+const TEXT_EDIT = new Set(["a_undo", "a_redo", "a_cut", "a_copy", "a_paste", "a_selection_all"]);
 
 const NAMED = {
   " ": "Space",
@@ -97,14 +104,19 @@ function isTextField(node) {
 /// 画面のキー受け。table は shortcuts_get の答え。run(id) で操作する。
 export function createKeyHandler({ run }) {
   let byCombo = new Map();
+  let menuCombos = new Set();
   const handler = {
     setTable(table) {
       byCombo = new Map();
+      menuCombos = new Set();
       for (const a of table.actions) {
         if (a.hold) continue;
         for (const key of a.keys) {
-          // メニューに付けたキーは OS のメニューが受ける。
-          if (key === a.menu_key) continue;
+          if (key === a.menu_key) {
+            // メニューに付けたキーは、macOS では OS のメニューが受ける。
+            if (NATIVE_MENU) continue;
+            menuCombos.add(key);
+          }
           if (!byCombo.has(key)) byCombo.set(key, a.id);
         }
       }
@@ -116,9 +128,9 @@ export function createKeyHandler({ run }) {
     const combo = comboFromEvent(e);
     handler.last = { combo, time: performance.now(), handled: e.defaultPrevented };
     if (!combo || e.defaultPrevented || e.isComposing || dialogOpen()) return;
-    if (isTextField(e.target)) return;
     const id = byCombo.get(combo);
     if (!id) return;
+    if (isTextField(e.target) && (!menuCombos.has(combo) || TEXT_EDIT.has(id))) return;
     e.preventDefault();
     if (e.repeat && !["a_prev", "a_next", "a_tl_previous", "a_tl_next", "a_view_zoom_in", "a_view_zoom_out"].includes(id)) return;
     run(id, "key");

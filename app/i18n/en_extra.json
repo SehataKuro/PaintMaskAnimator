@@ -486,5 +486,9 @@
   "項目番号": "entry index",
   "順序付き v2 メタデータが不正です": "the ordered v2 metadata is invalid",
   "領域ラベルが範囲外": "region label out of range",
-  "（未保存）": "(unsaved)"
+  "（未保存）": "(unsaved)",
+  "最小化": "Minimize",
+  "最大化": "Maximize",
+  "元のサイズに戻す": "Restore Down",
+  "パネルのメニュー": "Panel menu"
 }
