@@ -97,8 +97,8 @@ async function saveFrame(format) {
   try {
     await invoke("export_frame", { format, path });
   } catch (error) {
-    // Qt は PNG の失敗は黙る。TGA は Pillow がないときに知らせる。ここでは両方知らせる。
-    await warn(title, png ? String(error) : `${tr("TGAを保存できませんでした。Pillowの導入を確認してください。")}\n\n${error}`);
+    // Qt は PNG の失敗は黙る（TGA は Pillow が無いときだけ知らせた）。ここでは両方知らせる。
+    await warn(title, png ? String(error) : `${tr("TGAを保存できませんでした。")}\n\n${error}`);
   }
 }
 

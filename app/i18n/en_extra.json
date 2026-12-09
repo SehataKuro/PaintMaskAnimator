@@ -558,5 +558,6 @@
   "大きさは紙を 150 dpi で描いたときの画素です。既定は A4 になります。列が足りないときは、レイヤーの数まで広げます。コマ番号・秒・セリフ・カメラが段の半分を超えると、カメラ・セリフの順に狭めます。": "Sizes are pixels of the paper drawn at 150 dpi; the default is A4. When there are more layers than columns, the columns are widened to fit. If frame numbers, seconds, dialogue and camera take more than half a column, camera and then dialogue are narrowed.",
   "欄の名前": "Column names",
   "上の欄の名前": "Header names",
-  "空にすると、その名前は書きません。": "Leave a name empty to print nothing there."
+  "空にすると、その名前は書きません。": "Leave a name empty to print nothing there.",
+  "TGAを保存できませんでした。": "Could not save the TGA."
 }

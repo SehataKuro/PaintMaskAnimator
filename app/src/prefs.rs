@@ -140,6 +140,12 @@ impl Prefs {
 
     /// 値を入れて保存する。null なら鍵を消す（Qt の set_value）。
     pub fn set(&mut self, key: &str, value: Value) -> Result<(), String> {
+        // ツールの設定（tools.rs）は同じ config.json を別に書く。起動のときの写しをそのまま
+        // 書き戻すと、そのあとに変えたツールの設定（ブラシの大きさ・筆圧など）が消えていたので、
+        // 書く前にファイルを読み直す。
+        if let Some(disk) = self.path.as_deref().and_then(read_object) {
+            self.data = disk;
+        }
         if value.is_null() {
             self.data.remove(key);
         } else {

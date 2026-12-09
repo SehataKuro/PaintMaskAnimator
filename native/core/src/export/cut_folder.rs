@@ -503,16 +503,18 @@ impl CutFolderLayout {
         })
     }
 
-    fn all_templates(&self) -> impl Iterator<Item = &Template> {
-        [
-            &self.folder,
-            &self.cell_folder,
-            &self.cell_file,
-            &self.timesheet,
-            &self.timesheet_folder,
-        ]
-        .into_iter()
-        .chain(&self.extra_folders)
+    /// 書き出しに使う名前の型。タイムシートを書かないときは、タイムシートの名前と
+    /// フォルダーの型を入れない（使わない欄の値を求めない。#115）。
+    fn used_templates(&self) -> impl Iterator<Item = &Template> {
+        let timesheet = self
+            .write_timesheet
+            .then_some([&self.timesheet, &self.timesheet_folder])
+            .into_iter()
+            .flatten();
+        [&self.folder, &self.cell_folder, &self.cell_file]
+            .into_iter()
+            .chain(timesheet)
+            .chain(&self.extra_folders)
     }
 }
 
@@ -723,7 +725,7 @@ pub fn plan_export(layout: &CutFolderLayout, values: &Values, cels: &[CelSource]
     let base = values.base();
 
     for key in Field::VALUES {
-        let used = layout.all_templates().any(|t| fields_in(t).contains(&key));
+        let used = layout.used_templates().any(|t| fields_in(t).contains(&key));
         // Python の str(values.get(key) or "").strip()。
         let value = base.get(key).unwrap_or_default();
         if used && py::strip(&value).is_empty() {
@@ -1193,6 +1195,19 @@ mod tests {
         layout.write_timesheet = false;
         let plan = plan_export(&layout, &values("PMA", "", "2"), &[cel("A", 1)]);
         assert_eq!(plan.timesheet_path, None);
+        // タイムシートの名前にしか使わない欄は、書かないときは求めない。
+        layout.timesheet = vec![Token::block(Field::Scene)];
+        let plan = plan_export(&layout, &values("PMA", "", "2"), &[cel("A", 1)]);
+        assert!(!plan
+            .problems
+            .iter()
+            .any(|p| matches!(p, Problem::MissingValue(_))));
+        layout.write_timesheet = true;
+        let plan = plan_export(&layout, &values("PMA", "", "2"), &[cel("A", 1)]);
+        assert!(plan.problems.contains(&Problem::MissingValue(Field::Scene)));
+        layout.write_timesheet = false;
+        layout.timesheet = ts_pool_layout().timesheet;
+        let plan = plan_export(&layout, &values("PMA", "", "2"), &[cel("A", 1)]);
         assert_eq!(plan.folders, ["A", "_pool"]);
         assert_eq!(plan.memo_path(), "_memo.txt");
         let json = layout.to_json();
