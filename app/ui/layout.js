@@ -30,6 +30,8 @@ export const PANELS = [
   ["history", "ヒストリー"],
   ["subview", "サブビュー"],
   ["timeline", "タイムライン"],
+  // 紙のタイムシート（timesheet_paper.js）。既定の配置には入れない（パネルのメニューで出す）。
+  ["timesheet-paper", "タイムシート"],
 ];
 
 /// 題名は今の言語で出す（保存した配置の中の題名は使わない）。
@@ -272,6 +274,11 @@ const DEFAULT_POSITIONS = [
   ["timeline", { direction: "below" }],
 ];
 
+/// 既定の配置に無いパネルを出すときの場所。
+const OPEN_POSITIONS = {
+  "timesheet-paper": { referencePanel: "subview", direction: "within" },
+};
+
 const made = new Map();
 const titleOf = title;
 
@@ -349,7 +356,7 @@ export function togglePanel(id, visible) {
   if (!show && panel) {
     api.removePanel(panel);
   } else if (show && !panel) {
-    const position = DEFAULT_POSITIONS.find(([p]) => p === id)?.[1];
+    const position = DEFAULT_POSITIONS.find(([p]) => p === id)?.[1] ?? OPEN_POSITIONS[id];
     const reference = position?.referencePanel;
     addPanel(id, !reference || api.getPanel(reference) ? position : { referencePanel: "canvas", direction: "right" });
   }

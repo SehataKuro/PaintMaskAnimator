@@ -1551,7 +1551,7 @@ pub(crate) fn set_clipboard_image(width: usize, height: usize, rgba: &[u8]) -> R
         })
 }
 
-fn clipboard() -> Result<arboard::Clipboard, String> {
+pub(crate) fn clipboard() -> Result<arboard::Clipboard, String> {
     arboard::Clipboard::new().map_err(|e| {
         i18n::tf(
             "クリップボードを使えません：{e}",
