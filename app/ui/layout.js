@@ -68,7 +68,11 @@ function hamburger(group) {
     const items = [
       ...own,
       ...(own.length ? ["-"] : []),
-      { label: tr("フロート表示"), disabled: popped || canvas, action: () => api.addPopoutGroup(panel) },
+      { label: tr("フロート表示"), disabled: popped || canvas, action: () => {
+        // 別の窓は、パネルが今ある場所の近くに出す（onDidAddPopoutGroup で置く）。
+        popoutFrom = group.element.getBoundingClientRect();
+        api.addPopoutGroup(panel);
+      } },
       { label: tr("パネルを閉じる"), disabled: canvas, action: () => togglePanel(panel.id, false) },
     ];
     const r = button.getBoundingClientRect();
@@ -109,6 +113,40 @@ function closeAction(group) {
 let api = null;
 const popoutLabels = new Map();
 let popoutCount = 0;
+// 「フロート表示」を選んだパネルの、主の窓の中での場所（CSS の px）。
+let popoutFrom = null;
+
+const POPOUT_WIDTH = 360;
+const POPOUT_HEIGHT = 420;
+// 元の場所から少しずらして、元のパネルの見出しと重ならないようにする。
+const POPOUT_OFFSET = 24;
+
+/// 別の窓を、パネルが元あった場所の近くへ置く。画面からはみ出すなら画面の中へ寄せる。
+/// dockview は window.screenX などから場所を決めるが、WebView ではその値が当てにならず、
+/// 窓が画面の外に出ていた。
+async function placePopout(label, from) {
+  try {
+    const win = await TauriWindow.Window.getByLabel(label);
+    if (!win) return;
+    const main = TauriWindow.getCurrentWindow();
+    const [origin, scale, monitor] = await Promise.all([
+      main.innerPosition(), main.scaleFactor(), TauriWindow.currentMonitor(),
+    ]);
+    const rect = from ?? { left: 0, top: 0 };
+    let x = origin.x + (rect.left + POPOUT_OFFSET) * scale;
+    let y = origin.y + (rect.top + POPOUT_OFFSET) * scale;
+    if (monitor) {
+      const area = monitor.workArea ?? { position: monitor.position, size: monitor.size };
+      const w = POPOUT_WIDTH * scale;
+      const h = POPOUT_HEIGHT * scale;
+      x = Math.min(Math.max(x, area.position.x), area.position.x + area.size.width - w);
+      y = Math.min(Math.max(y, area.position.y), area.position.y + area.size.height - h);
+    }
+    await win.setPosition(new PhysicalPosition(Math.round(x), Math.round(y)));
+  } catch (e) {
+    console.warn("placePopout", e);
+  }
+}
 
 /// 配置を作る。panels は id → 中身の要素を作る関数。
 export function createLayout(host, panels) {
@@ -116,6 +154,9 @@ export function createLayout(host, panels) {
   api = DV.createDockview(host, {
     theme: DV.themeDark,
     popoutUrl: "/popout.html",
+    // OS のドラッグ＆ドロップを使わない。使うと、タブを窓の外で放したとき、dockview が
+    // 持たせた空の文字を Finder がファイルにして、デスクトップに残していた。
+    dndStrategy: "pointer",
     createPrefixHeaderActionComponent: hamburger,
     createRightHeaderActionComponent: closeAction,
     createComponent: (options) => {
@@ -136,12 +177,23 @@ export function createLayout(host, panels) {
     popoutLabels.set(e.group, label);
     syncPopoutTheme(e.group);
     const names = e.group.panels.map((p) => p.title).join("・");
-    invoke("shape_window", { label, width: 360, height: 420, title: `${names} — PaintMaskAnimator` });
+    const from = popoutFrom;
+    popoutFrom = null;
+    invoke("shape_window", { label, width: POPOUT_WIDTH, height: POPOUT_HEIGHT, title: `${names} — PaintMaskAnimator` })
+      .then(() => placePopout(label, from))
+      .catch(() => {});
   });
-  api.onDidRemovePopoutGroup((e) => popoutLabels.delete(e.group));
+  api.onDidRemovePopoutGroup((e) => {
+    const label = popoutLabels.get(e.group);
+    popoutLabels.delete(e.group);
+    // dockview は window.close() で別の窓を閉じるが、Tauri が開いた窓はそれでは閉じず、
+    // 枠だけが残っていた。Rust から閉じる（もう閉じていればエラーになるので無視する）。
+    if (label) invoke("close_window", { label }).catch(() => {});
+  });
 
   addDefaults();
   enableToolsSnap();
+  enableTabPopout();
   return api;
 }
 
@@ -189,21 +241,29 @@ function showDropPreview(target) {
   });
 }
 
-/// 別の窓の見出しの何も無いところをドラッグして窓を動かす。主の窓の上で放すと戻す。
+/// 別の窓の見出しをドラッグして窓を動かす。
+/// - パネルの名前のタブ：窓ごと動かし、主の窓の上で放すとそのパネルを戻す（ドッキング）。
+///   動かさずに放したら、そのタブを選ぶだけ。
+/// - 見出しの何も無いところ：窓を動かすだけ（主の窓の上で放しても戻さない）。
 function enablePopoutDrag(group, doc) {
   if (doc.pmaDrag) return;
   doc.pmaDrag = true;
-  // dockview も同じところで組のドラッグ（ポインターと HTML5 の両方）を始める。別の窓では
-  // 主の窓の中の位置として扱われて配置が崩れるので、ここで先に受けて dockview へは渡さない。
+  // dockview も同じところでタブ・組のドラッグを始める。別の窓では主の窓の中の位置として
+  // 扱われて配置が崩れるので、ここで先に受けて dockview へは渡さない。
   doc.addEventListener("dragstart", (e) => {
-    if (e.target.closest?.(".dv-void-container")) e.preventDefault();
+    if (e.target.closest?.(".dv-void-container, .dv-tab")) e.preventDefault();
   }, true);
   doc.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
-    const handle = e.target.closest?.(".dv-void-container");
+    const tab = e.target.closest?.(".dv-tab");
+    const handle = tab ?? e.target.closest?.(".dv-void-container");
     if (!handle) return;
+    // タブの × などのボタンは dockview に任せる。
+    if (tab && e.target.closest?.(".dv-default-tab-action, button")) return;
     const label = popoutLabels.get(group);
     if (!label) return;
+    const panel = tab ? panelOfTab(group, tab) : null;
+    if (tab && !panel) return;
     e.preventDefault();
     e.stopPropagation();
     handle.setPointerCapture(e.pointerId);
@@ -212,6 +272,7 @@ function enablePopoutDrag(group, doc) {
     let last = null;
     let frame = 0;
     let target = null;
+    let moved = false;
     let finished = false;
     (async () => {
       const win = await TauriWindow.Window.getByLabel(label);
@@ -229,6 +290,7 @@ function enablePopoutDrag(group, doc) {
       const dx = (last.screenX - start.x) * info.scale;
       const dy = (last.screenY - start.y) * info.scale;
       info.win.setPosition(new PhysicalPosition(Math.round(info.pos.x + dx), Math.round(info.pos.y + dy))).catch(() => {});
+      if (!panel) return;
       // 指の下の画面の点：窓の左上（動かす前）＋押した点＋動かした分。
       const px = info.pos.x + start.clientX * info.scale + dx;
       const py = info.pos.y + start.clientY * info.scale + dy;
@@ -237,7 +299,8 @@ function enablePopoutDrag(group, doc) {
     };
     const move = (ev) => {
       last = ev;
-      if (!frame) frame = requestAnimationFrame(apply);
+      if (Math.hypot(ev.screenX - start.x, ev.screenY - start.y) >= DRAG_THRESHOLD) moved = true;
+      if (moved && !frame) frame = requestAnimationFrame(apply);
     };
     const up = () => {
       finished = true;
@@ -246,9 +309,13 @@ function enablePopoutDrag(group, doc) {
       handle.removeEventListener("pointercancel", up);
       if (frame) cancelAnimationFrame(frame);
       showDropPreview(null);
-      if (target) {
-        // dockview が別の窓からパネルを移し、空になった窓を閉じる。
-        group.api.moveTo({ group: target.group, position: target.position });
+      if (panel && !moved) {
+        panel.api.setActive();
+        return;
+      }
+      if (panel && target) {
+        // dockview がパネルを移し、空になった組を消す（窓は onDidRemovePopoutGroup で閉じる）。
+        panel.api.moveTo({ group: target.group, position: target.position });
         target.group.api.setActive?.();
       }
     };
@@ -256,6 +323,42 @@ function enablePopoutDrag(group, doc) {
     handle.addEventListener("pointerup", up);
     handle.addEventListener("pointercancel", up);
   }, true);
+}
+
+// これだけ動かしたらドラッグとみなす（CSS の px）。
+const DRAG_THRESHOLD = 4;
+
+/// タブの要素から、そのパネル（タブは組のパネルと同じ順に並ぶ）。
+function panelOfTab(group, tab) {
+  const tabs = [...tab.parentElement.querySelectorAll(":scope > .dv-tab")];
+  return group.panels[tabs.indexOf(tab)] ?? null;
+}
+
+/// 主の窓のタブを窓の外までドラッグして放したら、そのパネルを別の窓に出す
+/// （その場所の近くに置く）。キャンバスは出さない。
+function enableTabPopout() {
+  let drag = null;
+  document.addEventListener("pointerdown", (e) => {
+    drag = null;
+    if (e.button !== 0) return;
+    const tab = e.target.closest?.(".dv-tab");
+    if (!tab || e.target.closest?.(".dv-default-tab-action, button")) return;
+    const group = api.groups.find((g) => g.api.location.type === "grid" && g.element.contains(tab));
+    const panel = group && panelOfTab(group, tab);
+    if (!panel || panel.id === "canvas") return;
+    drag = { panel, x: e.clientX, y: e.clientY };
+  }, true);
+  window.addEventListener("pointerup", (e) => {
+    const d = drag;
+    drag = null;
+    if (!d) return;
+    const outside = e.clientX < 0 || e.clientY < 0 || e.clientX > window.innerWidth || e.clientY > window.innerHeight;
+    if (!outside) return;
+    // 放した点にタブが来るよう、窓の左上を少し左上へずらす（placePopout が POPOUT_OFFSET を足す）。
+    popoutFrom = { left: e.clientX - POPOUT_OFFSET - 40, top: e.clientY - POPOUT_OFFSET - 12 };
+    api.addPopoutGroup(d.panel);
+  }, true);
+  window.addEventListener("pointercancel", () => (drag = null), true);
 }
 
 /// 既定の並び（パネルの id → 置く場所）。
