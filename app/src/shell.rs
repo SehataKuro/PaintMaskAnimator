@@ -267,7 +267,25 @@ pub fn prefs_set(
             resolved.undo_max_memory_mb,
         ));
     }
+    // ツールの設定が持つ項目（ツールの一時切り替え・背景色のツール・筆圧のプリセット）は、
+    // ツールの設定に読み直させる。読み直さないと今は効かず、次にツールの設定を保存したとき
+    // 古い値で書き戻されていた。
+    let tool_key = matches!(
+        key.as_str(),
+        prefs::TOOL_HOLD_ENABLED
+            | prefs::TOOL_HOLD_MS
+            | prefs::BACKGROUND_COLOR_TOOL
+            | prefs::PRESSURE_PRESETS
+            | prefs::PRESSURE_ACTIVE
+    );
+    let tools_view = tool_key.then(|| {
+        s.tools.reload_preference_keys();
+        s.tools.view()
+    });
     drop(s);
+    if let Some(view) = tools_view {
+        let _ = tauri::Emitter::emit(&app, "tools-changed", view);
+    }
     if key == prefs::WORKSPACES || key == prefs::ACTIVE_WORKSPACE {
         refresh_menu(&app);
     }

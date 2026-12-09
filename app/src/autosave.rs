@@ -97,6 +97,12 @@ pub fn start(app: tauri::AppHandle, settings: impl Fn() -> (bool, i64) + Send + 
                     continue;
                 }
                 crate::project_meta::store_from_session(&mut s);
+                // 描画色・使用色フォルダー・カラーチャートも、手で保存するときと同じく書く
+                // （書かないと、作業を戻したときに最後に保存したときの色に戻っていた）。
+                let s = &mut *s;
+                if let Some(p) = s.project.as_mut() {
+                    s.colors.store(&s.tools.settings, &mut p.metadata);
+                }
                 let revision = s.content_revision();
                 s.project.as_ref().map(|p| {
                     (

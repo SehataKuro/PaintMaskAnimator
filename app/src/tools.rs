@@ -612,6 +612,21 @@ impl ToolState {
         self.settings = settings;
     }
 
+    /// 環境設定の窓が config.json に書いた項目（ツールの一時切り替え・背景色のツール・
+    /// 筆圧のプリセット）だけを読み直す。ほかの値（描画色など）は今のまま。
+    pub fn reload_preference_keys(&mut self) {
+        let current = self.settings.clone();
+        self.load();
+        let loaded = std::mem::replace(&mut self.settings, current);
+        let s = &mut self.settings;
+        s.tool_hold_enabled = loaded.tool_hold_enabled;
+        s.tool_hold_ms = loaded.tool_hold_ms;
+        s.background_color_tool = loaded.background_color_tool;
+        s.pressure_presets = loaded.pressure_presets;
+        s.pressure_active_preset = loaded.pressure_active_preset;
+        s.normalize();
+    }
+
     /// 設定を保存する。ほかの項目（ほかのパネルの設定）は残す。
     pub fn save(&self) -> Result<(), String> {
         let Some(path) = &self.config else {

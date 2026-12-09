@@ -363,6 +363,14 @@ impl Session {
     }
 
     pub fn save(&mut self, path: Option<&Path>) -> Result<PathBuf, String> {
+        // Finder・エクスプローラーのサムネイル（FORMAT.md の thumbnail.png）。Qt と同じく、
+        // 今のコマを「現在のコマを PNG 書き出し」と同じ合成で白地に重ね、長辺 512px 以下にする
+        // （project_io._thumbnail_png(window.crop_image(current_frame))）。作れなくても保存は続ける。
+        let thumbnail = self.project.as_ref().and_then(|p| {
+            let (frame, _) = current_index(&p.document);
+            pma_core::export::thumbnail::project_thumbnail(&p.document, frame, &self.colors.display)
+                .ok()
+        });
         let project = self
             .project
             .as_mut()
@@ -374,8 +382,8 @@ impl Session {
         // 使用色パネル（colors.rs）：描画色・使用色フォルダー・カラーチャートを作品へ書く。
         self.colors
             .store(&self.tools.settings, &mut project.metadata);
-        // サムネイルは合成の画像から作る予定（project_io._thumbnail_png と同じ大きさ）。今は入れない。
-        let options = SaveOptions::new(zip_time_now());
+        let mut options = SaveOptions::new(zip_time_now());
+        options.thumbnail_png = thumbnail.as_deref();
         let bytes = archive::save_project(
             &project.document,
             &project.metadata,
@@ -1169,6 +1177,12 @@ mod tests {
         assert_eq!(s.summary().frame, sum.frames - 1);
         let out = std::env::temp_dir().join(format!("pma-app-test-{}.pman", std::process::id()));
         s.save(Some(&out)).unwrap();
+        // Finder・エクスプローラーの拡張は、先頭の無圧縮の thumbnail.png を読む（#177）。
+        let bytes = std::fs::read(&out).unwrap();
+        assert_eq!(&bytes[0..4], b"PK\x03\x04");
+        assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), 0, "無圧縮");
+        let name_len = u16::from_le_bytes([bytes[26], bytes[27]]) as usize;
+        assert_eq!(&bytes[30..30 + name_len], b"thumbnail.png");
         let mut again = Session::empty(8, 8);
         again.open(&out).unwrap();
         assert_eq!(again.summary().frames, sum.frames);
