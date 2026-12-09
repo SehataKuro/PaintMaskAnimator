@@ -5,6 +5,7 @@
 //! - 保存した ID が今の一覧に無ければ無視する。パネルのボタン（`panel:` で始まる ID）の設定は、
 //!   読み込めなかったときのために消さずに残す。
 //! - 自分で決めたキーと既定のキーがぶつかったら、既定の側からそのキーを外す。
+//! - Qt は Delete キーを `Del` と書く。0.8.0 から移った設定の `Del` は `Delete` として読む。
 
 use crate::actions::{Action, ACTIONS};
 use serde_json::{json, Map, Value};
@@ -20,6 +21,14 @@ fn stored_overrides(stored: Option<&Value>) -> Map<String, Value> {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default()
+}
+
+/// Qt の PortableText の書き方を、この画面の書き方にそろえる（`Shift+Del` → `Shift+Delete`）。
+fn normalize_key(key: &str) -> String {
+    match key.strip_suffix("Del") {
+        Some(head) if head.is_empty() || head.ends_with('+') => format!("{head}Delete"),
+        _ => key.to_string(),
+    }
 }
 
 fn default_keys(action: &Action) -> Vec<String> {
@@ -40,11 +49,7 @@ pub fn effective(stored: Option<&Value>) -> HashMap<String, Vec<String>> {
             continue;
         };
         let list: Vec<String> = if action.hold {
-            let text = state
-                .get("hold")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
+            let text = normalize_key(state.get("hold").and_then(Value::as_str).unwrap_or(""));
             if !text.is_empty() {
                 claimed.insert(text.clone());
             }
@@ -62,7 +67,7 @@ pub fn effective(stored: Option<&Value>) -> HashMap<String, Vec<String>> {
                         .iter()
                         .filter_map(Value::as_str)
                         .filter(|s| !s.is_empty())
-                        .map(String::from)
+                        .map(normalize_key)
                         .collect()
                 })
                 .unwrap_or_default();
@@ -171,6 +176,20 @@ mod tests {
         assert!(actions.contains_key("panel:mine"));
         assert!(!actions.contains_key("gone"));
         assert_eq!(again["version"], json!(1));
+    }
+
+    #[test]
+    fn qt_del_is_read_as_delete() {
+        let stored = json!({"version": 1, "actions": {
+            "a_memo": {"keys": ["Del", "Shift+Del", "Ctrl+D"]},
+            "a_hold_hand": {"hold": "Del"},
+        }});
+        let keys = effective(Some(&stored));
+        assert_eq!(keys["a_memo"], vec!["Delete", "Shift+Delete", "Ctrl+D"]);
+        assert_eq!(keys["a_hold_hand"], vec!["Delete"]);
+        // 既定の Delete は自分で決めた側に譲る（Del のままだと両方に付いていた）。
+        assert_eq!(keys["a_selection_delete"], vec!["Backspace"]);
+        assert_eq!(normalize_key("Model"), "Model");
     }
 
     #[test]
