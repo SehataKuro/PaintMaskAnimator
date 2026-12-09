@@ -1173,6 +1173,36 @@ impl Document {
         }])
     }
 
+    /// 描き始める前に、番号の無い位置（未使用・空キー）を次の番号の絵にする（issue #167）。
+    ///
+    /// 新しい絵は、位置が局所の絵だけを持つ未使用の位置ならその写し、ほかは空の絵。空キーの
+    /// 保持の途中なら、その位置から保持の終わりまでが新しい番号になる（前は空キーのまま）。
+    /// 番号のある絵・番号の無い内容（古いデータ）・配置待ち・局所のバンクの位置は変えず、
+    /// 空の変更を返す。
+    pub fn number_for_drawing(
+        &mut self,
+        column: usize,
+        layer_index: usize,
+    ) -> Result<ChangeSet, Error> {
+        let track = *self.track_order.get(layer_index).ok_or_else(invalid)?;
+        let frame = *self.frame_order.get(column).ok_or_else(invalid)?;
+        let position = &self.sheet[&frame].positions[&track];
+        if matches!(position.reference, Reference::Number(_))
+            || position.pending
+            || position.compatibility.unnumbered_content
+            || position.compatibility.local_bank
+        {
+            return Ok(Vec::new());
+        }
+        let block = self.timeline_block_at(column, layer_index);
+        let image = match (&position.compatibility.local, block, position.number()) {
+            (Some(cell), None, None) => cell.image.clone(),
+            _ => self.blank_artwork()?,
+        };
+        let number = self.next_drawing_number(layer_index)?;
+        self.make_empty_position_editable(column, layer_index, number, block, image)
+    }
+
     /// Python の create_blank_key と同様に、区間の途中を空キーで分けるか、区間の後ろに空キーを挿入する。
     pub fn create_blank_key(
         &mut self,
@@ -1506,6 +1536,52 @@ mod tests {
             json!([1, "BLANK", 2, 2])
         );
         assert!(doc.tracks[&doc.track_order[0]].cells.contains_key(&number));
+    }
+
+    // issue #167：番号の無い位置に描き始めると、次の番号の絵になる。
+    #[test]
+    fn drawing_on_a_position_without_a_number_gives_it_the_next_number() {
+        let input = json!({
+            "canvas": {"width": 1, "height": 1},
+            "frame_durations": [1, 1, 1, 1],
+            "tracks": [{
+                "cells": [{"number": 1, "image": "1.png"}],
+                "sheet": [1, "BLANK", "BLANK", null],
+            }],
+        });
+        let plan = decode_v2_plan(&input, &["1.png".into()]).unwrap();
+        let mut doc = v2::from_plan(&input, &plan, &[RgbaImage::blank(1, 1).unwrap()]).unwrap();
+        // 番号のある絵はそのまま。
+        assert!(doc.number_for_drawing(0, 0).unwrap().is_empty());
+        // 空キーの保持の途中：そこから保持の終わりまでが新しい番号（前は空キーのまま）。
+        assert_eq!(
+            doc.number_for_drawing(2, 0).unwrap(),
+            vec![Change::SheetSpans {
+                layer_index: 0,
+                start: 1,
+                stop: 3
+            }]
+        );
+        // 未使用の位置。
+        assert!(!doc.number_for_drawing(3, 0).unwrap().is_empty());
+        assert_eq!(
+            v2::project(&doc, &input).unwrap().payload["tracks"][0]["sheet"],
+            json!([1, "BLANK", 2, 3])
+        );
+        // 番号が付いた位置へ描くと、その番号の絵が描ける。
+        let rgba = [255, 0, 0, 255];
+        let rect = crate::image::Rect {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+        };
+        doc.write_drawing_patch_with_content(3, 0, rect, &rgba, true)
+            .unwrap();
+        let track = doc.track_order[0];
+        let cell = &doc.tracks[&track].cells[&CellNumber::new(3).unwrap()];
+        assert_eq!(cell.image.copy_rgba_rect(rect).unwrap(), rgba);
+        assert!(doc.number_for_drawing(3, 0).unwrap().is_empty());
     }
 
     // tests/test_core_document_compare.py:test_move_sheet_cells

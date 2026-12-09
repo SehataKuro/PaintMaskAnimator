@@ -236,6 +236,10 @@ pub(crate) fn begin_plain(s: &mut Session, mode: &str) -> Result<Outcome, String
         .project
         .as_mut()
         .ok_or_else(|| i18n::t("作品を開いていません"))?;
+    // 番号の無いコマなら、次の番号の絵にしてから書く（issue #167）。取り消しは before へ戻す。
+    p.document
+        .number_for_drawing(frame, layer)
+        .map_err(crate::i18n::err)?;
     p.document
         .write_drawing_patch_with_content(frame, layer, rect, &pixels, true)
         .map_err(crate::i18n::err)?;

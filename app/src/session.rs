@@ -676,14 +676,20 @@ impl Session {
         point: Point,
     ) -> Result<Option<Rect>, String> {
         self.active = None;
-        let Some(p) = &self.project else {
+        let Some(p) = &mut self.project else {
             self.last = None;
             return Ok(self.placeholder(&[point]));
         };
+        let before = p.document.clone();
+        let (frame_id, track_id) = p.document.selection();
+        let frame = p.document.frame_index(frame_id).unwrap_or(0);
+        let layer = p.document.track_index(track_id).unwrap_or(0);
+        // 番号の無いコマ（未使用・空キー）なら、描く前に次の番号の絵にする（issue #167）。
+        // 何も描かずに終えたら before に戻る。
+        p.document
+            .number_for_drawing(frame, layer)
+            .map_err(crate::i18n::err)?;
         let doc = &p.document;
-        let (frame_id, track_id) = doc.selection();
-        let frame = doc.frame_index(frame_id).unwrap_or(0);
-        let layer = doc.track_index(track_id).unwrap_or(0);
         let layers = compose::frame_layers(doc, frame).map_err(crate::i18n::err)?;
         let (w, h) = doc.size();
         let base = match layers
@@ -710,7 +716,6 @@ impl Session {
                 });
             }
         }
-        let before = doc.clone();
         // 描いているあいだは表示をその場で書き換えるので、控えた合成は使えなくなる。
         self.cache.clear();
         let (stroke, rects) =
@@ -1032,6 +1037,37 @@ mod tests {
             pen: false,
             time: 0.0,
         }
+    }
+
+    // issue #167：新しい作品の何も無いコマに描くと、次の番号の絵になる（シートで × にならない）。
+    #[test]
+    fn drawing_on_an_empty_frame_gives_the_drawing_a_number() {
+        use pma_core::document::model::Reference;
+        let reference = |s: &Session, column: usize| {
+            let doc = &s.project.as_ref().unwrap().document;
+            let frame = doc.frame(doc.frame_order()[column]).unwrap();
+            frame.positions[&doc.track_order()[0]].reference
+        };
+        let number = |n| Reference::Number(pma_core::document::model::CellNumber::new(n).unwrap());
+        let mut s = Session::empty(64, 64);
+        s.new_document(64, 64).unwrap();
+        let draw = |s: &mut Session| {
+            s.stroke_begin(&tool(), pt(10.0, 10.0)).unwrap();
+            s.stroke_move(&[pt(40.0, 30.0)]).unwrap();
+            s.stroke_end(None).unwrap();
+        };
+        draw(&mut s);
+        assert_eq!(reference(&s, 0), number(1));
+        s.timeline_select(0, 2, "replace").unwrap();
+        draw(&mut s);
+        assert_eq!(reference(&s, 2), number(2));
+        // 取り消すと、番号も描く前に戻る。
+        assert!(s.undo().unwrap());
+        assert_ne!(reference(&s, 2), number(2));
+        // 何も描かずに終えた線（同じ点で離した、など）は番号を付けない。
+        s.stroke_begin(&tool(), pt(-500.0, -500.0)).unwrap();
+        s.stroke_end(None).unwrap();
+        assert_ne!(reference(&s, 2), number(2));
     }
 
     #[test]
