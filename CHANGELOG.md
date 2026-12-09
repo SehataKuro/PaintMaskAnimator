@@ -4,6 +4,8 @@ PaintMaskAnimator の主な変更点を記録します。
 
 ## [未リリース]
 
+## [0.9.0] - 2026-12-09
+
 - Tauri 版：紙のタイムシートのパネル「タイムシート」を足した（#171）。今のシートを
   アナログのタイムシートの形（Clip2xdts と同じ紙）で見せ、書き込みと移動もできる。
   パネルのメニューの「タイムシート」から開く。
@@ -1297,6 +1299,7 @@ PaintMaskAnimator の主な変更点を記録します。
 - プロジェクトの保存・読込、画像処理、減色、オートセーブ、クラッシュ復元、アプリ内更新機能を追加。
 - Windows と macOS 向けの配布パッケージ、CI、自動テストを整備。
 
+[0.9.0]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.9.0
 [0.8.0]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.8.0
 [0.7.3]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.7.3
 [0.7.2]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.7.2
