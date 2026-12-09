@@ -397,7 +397,7 @@ dependencies = [
 [[package]]
 name = "clip2xdts-paper"
 version = "0.2.0"
-source = "git+https://github.com/SehataKuro/clip2xdts-rs?rev=06c3ab4bd04cd3977b7914caaa07ba57a879e03a#06c3ab4bd04cd3977b7914caaa07ba57a879e03a"
+source = "git+https://github.com/SehataKuro/clip2xdts-rs?rev=8c219bee67d9a26eb00dfb560a3df33b83356cfc#8c219bee67d9a26eb00dfb560a3df33b83356cfc"
 dependencies = [
  "ab_glyph",
  "image",
