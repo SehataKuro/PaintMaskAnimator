@@ -37,7 +37,7 @@ arboard = { version = "3.7", default-features = false, features = ["image-data"]
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 # 紙のタイムシートのパネル（timesheet_paper.rs）：Clip2xdts と同じ紙の形に描く。
 # clip2xdts-paper は SehataKuro/clip2xdts-rs の crate（git の版を固定）。xdts はその読み書き。
-clip2xdts-paper = { git = "https://github.com/SehataKuro/clip2xdts-rs", rev = "8c219bee67d9a26eb00dfb560a3df33b83356cfc" }
+clip2xdts-paper = { git = "https://github.com/SehataKuro/clip2xdts-rs", rev = "b7a8f14daee7b7d6c98a8fbea65281d261d287cd" }
 xdts = "0.3"
 image = { version = "0.25", default-features = false, features = ["png"] }
 # 紙のタイムシートの PDF の書き出し（画像を Flate で縮める）。png が使っているのと同じ crate。
