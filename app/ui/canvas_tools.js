@@ -22,6 +22,59 @@ const IS_MAC = /Mac/.test(navigator.platform);
 const SPACE_TAP_MS = 300;
 const DRAW_TOOLS = ["brush", "bucket", "line", "shape", "lasso_fill", "replace_color", "skewer_fill"];
 
+// OS のカーソルの絵は、大きくても 128 画素四方まで（それより大きいと使われない）。
+const CURSOR_MAX_PX = 128;
+const ringCursors = new Map();
+
+/// ブラシの丸（overlay.js と同じ黒と白の二重の輪）を、中心を指す OS のカーソルにした
+/// CSS の値。大きすぎてカーソルにできなければ null。
+function ringCursor(radius) {
+  const dpr = window.devicePixelRatio || 1;
+  const r = Math.max(1, radius);
+  const hot = Math.ceil(r + 2);
+  const size = hot * 2 + 1;
+  const px = Math.ceil(size * dpr);
+  if (px > CURSOR_MAX_PX) return null;
+  const key = `${r.toFixed(2)}@${dpr}`;
+  let css = ringCursors.get(key);
+  if (css) return css;
+  const draw = (scale) => {
+    const c = document.createElement("canvas");
+    c.width = Math.ceil(size * scale);
+    c.height = c.width;
+    const ctx = c.getContext("2d");
+    ctx.scale(c.width / size, c.width / size);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(0,0,0,0.8)";
+    ctx.beginPath();
+    ctx.arc(hot, hot, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.8)";
+    ctx.beginPath();
+    ctx.arc(hot, hot, r + 1, 0, Math.PI * 2);
+    ctx.stroke();
+    return c.toDataURL("image/png");
+  };
+  // 高解像度の画面では、絵を細かく描いて image-set で渡す（指す点は CSS の px）。
+  const candidates = [];
+  if (dpr > 1) {
+    const url = draw(dpr);
+    const set = `url("${url}") ${px / size}x`;
+    candidates.push(`-webkit-image-set(${set}) ${hot} ${hot}, crosshair`, `image-set(${set}) ${hot} ${hot}, crosshair`);
+  }
+  candidates.push(`url("${draw(1)}") ${hot} ${hot}, crosshair`);
+  // この WebView が受け付ける書き方を使う。
+  const probe = document.createElement("div").style;
+  css = candidates.find((v) => {
+    probe.cursor = "";
+    probe.cursor = v;
+    return probe.cursor !== "";
+  }) ?? candidates[candidates.length - 1];
+  if (ringCursors.size > 64) ringCursors.clear();
+  ringCursors.set(key, css);
+  return css;
+}
+
 export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
   // 押しているキー（Qt のショートカットの字：Space・Shift・Alt・Ctrl）。
   const held = new Set();
@@ -75,15 +128,25 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
     }
   }
 
+  // ツールごとの OS のカーソル（ブラシの丸をカーソルの絵にできないときもこれ）。
+  let baseCursor = "crosshair";
+  let shownCursor = "";
+  function setCanvasCursor(cursor) {
+    // 同じものを動かすたびに入れ直さない（Windows でちらつくことがある）。
+    if (cursor === shownCursor) return;
+    shownCursor = cursor;
+    canvas.style.cursor = cursor;
+  }
+
   function updateCursor() {
     const t = effectiveTool();
-    const cursor = {
+    baseCursor = {
       hand: active ? "grabbing" : "grab",
       zoom: "zoom-in",
       rotate: "ew-resize",
       eyedropper: "copy",
     }[t] ?? "crosshair";
-    canvas.style.cursor = cursor;
+    setCanvasCursor(baseCursor);
     showBrushCursor();
   }
 
@@ -93,10 +156,18 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
     // 描画モード・描画範囲が既定でないときは、カーソルに印を出す（#103）。
     const badge = holdTool ? "" : drawBadge(toolStore.view);
     if (!hover || !s || !(t === "brush" || t === "line")) {
+      setCanvasCursor(baseCursor);
       overlay.setCursor(hover && badge ? { x: hover.x, y: hover.y, radius: null, badge } : null);
       return;
     }
-    overlay.setCursor({ x: hover.x, y: hover.y, radius: (s.brush_size * viewer.zoom) / 2, badge });
+    const radius = (s.brush_size * viewer.zoom) / 2;
+    // ブラシの丸は OS のカーソルの絵にする。画面で描くと、マウスの動きを受けてから
+    // 描き直すまでに 1〜2 コマ遅れ、線の描き始め（OS が知らせる本当の位置）とずれて見える。
+    // カーソルにできない大きさのときだけ、これまでどおり画面に描く。
+    const ring = ringCursor(radius);
+    setCanvasCursor(ring ?? baseCursor);
+    overlay.setCursor(ring ? (badge ? { x: hover.x, y: hover.y, radius: null, badge } : null)
+      : { x: hover.x, y: hover.y, radius, badge });
   }
 
   const toImage = (x, y) => {

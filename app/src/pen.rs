@@ -168,10 +168,12 @@ mod macos {
         if !is_main_window(&window) {
             return None;
         }
-        let content = window.contentView()?;
-        let height = content.frame().size.height;
         let p = e.locationInWindow();
-        let (x, y) = flip_to_top_left(p.x, p.y, height);
+        // 題名の帯に隠れていない所（contentLayoutRect）の左上を原点にする。macOS では
+        // WebView が題名の帯の下まで広がり、ページはその帯の下から始まる。窓の中身の高さで
+        // 上下を返すと、窓のモードのときだけ線が帯の高さ（32px）ぶん下にずれていた。
+        let area = window.contentLayoutRect();
+        let (x, y) = flip_to_top_left(p.x - area.origin.x, p.y - area.origin.y, area.size.height);
         let tablet = e.subtype() == NSEventSubtype::TabletPoint;
         let device = match (tablet, TIP.load(Ordering::Relaxed)) {
             (false, _) => Device::Mouse,

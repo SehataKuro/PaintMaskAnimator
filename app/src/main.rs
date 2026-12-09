@@ -249,6 +249,14 @@ fn stroke_move(session: State<Shared>, points: Vec<Point>) -> Result<Response, S
     Ok(Response::new(pack_rect(&s.display, rect)))
 }
 
+/// 点が来ないあいだも手ぶれ補正の追従を進める。変わった範囲の画素を返す。
+#[tauri::command]
+fn stroke_tick(session: State<Shared>, time: f64) -> Result<Response, String> {
+    let mut s = session.lock().unwrap();
+    let rect = s.stroke_tick(time)?;
+    Ok(Response::new(pack_rect(&s.display, rect)))
+}
+
 /// 線を終える。変わった範囲の画素を返す（キャンバスはこの画素で足りるので、
 /// 知らせのもとは `canvas`。タイムラインはサムネイルを読み直す）。
 #[tauri::command]
@@ -432,6 +440,7 @@ fn main() {
             read_canvas,
             stroke_begin,
             stroke_move,
+            stroke_tick,
             stroke_end,
             shape_window,
             close_window,
