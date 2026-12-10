@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE = ROOT / "paintmaskanimator"
+PACKAGE = ROOT / "legacy" / "qt" / "paintmaskanimator"
 TRANSLATIONS = PACKAGE / "translations"
 # The source language is the message id itself, so it needs no catalogue.
 TARGET_LANGUAGES = ["en"]

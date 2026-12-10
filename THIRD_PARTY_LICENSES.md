@@ -1,8 +1,8 @@
 # Third-Party Licenses
 
 > This file covers the Qt/Python build (0.8.x and earlier). The Tauri application
-> (0.9.0 and later, `app/`) ships its own generated notice,
-> [`app/THIRD_PARTY_LICENSES.md`](app/THIRD_PARTY_LICENSES.md).
+> (0.9.0 and later, `desktop/`) ships its own generated notice,
+> [`desktop/THIRD_PARTY_LICENSES.md`](desktop/THIRD_PARTY_LICENSES.md).
 
 PaintMaskAnimator itself is licensed under the Apache License 2.0 (see
 [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)). It depends on, and its binary
@@ -56,7 +56,7 @@ basis on which it is combined with the Apache-2.0 licensed application.
 
 ## Rust crates in the native module (pma_native)
 
-The optional native module (`native/`, Rust) statically links the crates below
+The optional native module (`crates/pma-native/`, Rust) statically links the crates below
 into its binary. Build-only crates (procedural macros such as `syn`, `quote`,
 `proc-macro2`, `heck`) are not part of the distributed binary.
 
@@ -81,7 +81,7 @@ into its binary. Build-only crates (procedural macros such as `syn`, `quote`,
 Where offered, PaintMaskAnimator uses these crates under Apache License 2.0.
 The MIT-only dependency notices are reproduced below. The bundled SQLite
 database engine is in the public domain (<https://sqlite.org/copyright.html>).
-Check `cargo tree -e normal --manifest-path native/Cargo.toml`
+Check `cargo tree -e normal --manifest-path crates/pma-native/Cargo.toml`
 when the module's dependencies change, and keep this table in sync.
 
 ## clip_to_psd / clipfile-rs (派生コード)

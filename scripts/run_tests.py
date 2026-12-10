@@ -142,7 +142,7 @@ def _ignored(options: list[str]) -> list[Path]:
 
 def _test_files(paths: list[Path], ignored: list[Path]) -> list[Path]:
     files: dict[Path, None] = {}
-    for path in paths or [ROOT / "tests"]:
+    for path in paths or [ROOT / "legacy" / "qt" / "tests"]:
         found = sorted(path.rglob("test_*.py")) if path.is_dir() else [path]
         for file in found:
             resolved = file.resolve()

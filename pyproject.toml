@@ -35,7 +35,7 @@ dev = [
     "ruff>=0.6",
     "pyright>=1.1.390",
     "Pillow>=9.4",
-    # 0.9.0 の比べ合わせのテスト（tests/test_core_psd_compare.py など）は、配布した 0.8.0 が
+    # 0.9.0 の比べ合わせのテスト（legacy/qt/tests/test_core_psd_compare.py など）は、配布した 0.8.0 が
     # 組み込んだ psd-tools と同じ振る舞いを基準にする。psd-tools は版ごとに合成や書き出しの
     # バイト列が変わるので、0.8.0 の版に固定する。1.26.1 は Python 3.11 から（3.10 では
     # その比べ合わせを飛ばす）。
@@ -47,12 +47,15 @@ paintmaskanimator = "paintmaskanimator.__main__:main"
 
 [tool.setuptools]
 packages = ["paintmaskanimator"]
+# 0.8.x までの Qt 版は legacy/qt/ にある。
+package-dir = {"" = "legacy/qt"}
 
 [tool.setuptools.package-data]
 paintmaskanimator = ["assets/**/*", "translations/*.qm"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["legacy/qt/tests"]
+pythonpath = ["legacy/qt", "."]
 # A test stuck on a modal dialog or event loop otherwise hangs with no output;
 # this dumps every thread's stack so the culprit is visible.
 faulthandler_timeout = 120
@@ -77,11 +80,12 @@ fail_under = 66.0
 # Test modules intentionally use lightweight fakes and monkeypatch private GPU
 # objects.  Pytest validates those dynamic paths; static checking covers shipped
 # application and release scripts.
-include = ["paintmaskanimator", "scripts"]
+include = ["legacy/qt/paintmaskanimator", "scripts"]
+extraPaths = ["legacy/qt"]
 pythonVersion = "3.10"
 typeCheckingMode = "basic"
-# Rust の部品（native/）の型。部品をビルドしていない環境でも型を確かめられる。
-stubPath = "native"
+# Rust の部品（crates/pma-native）の型。部品をビルドしていない環境でも型を確かめられる。
+stubPath = "crates/pma-native"
 # Every "basic" rule runs at error level. Qt objects that pyright cannot see
 # through (ADS widgets, test fakes) are typed ``Any`` at the call site, and
 # mixin members are declared in ``_main_window_members.py``.
@@ -108,4 +112,4 @@ ignore = ["B905"]
 [tool.ruff.lint.per-file-ignores]
 # common.py now only holds the optional-dependency shims (PILImage/PSDImage
 # fall back to None); it re-exports them, so its imports are "unused" locally.
-"paintmaskanimator/common.py" = ["F401"]
+"legacy/qt/paintmaskanimator/common.py" = ["F401"]

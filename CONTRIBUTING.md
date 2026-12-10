@@ -24,7 +24,7 @@ PaintMaskAnimator への貢献を歓迎します。
 python -m venv .venv
 .venv/Scripts/activate
 pip install -e ".[dev,full]"
-pip install ./native   # Rust の部品（Rust のツールチェーンが必要）
+pip install ./crates/pma-native   # Rust の部品（Rust のツールチェーンが必要）
 ```
 
 Rust のバージョンは `rust-toolchain.toml` で固定しています。rustup が自動で
@@ -33,14 +33,14 @@ Rust のバージョンは `rust-toolchain.toml` で固定しています。rust
 ください（CI と同じ内容です）。
 
 ```bash
-cd native
+cd crates
 cargo fmt --all --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-features
 ```
 
-`native/` は画像計算と状態管理の必須Rust拡張です。開発時も上記の
-`pip install ./native` を実行してください。Rust側を変更したら再ビルドします。
+`crates/pma-native/` は画像計算と状態管理の必須Rust拡張です。開発時も上記の
+`pip install ./crates/pma-native` を実行してください。Rust側を変更したら再ビルドします。
 未導入・古いAPIの拡張では起動時にエラーになり、Python実装へは切り替えません。
 `PMA_NO_NATIVE` による無効化は廃止しました。配布版には必ず同梱します。
 
@@ -68,7 +68,7 @@ git config core.hooksPath .githooks
 ```
 
 テストは設定フォルダーを一時フォルダーへ隔離し、想定外のモーダルダイアログが
-開いたら待たずに失敗します（ルートの `conftest.py`）。ダイアログを開くことが
+開いたら待たずに失敗します（`legacy/qt/conftest.py`）。ダイアログを開くことが
 仕様のテストでは、`QMessageBox.question` などを monkeypatch してください。
 
 ## MainWindow に機能を足すとき
@@ -154,7 +154,7 @@ python scripts/update_translations.py
    git log --oneline --no-merges $(git describe --tags --abbrev=0)..HEAD
    ```
 
-2. バージョン表記（`pyproject.toml`・`app/Cargo.toml` と `app/Cargo.lock`・README の
+2. バージョン表記（`pyproject.toml`・`desktop/Cargo.toml` と `desktop/Cargo.lock`・README の
    バッジ・`CHANGELOG.md` の見出しとリンク）をまとめて更新します。
 
    ```bash
@@ -169,8 +169,8 @@ python scripts/update_translations.py
    ```
 
    リリースワークフローは、0.9.0 より前のタグなら Qt の画面（PyInstaller）を、
-   0.9.0 からは Tauri の画面（`app/`）を組みます。配布物の名前はどちらも同じです
-   （[`app/README.md`](app/README.md) の「配布物を作る」）。
+   0.9.0 からは Tauri の画面（`desktop/`）を組みます。配布物の名前はどちらも同じです
+   （[`desktop/README.md`](desktop/README.md) の「配布物を作る」）。
 
 ## 構造グラフを更新する
 

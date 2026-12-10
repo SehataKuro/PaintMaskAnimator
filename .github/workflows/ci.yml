@@ -22,8 +22,8 @@ jobs:
   # Qt 版（Python）のテストは 1 回で 15〜20 分かかる。Qt 版は 0.8.0 で止めて
   # あり（0.9.0 で Tauri へ移る）、PR のたびに全部を回すと待ち時間のほとんどが
   # 出荷しないものの確認になる。そこで PR では変更に応じて回す量を決める。
-  #   none: Tauri 版（app/）と文書だけの変更。Qt 版のテストを省く。
-  #   core: それに加えて native/ だけの変更。Rust のコアを Python から確かめる
+  #   none: Tauri 版（desktop/）と文書だけの変更。Qt 版のテストを省く。
+  #   core: それに加えて crates/ だけの変更。Rust のコアを Python から確かめる
   #         テストだけを回す（旧実装との比べ合わせを含む。数分）。
   #   full: それ以外（Qt 版・テスト・CI 自体の変更）。test ジョブで全部を回す。
   # main への push では毎回 full で、OS と Python の版の組み合わせ
@@ -50,13 +50,13 @@ jobs:
           # Qt 版に関わらないと言い切れる場所だけを並べる。それ以外が 1 つでも
           # 変わっていれば回す（README は版の印を test で確かめるので回す側）。
           others=$(git diff --name-only "$BASE...$HEAD" \
-            | grep -vE '^(app/|docs/|CHANGELOG\.md$|packaging/windows/pman_thumbnail/)' || true)
-          beyond_native=$(echo "$others" | grep -vE '^native/' || true)
+            | grep -vE '^(desktop/|docs/|CHANGELOG\.md$|packaging/windows/pman_thumbnail/)' || true)
+          beyond_native=$(echo "$others" | grep -vE '^crates/' || true)
           if [ -z "$others" ]; then
             echo "Tauri 版と文書だけの変更なので、Qt 版のテストを省く。"
             echo "python=none" >> "$GITHUB_OUTPUT"
           elif [ -z "$beyond_native" ]; then
-            echo "native/ だけの変更なので、コアを確かめるテストだけを回す。"
+            echo "crates/ だけの変更なので、コアを確かめるテストだけを回す。"
             echo "python=core" >> "$GITHUB_OUTPUT"
           else
             echo "Qt 版のテストを全部回す。関わる変更："; echo "$beyond_native"
@@ -81,19 +81,19 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: native
+          workspaces: crates
           shared-key: native-check
 
       - name: Check formatting (rustfmt)
-        working-directory: native
+        working-directory: crates
         run: cargo fmt --all --check
 
       - name: Lint (clippy)
-        working-directory: native
+        working-directory: crates
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - name: Run tests
-        working-directory: native
+        working-directory: crates
         run: cargo test --workspace --all-features
 
   rust-core-targets:
@@ -112,14 +112,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: native
+          workspaces: crates
           shared-key: core-${{ matrix.target }}
 
       - name: Check core
-        working-directory: native
+        working-directory: crates
         run: cargo check -p pma-core --target ${{ matrix.target }}
 
-  # The Tauri screen (app/) that replaces the Qt one in 0.9.0. Built on the two
+  # The Tauri screen (desktop/) that replaces the Qt one in 0.9.0. Built on the two
   # desktop platforms it ships on: macOS (WKWebView, native pen reader) and
   # Windows (WebView2). The pen self-test needs a window server, so it is run
   # locally (`PMA_PEN_SELFTEST=1`), not here.
@@ -136,19 +136,19 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: app
+          workspaces: desktop
           shared-key: app-${{ matrix.os }}
 
       - name: Check formatting (rustfmt)
-        working-directory: app
+        working-directory: desktop
         run: cargo fmt --all --check
 
       - name: Lint (clippy)
-        working-directory: app
+        working-directory: desktop
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Run tests
-        working-directory: app
+        working-directory: desktop
         run: cargo test
 
       # The notice shipped in the .app and the installer must list every linked
@@ -251,7 +251,7 @@ jobs:
         if: env.MODE == 'core'
         shell: bash
         run: |
-          files=$(grep -lE 'pma_native|import native|\.native\b|_native\b' tests/test_*.py)
+          files=$(grep -lE 'pma_native|import native|\.native\b|_native\b' legacy/qt/tests/test_*.py)
           echo "$files" | wc -l
           python scripts/run_tests.py -q $files
 
@@ -260,7 +260,7 @@ jobs:
         run: >
           python scripts/run_tests.py -q
           --cov=paintmaskanimator --cov-report=term-missing --cov-report=xml
-          --cov-report=json:progress-site/.coverage-map.json
+          --cov-report=json:site-feature-map/.coverage-map.json
           --cov-report=html:coverage-html
 
       # coverage.xml used to be uploaded as an artifact nothing ever read.
@@ -287,11 +287,11 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: progress-site/package-lock.json
+          cache-dependency-path: site-feature-map/package-lock.json
 
       - name: Generate feature verification map
         if: env.MODE == 'full'
-        working-directory: progress-site
+        working-directory: site-feature-map
         env:
           # Served from the GitHub Pages project site; see pages.yml.
           SITE_BASE_PATH: /PaintMaskAnimator/feature-map
@@ -306,7 +306,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: feature-map-${{ github.sha }}
-          path: progress-site/dist/site
+          path: site-feature-map/dist/site
           include-hidden-files: true
           # main's copy is what pages.yml serves at feature-map/, and that site
           # is rebuilt long after this run; other runs' copies are only for

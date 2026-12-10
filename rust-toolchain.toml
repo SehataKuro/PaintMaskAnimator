@@ -1,4 +1,4 @@
-# Pins the Rust toolchain for every crate (native/, app/ and
+# Pins the Rust toolchain for every crate (crates/, desktop/ and
 # packaging/windows/pman_thumbnail), which rustup resolves by walking up from
 # the working directory.
 #

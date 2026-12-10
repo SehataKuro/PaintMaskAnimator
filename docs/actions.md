@@ -141,5 +141,5 @@ def register_actions(panel, window):
 - **「アクション ID が既に存在します」**: 別スクリプトと `action_id` が重複して
   います。一意な ID（例: `yourname.category.action`）を付けてください。
 
-サンプルは [`examples/actions/hello_status.py`](../examples/actions/hello_status.py)
+サンプルは [`legacy/qt/examples/actions/hello_status.py`](../legacy/qt/examples/actions/hello_status.py)
 を参照してください。

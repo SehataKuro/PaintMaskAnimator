@@ -1,6 +1,6 @@
 """Build the Quick Look thumbnail extension and put it into the .app.
 
-Called from PaintMaskAnimator.spec after BUNDLE on macOS; can also be run by
+Called from legacy/qt/PaintMaskAnimator.spec after BUNDLE on macOS; can also be run by
 hand on an existing build:
     python packaging/macos/build_thumbnail_extension.py dist/PaintMaskAnimator.app 1.2.3
 
