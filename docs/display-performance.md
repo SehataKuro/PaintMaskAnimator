@@ -2,7 +2,7 @@
 
 ## タイムラインの状態管理への移行（2026-10-29）
 
-- `native/src/timeline.rs` の `TimelineCell` が位置の参照状態を保持する。
+- `crates/pma-native/src/timeline.rs` の `TimelineCell` が位置の参照状態を保持する。
   Phase 5-3（2026-11-10）で `exposure` と `cell_name` を削除し、現在は
   `has_content` / `is_blank_key` / `blank_start` / `sequence_number` /
   `sequence_only` を持つ。セル名は画像と同じ `Cell` にある。
@@ -20,7 +20,7 @@
 既存の編集操作もRustが保持するセルを書き換えるが、編集アルゴリズム自体を
 すべて移したわけではない。次段階で構造編集と変更通知の境界をRustへ移す。
 
-検証は `tests/test_timeline_metadata.py` と既存のタイムライン・文書・表示・
+検証は `legacy/qt/tests/test_timeline_metadata.py` と既存のタイムライン・文書・表示・
 Undoテストで行う。性能は `python -m scripts.benchmark_display` で再計測する。
 
 ## 実装
@@ -37,7 +37,7 @@ Undoテストで行う。性能は `python -m scripts.benchmark_display` で再�
   オニオンは最大48件・128MiBのLRU。
 - シークバーの同じコマ内での移動は再通知しない。再生ヘッドの移動は
   新旧の列を再描画する。
-- Rust の `native/src/display.rs` に露出索引とオニオンの色変換・選択色抽出を移した。
+- Rust の `crates/pma-native/src/display.rs` に露出索引とオニオンの色変換・選択色抽出を移した。
   Qt に依存せず、計算中は GIL を解放する。Rust拡張は必須で、Python/NumPyへの実行時切り替えは行わない。
 
 ## 計測
@@ -92,7 +92,7 @@ Windows x64、Python 3.11、ウォームアップ後7回の中央値。
 ### 2026-10-29: 使用色の表示フィルター
 
 使用色の表示・非表示、単色抽出、子色を親色で表示するプレビューを
-`native/src/display.rs` の `filter_palette` に移した。色の集合と置換表を作り、
+`crates/pma-native/src/display.rs` の `filter_palette` に移した。色の集合と置換表を作り、
 元画像を1回だけ走査する。置換前の色で判定するため、循環や連鎖のある
 置換表でもNumPy版と同じ結果になる。計算中はGILを解放し、Qtには依存しない。
 Rust経路では、NumPy版が使う全画素のRGB索引・アルファ判定配列も作らない。

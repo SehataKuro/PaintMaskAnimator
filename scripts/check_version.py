@@ -9,7 +9,7 @@ it. The release notes are built from that section, but only in the final
 publish job -- without this check a missing entry is found after both
 installers have already been built.
 
-With ``--app`` the version is read from ``app/Cargo.toml`` instead: the Tauri
+With ``--app`` the version is read from ``desktop/Cargo.toml`` instead: the Tauri
 app (0.9.0 and later) takes its version from there (tauri.conf.json has none,
 so the bundle, the installer and the About box all follow Cargo.toml).
 
@@ -33,7 +33,7 @@ def project_version() -> str:
 
 
 def app_version() -> str:
-    data = tomllib.loads(Path("app/Cargo.toml").read_text(encoding="utf-8"))
+    data = tomllib.loads(Path("desktop/Cargo.toml").read_text(encoding="utf-8"))
     return str(data["package"]["version"])
 
 
@@ -70,7 +70,7 @@ def main() -> int:
     test_build = "--test-build" in sys.argv[1:]
     expected = args[0].removeprefix("v") if args else ""
     actual = app_version() if app else project_version()
-    source = "app/Cargo.toml" if app else "pyproject"
+    source = "desktop/Cargo.toml" if app else "pyproject"
     if expected and expected != actual:
         print(f"release version {expected!r} does not match {source} version {actual!r}")
         print(f"run: python scripts/bump_version.py {expected}")

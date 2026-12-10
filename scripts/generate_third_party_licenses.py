@@ -1,4 +1,4 @@
-"""Tauri の画面（app/）の配布物に入れる app/THIRD_PARTY_LICENSES.md を作る。
+"""Tauri の画面（desktop/）の配布物に入れる desktop/THIRD_PARTY_LICENSES.md を作る。
 
 配布物に入る第三者のもの：
   - リリースのバイナリに静的にリンクされる Rust の crate（macOS は aarch64-apple-darwin、
@@ -6,11 +6,11 @@
     packaging/windows/pman_thumbnail も）。``cargo metadata --filter-platform`` の解決から、
     通常の依存（normal）だけをたどる。build-dependencies と、組むときだけ動く proc-macro の
     crate（とその先）はバイナリに入らないので数えない。
-  - app/ui/vendor の JS（dockview-core）。
+  - desktop/ui/vendor の JS（dockview-core）。
   - crate の外から入るもの（Rust の標準ライブラリ、WebView2 の loader、SQLite）。
 
 ライセンスの全文は、各 crate の配布物（cargo の registry の src、vendored なら
-native/vendor）にある LICENSE*・COPYING*・NOTICE* などをそのまま載せる。同じ全文は1回だけ
+crates/vendor）にある LICENSE*・COPYING*・NOTICE* などをそのまま載せる。同じ全文は1回だけ
 載せ、使う crate を並べる。ファイルを同梱していない crate だけ、scripts/license_texts/ の
 SPDX の全文に、Cargo.toml の authors（無ければ repository）を著作権者として添える。
 
@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUTPUT = ROOT / "app" / "THIRD_PARTY_LICENSES.md"
+OUTPUT = ROOT / "desktop" / "THIRD_PARTY_LICENSES.md"
 TEXTS = Path(__file__).resolve().parent / "license_texts"
 
 MACOS = "macOS"
@@ -42,14 +42,14 @@ THUMBNAIL = "Windows thumbnail DLL"
 
 # (表示名, Cargo.toml, ターゲット)
 SCOPES = [
-    (MACOS, ROOT / "app" / "Cargo.toml", "aarch64-apple-darwin"),
-    (WINDOWS, ROOT / "app" / "Cargo.toml", "x86_64-pc-windows-msvc"),
+    (MACOS, ROOT / "desktop" / "Cargo.toml", "aarch64-apple-darwin"),
+    (WINDOWS, ROOT / "desktop" / "Cargo.toml", "x86_64-pc-windows-msvc"),
     (THUMBNAIL, ROOT / "packaging" / "windows" / "pman_thumbnail" / "Cargo.toml",
      "x86_64-pc-windows-msvc"),
 ]
 
 # このリポジトリの中の crate のうち、第三者のもの（取り込んで手を入れたもの）。
-VENDOR_DIR = ROOT / "native" / "vendor"
+VENDOR_DIR = ROOT / "crates" / "vendor"
 
 # 配布物を見て気をつける必要がある（コピーレフトの）ライセンス。
 COPYLEFT = re.compile(r"\b(A?GPL|LGPL|MPL|EPL|CDDL|EUPL|OSL|CC-BY-SA)", re.I)
@@ -241,7 +241,7 @@ def concerns(crates: list[Crate]) -> list[str]:
 
 
 def dockview_version() -> str:
-    script = (ROOT / "app" / "fetch-dockview.sh").read_text(encoding="utf-8")
+    script = (ROOT / "desktop" / "fetch-dockview.sh").read_text(encoding="utf-8")
     m = re.search(r"取り込んだ版：([\d.]+)", script)
     return m.group(1) if m else "?"
 
@@ -290,7 +290,7 @@ def render(crates: list[Crate]) -> str:
     w("")
     w("- License: MIT — <https://github.com/mathuo/dockview>")
     w("")
-    w(_fence((ROOT / "app" / "ui" / "vendor" / "dockview-LICENCE.md").read_text(encoding="utf-8")))
+    w(_fence((ROOT / "desktop" / "ui" / "vendor" / "dockview-LICENCE.md").read_text(encoding="utf-8")))
     w("")
     w("### Rust standard library")
     w("")
@@ -348,7 +348,7 @@ def render(crates: list[Crate]) -> str:
         if c.key in fallback:
             name += "¹"
         if c.vendored:
-            name += " (vendored, modified: `native/vendor`)"
+            name += " (vendored, modified: `crates/vendor`)"
         refs = " ".join(f"[{order[d]}](#{_anchor(order[d])})"
                         for d in dict.fromkeys(per_crate[c.key]))
         lic = c.license.replace("|", "\\|")

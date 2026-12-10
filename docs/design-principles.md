@@ -64,8 +64,8 @@ PaintMaskAnimator は、将来的に Rust へ置き換えていく方針です�
 最終的には画面を含む全体の Rust 移行を目指します。移行中は既存の操作を維持し、
 独立した計算部品、状態管理、画面の順に進めます。
 
-Rust の部品は、Python・Qt に依存しないクレート **`pma-core`**（`native/core`）に
-まとめます。`native/`（`pma_native`）は、それを Python から呼ぶための薄い入口だけに
+Rust の部品は、Python・Qt に依存しないクレート **`pma-core`**（`crates/pma-core`）に
+まとめます。`crates/pma-native/`（`pma_native`）は、それを Python から呼ぶための薄い入口だけに
 します。`pma-core` は今の PC 版だけでなく、将来の画面（Tauri など）と iPad 版
 （[`FORMAT.md`](../FORMAT.md) の Swift + Rust フォーク）が共通で使う中身です。
 作業の手順は [#96](https://github.com/SehataKuro/PaintMaskAnimator/issues/96) にまとめています。
@@ -93,8 +93,8 @@ Rust の部品は、Python・Qt に依存しないクレート **`pma-core`**（
 - `pma-core` には `pyo3`・Qt・ファイル操作（`std::fs`）・スレッド・C ライブラリに
   依存するクレートを入れません。`wasm32-unknown-unknown`（Tauri の WebView 内）と
   `aarch64-apple-ios`（iPad）でもビルドできることを CI で確かめます。ファイルを開く・
-  並列にする・GIL を手放すのは、呼び出し側（`native/` など）の仕事です。
-- CLIP 読み込み（`clipfile` が SQLite を使う）は `pma-core` に入れず、`native/` に残します。
+  並列にする・GIL を手放すのは、呼び出し側（`crates/pma-native/` など）の仕事です。
+- CLIP 読み込み（`clipfile` が SQLite を使う）は `pma-core` に入れず、`crates/pma-native/` に残します。
 - 新しく重い計算を書くときも、同じ形（画面から切り離した純粋な関数）で書き、
   あとで Rust へ移しやすくしておきます。
 - Rust拡張は開発環境・配布版ともに必須とし、移行済み処理にPythonへの
@@ -145,7 +145,7 @@ Python のキャンバスのリストのまま残し、判断だけを Rust（`p
 
 画面（GUI）は **Tauri**（画面は HTML／JavaScript、中身は Rust）で作ります。
 候補だった egui ＋ egui_dock とは、小さな試作で次の4点を比べました
-（結果は [`prototypes/README.md`](../prototypes/README.md)）。
+（結果は [`docs/prototypes/README.md`](prototypes/README.md)）。
 
 - macOS と Windows の両方で、ペンタブレットの筆圧が取れるか
 - 1920×1080 のキャンバスで、ブラシの遅れが今と同じか、それより小さいか
@@ -173,14 +173,14 @@ Qt の画面は段階的に置き換えず、**0.9.0 で Tauri の画面へま�
 
 **このため**
 
-- Qt の画面（`paintmaskanimator/`）には新しい機能を入れず、不具合も直しません。
+- Qt の画面（`legacy/qt/paintmaskanimator/`）には新しい機能を入れず、不具合も直しません。
   画面に関わる issue は、Tauri の画面で作るときの要件として扱います。
 - ツールの操作・タイムライン・Undo の履歴などの判断は、Python から `pma-core` へ移し、
   Rust のテストで確かめてから画面につなぎます。Qt を通したテストは、移す前の動きを
   確かめる比較元として使います。
 - 0.9.0 には 0.8.0 の機能をすべてそろえます。0.8.0 にない新しい機能は、そのあとにします。
 - 0.9.0 では Python を配布物から外します。
-- 新しい画面は [`app/`](../app/README.md) に置きます。
+- 新しい画面は [`desktop/`](../desktop/README.md) に置きます。
 
 #### Qt 版の計算に無理に合わせない（2026-11-28）
 
@@ -201,7 +201,7 @@ Qt 版に合わせず Rust の計算を採ります。
   単精度の三角関数が aarch64 と違う）。Rust は CPU で変わらない計算にし、手本は
   aarch64（Mac）の Qt にしています。x86 の比べ合わせのテストは、次のようにします。
   - 半透明の画素の RGB が、乗算済みの 1 刻み（透明度 a なら 255 / a、少なくとも 2）まで
-    違うのは許します（`tests/compact_compare.py`）。
+    違うのは許します（`legacy/qt/tests/compact_compare.py`）。
   - それより大きくずれるテストは飛ばします（`qt_neon_only`）。そのテストは Mac で完全に比べます。
 
 同じ画面が iPad でも使えるかは、次を試作で確かめます。

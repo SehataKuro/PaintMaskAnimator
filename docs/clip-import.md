@@ -24,19 +24,19 @@
 
 ## 実装と更新
 
-`native/src/clip.rs`が[clipfile-rs](https://github.com/Aodaruma/clipfile-rs)の
-公開APIをPyO3で公開します。現在は`native/vendor/clipfile`に1.2.0のソースを保持し、
+`crates/pma-native/src/clip.rs`が[clipfile-rs](https://github.com/Aodaruma/clipfile-rs)の
+公開APIをPyO3で公開します。現在は`crates/vendor/clipfile`に1.2.0のソースを保持し、
 セル指定のないアニメーションフォルダーの空ミキサーと、確認済みの
 1bitモノクロ濃淡＋アルファ形式を読み込む互換修正を加えています。
-修正内容と上流へ戻す条件は`native/vendor/clipfile/PMA-PATCHES.md`に記録しています。
+修正内容と上流へ戻す条件は`crates/vendor/clipfile/PMA-PATCHES.md`に記録しています。
 トラックを削除せずに空のセル指定として保持するため、前後のトラック連結は維持されます。
 同じバンクに複数のタイムラインがある場合は、`Track.ItemId`で対象を絞り、
 別タイムラインのトラックを混在させずに連結とセル指定を読み取ります。
-依存関係の解決結果は`native/Cargo.lock`に記録します。
+依存関係の解決結果は`crates/Cargo.lock`に記録します。
 コンテナ検証、読み取り専用SQLite、レイヤーツリー、
 タイムライン、ミキサーカーブ、ラスタータイルの展開は上流ライブラリが担当します。
 
-`paintmaskanimator/clip_animation.py`は、画像のQt変換、セル内レイヤーの合成、
+`legacy/qt/paintmaskanimator/clip_animation.py`は、画像のQt変換、セル内レイヤーの合成、
 PMAnのセル番号・露出・連番アーカイブへの変換を担当します。配置座標とレイヤー色など、
 上流の型にない数値列だけは、上流が提供する読み取り専用DB接続からRust側で取得します。
 独自のコンテナ・ミキサー・タイルパーサーやPythonフォールバックは持ちません。
@@ -48,7 +48,7 @@ PMAnのセル番号・露出・連番アーカイブへの変換を担当しま�
 ソースの変更を利用する場合は、拡張を再ビルドしてください。
 
 ```sh
-pip install ./native
+pip install ./crates/pma-native
 ```
 
 `cargo update -p clipfile`では、このローカルソースは更新されません。
@@ -77,6 +77,6 @@ Rust拡張はCLIP読み込みを含めアプリ全体で必須です。`PMA_NO_N
   3Dや特殊な描画機能、カメラ・エフェクト等の完全再現は保証しません。
 - クリスタの画面からレイヤーを直接ドラッグする操作や、`.cmc`の読み込みは対象外です。
 
-依存更新時は拡張を再ビルドし、`python -m pytest tests/test_clip_animation.py`を実行します。
+依存更新時は拡張を再ビルドし、`python -m pytest legacy/qt/tests/test_clip_animation.py`を実行します。
 テストは上流の構造検証を通るコンテナとSQLiteを生成し、画像、マスク、合成、露出、
 負のキー、未配置セル、読み込み失敗時のドキュメント維持を確認します。

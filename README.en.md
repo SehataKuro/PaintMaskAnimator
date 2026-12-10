@@ -76,12 +76,12 @@ automatically. On macOS you also need the Xcode command line tools, and on
 Windows the Visual Studio C++ build tools.
 
 ```bash
-cd app
+cd desktop
 cargo run --release                 # to open a project: cargo run --release -- project.pman
 ```
 
 How the application is put together and how the installers are built is
-described in [`app/README.md`](app/README.md) (Japanese). See
+described in [`desktop/README.md`](desktop/README.md) (Japanese). See
 [CLIP import](docs/clip-import.md) for supported formats and limitations.
 
 ## Python actions
@@ -92,7 +92,7 @@ built-in actions.
 
 In 0.8.x, buttons could be added to the action panel with Python scripts. The
 reference is kept in [`docs/actions.md`](docs/actions.md), with a sample in
-[`examples/actions/hello_status.py`](examples/actions/hello_status.py).
+[`legacy/qt/examples/actions/hello_status.py`](legacy/qt/examples/actions/hello_status.py).
 
 ## Contributing
 
@@ -109,14 +109,15 @@ website's [developer page](https://sehatakuro.github.io/PaintMaskAnimator/develo
 
 | Folder | Contents |
 | --- | --- |
-| [`app/`](app/) | The application from 0.9.0 (Tauri): Rust in `src/`, the HTML / JavaScript UI in `ui/` |
-| [`native/core/`](native/core/) | Computation and data (`pma-core`), a Rust crate with no Python or UI dependency |
-| [`native/`](native/) | The Python entry point to `pma-core` (`pma_native`), used by the Qt version and the tests |
-| [`paintmaskanimator/`](paintmaskanimator/) | The Qt (PySide6) version up to 0.8.x, kept as the reference that 0.9.0's behaviour is compared against |
-| [`tests/`](tests/) | Python tests: the Qt version's own, and comparisons of Rust results with the Qt version |
+| [`desktop/`](desktop/) | The application from 0.9.0 (Tauri): Rust in `src/`, the HTML / JavaScript UI in `ui/` |
+| [`crates/`](crates/) | Rust crates: `pma-core` (computation and data), `pma-io` (file reading and writing), `pma-clip-import` (CLIP import) and `pma-native`, the Python entry point to them |
+| [`legacy/qt/`](legacy/qt/) | The Qt (PySide6) version up to 0.8.x and its tests, kept as the reference that 0.9.0's behaviour is compared against |
+| [`fixtures/`](fixtures/) | Project files shared by the Rust and Python tests |
+| [`packaging/`](packaging/) | Settings for building the installer and the dmg |
+| [`site/`](site/), [`site-feature-map/`](site-feature-map/) | The website and the feature verification map |
 
-After changing Rust code, run the following in the crate's folder (`app/` or
-`native/`); CI runs the same (in `native/`, add `--all-features` to clippy and test).
+After changing Rust code, run the following in `desktop/` or `crates/`; CI runs
+the same (in `crates/`, add `--workspace --all-features` to clippy and test).
 
 ```bash
 cargo fmt --all --check
@@ -169,7 +170,7 @@ attribution.
 - No trademark rights are granted (section 6). Please do not use the names
   "PaintMaskAnimator" or "PMAn" for derivative works.
 - The third-party components shipped from 0.9.0 (Rust crates, dockview, …) and
-  their licences are listed in [`app/THIRD_PARTY_LICENSES.md`](app/THIRD_PARTY_LICENSES.md),
+  their licences are listed in [`desktop/THIRD_PARTY_LICENSES.md`](desktop/THIRD_PARTY_LICENSES.md),
   which is also included in the installers. A few crates are under MPL-2.0. The
   notices for 0.8.x and earlier (which bundled PySide6 and others) are in
   [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).

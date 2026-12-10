@@ -15,7 +15,7 @@
 本文が目的に挙げていた「同じ絵番号が何コマにも出てくるとき、同じ絵を何度も
 処理しない」は、すでに実現しています。
 
-- [`frame_scope.resolve_cells`](../paintmaskanimator/frame_scope.py) が保持セルを
+- [`frame_scope.resolve_cells`](../legacy/qt/paintmaskanimator/frame_scope.py) が保持セルを
   実体キーへ畳み、同じセルを1度しか返さない
 - 同ファイルの `_group_shared_images` が `id(layer.image)` で画像実体を共有する
   セルをまとめ、1回処理して結果を全員へ配る
@@ -160,7 +160,7 @@ Phase 5-3 完了後の `TimelineCell` は `has_content` / `is_blank_key` /
 `blank_start` / `sequence_number` / `sequence_only` を持ちます。
 `exposure` と `cell_name` は Rust から削除済みです。`cell_name` は `Cell` が持ち、
 長さは密な番号列の同番号連続区間から計算します。
-`Layer` の位置属性は [`timeline_metadata.py`](../paintmaskanimator/timeline_metadata.py)
+`Layer` の位置属性は [`timeline_metadata.py`](../legacy/qt/paintmaskanimator/timeline_metadata.py)
 が Rust に接続し、Python 側の `timeline_resolution` が pending の互換表示を解決してから
 Rust の `resolve()` / `sheet()` に密な参照を渡します。
 経緯は [display-performance.md](display-performance.md) にあります。
@@ -178,11 +178,11 @@ Rust の `resolve()` / `sheet()` に密な参照を渡します。
 **このため**
 
 - Phase 3（シートを参照の表にする）は、Python だけで閉じません。
-  `native/src/timeline.rs` と `timeline_metadata.py` を同時に変えます。
+  `crates/pma-native/src/timeline.rs` と `timeline_metadata.py` を同時に変えます。
 - `Cell`（絵）は Rust へ渡しません。画像は Qt 側に残す、という既存の切り分け
   （「image payloads never cross this boundary」）をそのまま守ります。
   Rust が持つのはシートと番号だけです。
-- Rust 側の変更には Rust のテスト（`native/src/timeline.rs` の `mod tests`）も
+- Rust 側の変更には Rust のテスト（`crates/pma-native/src/timeline.rs` の `mod tests`）も
   足します。
 
 ---
@@ -195,7 +195,7 @@ Rust の `resolve()` / `sheet()` に密な参照を渡します。
 ### Phase 0：いまの振る舞いを固定する（済）
 
 移行の前に、いまの結果をテストで固定しました。
-[`tests/test_sequence_model_characterization.py`](../tests/test_sequence_model_characterization.py)
+[`legacy/qt/tests/test_sequence_model_characterization.py`](../legacy/qt/tests/test_sequence_model_characterization.py)
 に、移行で静かに壊れやすい5つを置いてあります。
 
 - 同じ番号のセルが同じ絵を指すこと（`coalesce_numbered_images`）
@@ -252,7 +252,7 @@ Undo の復元結果が変わるためです。Phase 4 でまとめます。
 
 保存形式は変えていません。
 
-**テスト**：[`tests/test_sequence_cells.py`](../tests/test_sequence_cells.py)
+**テスト**：[`legacy/qt/tests/test_sequence_cells.py`](../legacy/qt/tests/test_sequence_cells.py)
 
 ### Phase 2：表示の設定を `Track` へ移す（済）
 
@@ -273,10 +273,10 @@ Undo の復元結果が変わるためです。Phase 4 でまとめます。
 **動きが変わったところが1つあります。** レイヤー名もレイヤーに1つなので、
 「1コマだけ名前を変える」ことはできなくなりました。これまではそれができて
 しまい、同じレイヤーのコマごとに名前が違う状態が作れていました。
-`tests/test_initial_state_import.py` の1件が、その状態に依存していたので
+`legacy/qt/tests/test_initial_state_import.py` の1件が、その状態に依存していたので
 直してあります。
 
-**テスト**：`tests/test_sequence_model_characterization.py` の5番目を書き換え
+**テスト**：`legacy/qt/tests/test_sequence_model_characterization.py` の5番目を書き換え
 （Phase 0 で「セルごとに持つ」と記録していたもの）。
 
 ### Phase 3：シートを参照の表にする（済）
@@ -296,7 +296,7 @@ Undo の復元結果が変わるためです。Phase 4 でまとめます。
   手戻りがありません。
 - `_sequence_archive` を「シートから指されない番号」に置き換えるには、
   `Track` が連番の本体を持つこと（§2.1）が先に要ります。まだ実装していません。
-- `exposure` の解決は Rust（`native/src/timeline.rs`）にもあり、Python だけで閉じません。
+- `exposure` の解決は Rust（`crates/pma-native/src/timeline.rs`）にもあり、Python だけで閉じません。
 
 Phase 3 で特性テストに固定した、未修正の動き（第4段階前半）：
 
@@ -348,9 +348,9 @@ Phase 5-3 実装結果（2026-11-10）：番号列を正本とし、隣接同番
 長さと v1 保存の露出は見えている連続区間から求めます。tween/member の指定位置、
 pending、旧保存キー境界では v1 の圧縮を区切り、位置情報を保ちます。
 
-残す `exposure` は [`legacy_v1.py`](../paintmaskanimator/legacy_v1.py) の
-`LegacyLayerV1` / `V1Position`、[`models.py`](../paintmaskanimator/models.py) の
-`ArchiveHint`、[`project_io.py`](../paintmaskanimator/project_io.py) の v1 読書きです。
+残す `exposure` は [`legacy_v1.py`](../legacy/qt/paintmaskanimator/legacy_v1.py) の
+`LegacyLayerV1` / `V1Position`、[`models.py`](../legacy/qt/paintmaskanimator/models.py) の
+`ArchiveHint`、[`project_io.py`](../legacy/qt/paintmaskanimator/project_io.py) の v1 読書きです。
 `document.project_v1_state` が保存用 DTO を作り、旧 PNG・名前・initial_image・
 archive hint を保持します。`main_window` の書出し尺、pending 配置も互換位置情報を
 参照します。これらは live の長さの正本ではありません。
@@ -538,7 +538,7 @@ Phase 0（878a37a と当時の native）と移行後を、`scripts/benchmark_seq
 - 確認の途中で、`native.resolve_timeline` が全セルで保留の照会と2回目の走査を
   していたため索引の作り直しが約1.45倍遅くなっていたのを見つけ、`_dense_import`
   の無い位置ではメタデータをそのまま渡すように直した（結果が変わらないことは
-  `tests/test_resolve_timeline_equivalence.py` で確かめている）。
+  `legacy/qt/tests/test_resolve_timeline_equivalence.py` で確かめている）。
 - 直したあとも、索引の作り直し1回は Phase 0 の約 0.45ms に対して約 0.57ms
   （引くだけの部分は同じ）。差は各位置で `_dense_import` の有無を見る分で、
   これを無くすには `_dense_import` を付け外しする箇所すべてに手を入れる必要がある。
@@ -558,7 +558,7 @@ Phase 0（878a37a と当時の native）と移行後を、`scripts/benchmark_seq
   メタデータがまだ無い位置があると Rust が受け取らない（`TypeError`）ので、
   そのときだけ従来の経路でやり直す。古い形式を読んだあとは従来の経路のまま
   （速さは上の「直したあと」と同じ）。直接書き込みが入口の1箇所だけであることと、
-  近道の結果が参照と一致することは `tests/test_resolve_timeline_equivalence.py`
+  近道の結果が参照と一致することは `legacy/qt/tests/test_resolve_timeline_equivalence.py`
   で確かめている。
 - 同じ文書（2400位置）での行づくり: 判定つき 0.33ms → 0.24ms（Phase 0 と同じコード）。
 - **残る差は消せなかった。** 索引の作り直し1回は Phase 0 の 0.45ms に対し

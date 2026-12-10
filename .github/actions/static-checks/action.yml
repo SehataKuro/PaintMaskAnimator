@@ -8,7 +8,7 @@ runs:
   steps:
     - name: Lint (ruff)
       shell: bash
-      run: ruff check paintmaskanimator tests scripts
+      run: ruff check legacy/qt scripts
 
     - name: Type check (pyright)
       shell: bash

@@ -4,8 +4,8 @@
 (PySide6) と将来の iPad版フォーク (Swift + Rust) は、この仕様に従います。
 実装を変えるときは、この仕様も更新してください。
 
-参照実装は [`project_io.py`](paintmaskanimator/project_io.py) の `load_project` /
-`write_project_snapshot` と [`project_v2.py`](paintmaskanimator/project_v2.py) の
+参照実装は [`project_io.py`](legacy/qt/paintmaskanimator/project_io.py) の `load_project` /
+`write_project_snapshot` と [`project_v2.py`](legacy/qt/paintmaskanimator/project_v2.py) の
 `build_payload` / `decode_payload`。UI状態の生成は `main_window.build_project_metadata`、
 復元は `main_window_project_io.prepare_ui_state` が担当します。
 
@@ -275,7 +275,7 @@ v1でもmask_format=2があります。移行の参照は `imaging.white_to_tran
 
 ## 7. 相互運用テスト（将来フォークの受け入れ基準）
 
-1. `tests/fixtures/projects/v1/` と `v2/` の固定ファイルを両版で読み、expectedの
+1. `fixtures/projects/v1/` と `v2/` の固定ファイルを両版で読み、expectedの
    独立した意味JSONと正規画素hashへ一致させます。生成・hash規約は同フォルダREADMEを参照。
    format_versionの1/2とmask_formatの1/2を別々に試験します。
 2. v2 goldenのbasic-bank-sheet / pending-compat / paper-draft / tween-initial-displayで、

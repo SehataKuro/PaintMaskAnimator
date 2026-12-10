@@ -4,7 +4,7 @@ The mark (three petals in a grey ring) is cropped from the logo -- the same
 rows site/logo-anim.js uses (``MARK_SRC``) -- centred on a transparent square
 with a little margin, and written as:
 
-- ``paintmaskanimator/assets/app_icon.png``  window / Dock icon at runtime
+- ``legacy/qt/paintmaskanimator/assets/app_icon.png``  window / Dock icon at runtime
 - ``packaging/app.ico``                      Windows exe and installer
 - ``packaging/app.icns``                     macOS .app bundle
 
@@ -21,7 +21,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGO = ROOT / "docs" / "assets" / "logo.png"
-PNG_OUT = ROOT / "paintmaskanimator" / "assets" / "app_icon.png"
+PNG_OUT = ROOT / "legacy" / "qt" / "paintmaskanimator" / "assets" / "app_icon.png"
 ICO_OUT = ROOT / "packaging" / "app.ico"
 ICNS_OUT = ROOT / "packaging" / "app.icns"
 

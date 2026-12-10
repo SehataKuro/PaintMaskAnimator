@@ -74,11 +74,11 @@
 macOS では Xcode のコマンドラインツール、Windows では Visual Studio の C++ ビルドツールも要ります。
 
 ```bash
-cd app
+cd desktop
 cargo run --release                 # 作品を開くときは cargo run --release -- 作品.pman
 ```
 
-画面の作りと、配布物の作り方は [`app/README.md`](app/README.md) にまとめています。
+画面の作りと、配布物の作り方は [`desktop/README.md`](desktop/README.md) にまとめています。
 CLIP の読み込みで扱える範囲は [CLIP読み込み](docs/clip-import.md) を参照してください。
 
 自動塗りの処理と速度の計測方法は、[自動塗りの処理と計測](docs/auto-paint-performance.md)を
@@ -91,7 +91,7 @@ CLIP の読み込みで扱える範囲は [CLIP読み込み](docs/clip-import.md
 
 0.8.x では、アクションパネルに Python スクリプトでボタンを足せました。書き方は
 [`docs/actions.md`](docs/actions.md) と
-[`examples/actions/hello_status.py`](examples/actions/hello_status.py) に残してあります。
+[`legacy/qt/examples/actions/hello_status.py`](legacy/qt/examples/actions/hello_status.py) に残してあります。
 
 ## 開発に参加する
 
@@ -107,13 +107,14 @@ CLIP の読み込みで扱える範囲は [CLIP読み込み](docs/clip-import.md
 
 | フォルダー | 中身 |
 | --- | --- |
-| [`app/`](app/) | 0.9.0 からのアプリ（Tauri）。`src/` が Rust、`ui/` が画面の HTML / JavaScript |
-| [`native/core/`](native/core/) | 計算とデータ（`pma-core`）。Python・画面に依存しない Rust のクレート |
-| [`native/`](native/) | `pma-core` を Python から呼ぶ入口（`pma_native`）。Qt 版とテストが使う |
-| [`paintmaskanimator/`](paintmaskanimator/) | 0.8.x までの Qt（PySide6）版。0.9.0 の振る舞いを比べる基準として残している |
-| [`tests/`](tests/) | Python のテスト。Qt 版のテストと、Rust と Qt 版の結果の比べ合わせ |
+| [`desktop/`](desktop/) | 0.9.0 からのアプリ（Tauri）。`src/` が Rust、`ui/` が画面の HTML / JavaScript |
+| [`crates/`](crates/) | Rust のクレート。計算とデータの `pma-core`、ファイルの読み書きの `pma-io`、CLIP 読み込みの `pma-clip-import`、それらを Python から呼ぶ入口の `pma-native` |
+| [`legacy/qt/`](legacy/qt/) | 0.8.x までの Qt（PySide6）版とそのテスト。0.9.0 の振る舞いを比べる基準として残している |
+| [`fixtures/`](fixtures/) | Rust と Python のテストが共に使う作品ファイル |
+| [`packaging/`](packaging/) | インストーラーと dmg を作るための設定 |
+| [`site/`](site/)・[`site-feature-map/`](site-feature-map/) | 公式サイトと、機能検証マップ |
 
-Rust を変えたら、変えたクレートのフォルダー（`app/` か `native/`）で次を通してください。CI と同じ内容です（`native/` では clippy と test に `--all-features` を付けます）。
+Rust を変えたら、`desktop/` か `crates/` で次を通してください。CI と同じ内容です（`crates/` では clippy と test に `--workspace --all-features` を付けます）。
 
 ```bash
 cargo fmt --all --check
@@ -174,7 +175,7 @@ PaintMaskAnimator は、[小嶋慶祐](https://x.com/kkeisuke220)が v0.5 まで
 - 商標の使用は許諾していません（第6条）。「PaintMaskAnimator」と「PMAn」は、
   派生物の名称には使わないでください。
 - 0.9.0 からの配布物に入っている第三者の部品（Rust のクレート、dockview など）のライセンスは
-  [`app/THIRD_PARTY_LICENSES.md`](app/THIRD_PARTY_LICENSES.md) にまとめています（配布物にも
+  [`desktop/THIRD_PARTY_LICENSES.md`](desktop/THIRD_PARTY_LICENSES.md) にまとめています（配布物にも
   入っています）。一部のクレートは MPL-2.0 です。0.8.x まで（PySide6 などを同梱）の表記は
   [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) にあります。
 - 貢献は Apache License 2.0 の条件で提供されたものとみなします（第5条）。

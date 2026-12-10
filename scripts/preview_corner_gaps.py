@@ -7,13 +7,13 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "legacy" / "qt"))
 
 from paintmaskanimator import bucket_fill  # noqa: E402
 
 
 def main():
-    cases = runpy.run_path(str(ROOT / "tests/test_bucket_corner_gaps.py"))["CASES"]
+    cases = runpy.run_path(str(ROOT / "legacy/qt/tests/test_bucket_corner_gaps.py"))["CASES"]
     output = ROOT / "build_verify/corner_gaps"
     output.mkdir(parents=True, exist_ok=True)
     font = ImageFont.truetype("C:/Windows/Fonts/arial.ttf", 19)

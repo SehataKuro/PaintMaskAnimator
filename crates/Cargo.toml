@@ -1,0 +1,9 @@
+# Rust のクレートのワークスペース。デスクトップのアプリ（desktop/）は別のワークスペースで、
+# ここのクレートを path で使う。
+[workspace]
+members = ["pma-core", "pma-io", "pma-clip-import", "pma-native"]
+resolver = "2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

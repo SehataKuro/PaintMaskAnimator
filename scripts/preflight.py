@@ -26,7 +26,7 @@ def _steps(args) -> list[tuple[str, list[str]]]:
     py = sys.executable
     version = [args.release] if args.release else []
     steps = [
-        ("ruff", [py, "-m", "ruff", "check", "paintmaskanimator", "tests", "scripts"]),
+        ("ruff", [py, "-m", "ruff", "check", "legacy/qt", "scripts"]),
         ("version", [py, "scripts/check_version.py", *version]),
         ("pyright", [py, "-m", "pyright"]),
         ("translations", [py, "scripts/update_translations.py", "--check"]),

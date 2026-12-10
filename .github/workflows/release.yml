@@ -23,7 +23,7 @@ concurrency:
 
 # Two apps share this workflow until the switch. A tag below v0.9.0 builds the
 # Qt app (PyInstaller, the jobs without a prefix); v0.9.0 and later build the
-# Tauri app (app/, the tauri-* jobs). Both produce the same asset names
+# Tauri app (desktop/, the tauri-* jobs). Both produce the same asset names
 # (PaintMaskAnimator-Setup-<v>.exe, PaintMaskAnimator-<v>-macOS.dmg), which is
 # what the in-app updaters of both apps pick from the latest release.
 jobs:
@@ -89,7 +89,7 @@ jobs:
         run: python scripts/run_tests.py -q
 
       - name: Build exe (PyInstaller)
-        run: pyinstaller packaging/PaintMaskAnimator.spec --noconfirm
+        run: pyinstaller legacy/qt/PaintMaskAnimator.spec --noconfirm
 
       # エクスプローラーで .pman のアイコンを保存時のサムネイルにする部品。
       # installer.iss が {app} に入れて登録する。
@@ -146,7 +146,7 @@ jobs:
         run: python scripts/run_tests.py -q
 
       - name: Build app (PyInstaller)
-        run: pyinstaller packaging/PaintMaskAnimator.spec --noconfirm
+        run: pyinstaller legacy/qt/PaintMaskAnimator.spec --noconfirm
 
       - name: Build DMG
         shell: bash
@@ -196,19 +196,19 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: app
+          workspaces: desktop
           shared-key: app-windows-latest
 
       - name: Run tests
-        working-directory: app
+        working-directory: desktop
         run: cargo test --locked
 
-      # app/THIRD_PARTY_LICENSES.md goes into the installer; it must match Cargo.lock.
+      # desktop/THIRD_PARTY_LICENSES.md goes into the installer; it must match Cargo.lock.
       - name: Check third-party licence notice
         run: python scripts/generate_third_party_licenses.py --check
 
       - name: Build app (tauri build)
-        working-directory: app
+        working-directory: desktop
         shell: bash
         run: npx --yes "@tauri-apps/cli@$TAURI_CLI_VERSION" build --no-bundle -- --locked
 
@@ -220,7 +220,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist/PaintMaskAnimator
-          cp app/target/release/PaintMaskAnimator.exe dist/PaintMaskAnimator/
+          cp desktop/target/release/PaintMaskAnimator.exe dist/PaintMaskAnimator/
           cp LICENSE NOTICE dist/PaintMaskAnimator/
 
       # Microsoft's evergreen bootstrapper; the installer runs it only where
@@ -273,11 +273,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: app
+          workspaces: desktop
           shared-key: app-macos-latest
 
       - name: Run tests
-        working-directory: app
+        working-directory: desktop
         run: cargo test --locked
 
       - name: Build app and DMG
