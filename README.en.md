@@ -10,8 +10,8 @@ English | [日本語](README.md)
 
 [![CI](https://github.com/SehataKuro/PaintMaskAnimator/actions/workflows/ci.yml/badge.svg)](https://github.com/SehataKuro/PaintMaskAnimator/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/badge/release-v0.9.0-blue)](https://github.com/SehataKuro/PaintMaskAnimator/releases)
-[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![PySide6](https://img.shields.io/badge/PySide6-6.5%2B-41CD52?logo=qt&logoColor=white)](https://doc.qt.io/qtforpython/)
+[![Rust](https://img.shields.io/badge/Rust-1.92-000000?logo=rust&logoColor=white)](rust-toolchain.toml)
+[![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey)](https://github.com/SehataKuro/PaintMaskAnimator/releases)
 [![Coverage](https://img.shields.io/badge/coverage-report-brightgreen)](https://sehatakuro.github.io/PaintMaskAnimator/coverage/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
@@ -41,13 +41,13 @@ updates; if you use one of these versions, reinstall once from Releases.
   replace, merge and reduce colours
 - Colour charts (`.pmag`) that record parent/child colour relationships and
   apply them to the current image
-- Import: images and sequences, PSD, CLIP STUDIO animations (`.clip`), time
+- Import: images and sequences, CLIP STUDIO animations (`.clip`), time
   sheets (XDTS / TDTS), pasted time remaps
 - Export: PNG / TGA sequences + CSV, PSD, MP4, XDTS, cut folders (cell images
-  and the time sheet in one folder structure)
+  and the time sheet in one folder structure). MP4 uses an ffmpeg you install
+  yourself (next to the app or on the PATH)
 - Autosave with crash recovery, customisable panel layout, light / dark themes
 - Japanese and English UI (**Edit › Preferences… › General**, or the app menu on macOS; follows the OS by default)
-- Custom actions written in Python (see below; up to 0.8.x)
 
 The project file format (`.pman`) is documented in [`FORMAT.md`](FORMAT.md)
 (Japanese).
@@ -57,45 +57,42 @@ from CLIP as initial state…**. Animation folder names and cel numbers determin
 the matches, including archived cels. Current drawings and timing are preserved;
 line art must have the same image dimensions. The import is one Undo step.
 
+## Moving from 0.8.x
+
+From 0.9.0 the application is built with [Tauri](https://tauri.app/) (Rust and
+HTML / JavaScript) instead of Qt (Python). Python is no longer shipped.
+
+- On first launch, your 0.8.x settings (shortcuts, workspaces, pressure, …) are
+  copied over.
+- `.pman` files open as they are.
+- PSD import and Python actions (below) are not available in 0.9.0.
+
 ## Running from source
 
-Requires Python 3.10 or later.
+Python is not needed to run the application. Install Rust with
+[rustup](https://rustup.rs/); the version is pinned in
+[`rust-toolchain.toml`](rust-toolchain.toml) and rustup picks it up
+automatically. On macOS you also need the Xcode command line tools, and on
+Windows the Visual Studio C++ build tools.
 
 ```bash
-pip install -r requirements.txt
-python PaintMaskAnimator.py        # or: python -m paintmaskanimator
+cd app
+cargo run --release                 # to open a project: cargo run --release -- project.pman
 ```
 
-PySide6, PySide6-QtAds and numpy are required. Installing Pillow and psd-tools
-enables PSD import/export and other optional features.
-
-Running from source requires the Rust extension: install a Rust toolchain and
-run `pip install ./native`. Packaged releases include it. See
+How the application is put together and how the installers are built is
+described in [`app/README.md`](app/README.md) (Japanese). See
 [CLIP import](docs/clip-import.md) for supported formats and limitations.
 
 ## Python actions
 
-> This is how it works up to 0.8.x (the Qt version). From 0.9.0 Python is no longer
-> shipped, so custom actions can't be used; the action panel shows only the two
-> built-in actions.
+This is how it works up to 0.8.x (the Qt version). From 0.9.0 Python is no longer
+shipped, so custom actions can't be used; the action panel shows only the two
+built-in actions.
 
-The action panel can be extended with Python scripts. Open the in-app editor from
-**☰ › Edit the script** at the left end of the panel's tab.
-
-```python
-def register_actions(panel, window):
-    panel.add_action(
-        "my.unique.action",
-        "My Action",
-        lambda: window.status_bar.showMessage("Done", 3000),
-        tooltip="Optional help text",
-    )
-```
-
-See [`docs/actions.md`](docs/actions.md) for the API reference and the built-in
-actions, and [`examples/actions/hello_status.py`](examples/actions/hello_status.py)
-for a sample. Actions run as regular Python code, so only install them from
-sources you trust.
+In 0.8.x, buttons could be added to the action panel with Python scripts. The
+reference is kept in [`docs/actions.md`](docs/actions.md), with a sample in
+[`examples/actions/hello_status.py`](examples/actions/hello_status.py).
 
 ## Contributing
 
@@ -110,22 +107,26 @@ pull request -- for that, read the totals in the run's job summary or download
 the `feature-map-<sha>` artifact. Developer links are collected on the
 website's [developer page](https://sehatakuro.github.io/PaintMaskAnimator/develop.html) (Japanese).
 
+| Folder | Contents |
+| --- | --- |
+| [`app/`](app/) | The application from 0.9.0 (Tauri): Rust in `src/`, the HTML / JavaScript UI in `ui/` |
+| [`native/core/`](native/core/) | Computation and data (`pma-core`), a Rust crate with no Python or UI dependency |
+| [`native/`](native/) | The Python entry point to `pma-core` (`pma_native`), used by the Qt version and the tests |
+| [`paintmaskanimator/`](paintmaskanimator/) | The Qt (PySide6) version up to 0.8.x, kept as the reference that 0.9.0's behaviour is compared against |
+| [`tests/`](tests/) | Python tests: the Qt version's own, and comparisons of Rust results with the Qt version |
+
+After changing Rust code, run the following in the crate's folder (`app/` or
+`native/`); CI runs the same (in `native/`, add `--all-features` to clippy and test).
+
 ```bash
-pip install -e ".[dev,full]"
-python scripts/preflight.py
+cargo fmt --all --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
-The application is the Python package under [`paintmaskanimator/`](paintmaskanimator/);
-`PaintMaskAnimator.py` at the repository root is a thin launcher.
-
-| Module | Role |
-| --- | --- |
-| `document.py` | Project state model (frames / layers / cursor) |
-| `imaging.py`, `geometry.py`, `colors.py`, `color_ops.py` | Qt-independent algorithms |
-| `project_io.py` | Saving and loading project files |
-| `canvas.py`, `timeline.py`, `toolpanel.py`, `main_window.py`, … | UI (PySide6 widgets) |
-| `main_window_<topic>.py` | Per-feature controllers (`window.export`, …) |
-| `i18n.py` | Translation loading and `tr()` |
+The full pre-submit check (`scripts/preflight.py`) also runs the comparisons
+with the Qt version, so it needs a Python development environment. See
+[`CONTRIBUTING.md`](CONTRIBUTING.md) (Japanese) for the setup.
 
 ### Updating the structure graph
 
@@ -167,8 +168,10 @@ attribution.
   yours; the license does not extend to your output.
 - No trademark rights are granted (section 6). Please do not use the names
   "PaintMaskAnimator" or "PMAn" for derivative works.
-- PySide6 (LGPLv3), Qt Advanced Docking System (LGPL-2.1) and others are bundled.
-  Before changing how the application is packaged, read the "LGPL compliance"
-  section of [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
+- The third-party components shipped from 0.9.0 (Rust crates, dockview, …) and
+  their licences are listed in [`app/THIRD_PARTY_LICENSES.md`](app/THIRD_PARTY_LICENSES.md),
+  which is also included in the installers. A few crates are under MPL-2.0. The
+  notices for 0.8.x and earlier (which bundled PySide6 and others) are in
+  [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
 - Contributions are taken to be offered under the Apache License 2.0
   (section 5); no separate CLA is required.
