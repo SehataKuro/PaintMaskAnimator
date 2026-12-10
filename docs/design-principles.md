@@ -66,8 +66,8 @@ PaintMaskAnimator は、将来的に Rust へ置き換えていく方針です�
 
 Rust の部品は、Python・Qt に依存しないクレート **`pma-core`**（`crates/pma-core`）に
 まとめます。`crates/pma-native/`（`pma_native`）は、それを Python から呼ぶための薄い入口だけに
-します。`pma-core` は今の PC 版だけでなく、将来の画面（Tauri など）と iPad 版
-（[`FORMAT.md`](../FORMAT.md) の Swift + Rust フォーク）が共通で使う中身です。
+します。`pma-core` は Tauri の画面と、将来の iPad 版が共通で使う中身です
+（iPad の画面の進め方は「[0.9.0 で Tauri に移る](#090-で-tauri-に移る2026-11-28)」の終わり）。
 作業の手順は [#96](https://github.com/SehataKuro/PaintMaskAnimator/issues/96) にまとめています。
 シーク・表示切り替えの実装と計測は [display-performance.md](display-performance.md) に記録します。
 
