@@ -210,7 +210,12 @@ export async function initShell({ invoke, listen, hooks, startup }) {
     return ok && openPath(path);
   }
 
+  // メニュー・最近使ったファイルから開くときと新規作成（Qt はどちらも尋ねずに捨てていた）。
+  const confirmOpen = () =>
+    confirmUnsaved(tr("プロジェクトを開く"), tr("現在のキャンバスを保存してから、別のプロジェクトを開きますか？"));
+
   async function newDocument() {
+    if (!(await confirmUnsaved(tr("新規作成"), tr("現在のキャンバスを保存してから、新しいキャンバスを作りますか？")))) return;
     const papers = await invoke("papers_list").catch(() => []);
     prefs = await invoke("prefs_get");
     const values = await newDocumentDialog({
@@ -231,12 +236,14 @@ export async function initShell({ invoke, listen, hooks, startup }) {
   }
 
   async function openRecent(index) {
+    let path;
     try {
-      const path = await invoke("recent_path", { index });
-      await openPath(path);
-    } catch (path) {
-      if (path) await message(tr("最近使用したファイル"), tr("ファイルが見つかりませんでした。一覧から外します。\n\n{path}", { path }));
+      path = await invoke("recent_path", { index });
+    } catch (missing) {
+      if (missing) await message(tr("最近使用したファイル"), tr("ファイルが見つかりませんでした。一覧から外します。\n\n{path}", { path: missing }));
+      return;
     }
+    if (await confirmOpen()) await openPath(path);
   }
 
   // ---- ワークスペース（Qt の WorkspaceController） ----
@@ -502,7 +509,7 @@ export async function initShell({ invoke, listen, hooks, startup }) {
         return newDocument();
       case "a_open_project": {
         const path = await invoke("pick_open_path", { title: tr("プロジェクトを開く"), filter: "PaintMaskAnimator Project" });
-        if (path) await openPath(path);
+        if (path && (await confirmOpen())) await openPath(path);
         return;
       }
       case "a_save_project":
