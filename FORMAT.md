@@ -1,7 +1,11 @@
 # PaintMaskAnimator プロジェクトフォーマット仕様 (`.pman`)
 
-このドキュメントは `.pman` プロジェクトファイルの**唯一の正**です。PC版
-(PySide6) と将来の iPad版フォーク (Swift + Rust) は、この仕様に従います。
+このドキュメントは `.pman` プロジェクトファイルの**唯一の正**です。0.8.x までの
+Qt (PySide6) 版、0.9.0 からの Tauri 版（読み書きは Rust の
+[`crates/pma-core/src/project`](crates/pma-core/src/project/)）、将来の iPad 版は、
+この仕様に従います。iPad 版は `pma-core` を共通で使い、画面はまず Tauri の画面を
+持っていけるかを確かめ、足りなければ SwiftUI で作ります
+（[設計方針](docs/design-principles.md)）。
 実装を変えるときは、この仕様も更新してください。
 
 参照実装は [`project_io.py`](legacy/qt/paintmaskanimator/project_io.py) の `load_project` /
@@ -273,7 +277,7 @@ v1でもmask_format=2があります。移行の参照は `imaging.white_to_tran
 表示状態は任意で、欠落時は現UIの既定値を使います。UI openで筆圧・timeline_modeを
 ファイルどおりに戻さない点は§2のとおりです。
 
-## 7. 相互運用テスト（将来フォークの受け入れ基準）
+## 7. 相互運用テスト（別の実装の受け入れ基準）
 
 1. `fixtures/projects/v1/` と `v2/` の固定ファイルを両版で読み、expectedの
    独立した意味JSONと正規画素hashへ一致させます。生成・hash規約は同フォルダREADMEを参照。
@@ -290,7 +294,7 @@ v1でもmask_format=2があります。移行の参照は `imaging.white_to_tran
 5. 暗号化・重複ZIP名/JSONキー・危険パス・不正構造/番号参照・非有限数・上限超過を拒否し、
    未対応format_versionをPNG前に拒否します。thumbnailの先頭STORED/bit3=0も確認します。
 
-実機相互運用はフォーク実装時に検証します。PC側の意味往復試験はtestsに置き、
+iPad 版など別の実装を作るときは、その実機でもこの相互運用を確かめます。PC側の意味往復試験はtestsに置き、
 通常pytestではgoldenを再生成しません。
 
 ## 付録A. v1（読み込み互換のため）
