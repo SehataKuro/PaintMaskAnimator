@@ -560,5 +560,7 @@
   "上の欄の名前": "Header names",
   "空にすると、その名前は書きません。": "Leave a name empty to print nothing there.",
   "TGAを保存できませんでした。": "Could not save the TGA.",
-  "この名前の規則にはリテイクの部品が無いので、リテイク記号は付きません。": "This naming rule has no retake part, so the retake mark is not added."
+  "この名前の規則にはリテイクの部品が無いので、リテイク記号は付きません。": "This naming rule has no retake part, so the retake mark is not added.",
+  "現在のキャンバスを保存してから、新しいキャンバスを作りますか？": "Save the current canvas before creating a new one?",
+  "現在のキャンバスを保存してから、別のプロジェクトを開きますか？": "Save the current canvas before opening another project?"
 }
