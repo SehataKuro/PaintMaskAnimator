@@ -45,9 +45,17 @@ async function report(detail, stack) {
   show(path, detail);
 }
 
+// ResizeObserver が「1 回の描画で知らせきれなかった」と出す警告。例外ではなく（e.error が
+// 無い）、残りは次の描画で知らせられるので害はない。WebKit・Chromium とも error の事件で
+// 出すので、拾うと crash.log に残り、エラーの知らせまで出ていた。
+function isBenign(e) {
+  return !e.error && /^ResizeObserver loop/.test(String(e.message ?? ""));
+}
+
 /// 起動のいちばん初めに 1 度呼ぶ。
 export function installErrorReporting() {
   window.addEventListener("error", (e) => {
+    if (isBenign(e)) return;
     const detail = e.error?.message ?? String(e.message ?? e);
     report(detail, e.error?.stack ?? `${e.filename}:${e.lineno}:${e.colno}`);
   });
