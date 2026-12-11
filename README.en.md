@@ -9,7 +9,7 @@ English | [日本語](README.md)
 **[Website](https://sehatakuro.github.io/PaintMaskAnimator/)** (Japanese) — downloads, release notes, past versions and help
 
 [![CI](https://github.com/SehataKuro/PaintMaskAnimator/actions/workflows/ci.yml/badge.svg)](https://github.com/SehataKuro/PaintMaskAnimator/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v0.9.0-blue)](https://github.com/SehataKuro/PaintMaskAnimator/releases)
+[![Release](https://img.shields.io/badge/release-v0.9.1-blue)](https://github.com/SehataKuro/PaintMaskAnimator/releases)
 [![Rust](https://img.shields.io/badge/Rust-1.92-000000?logo=rust&logoColor=white)](rust-toolchain.toml)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey)](https://github.com/SehataKuro/PaintMaskAnimator/releases)
