@@ -4,6 +4,8 @@ PaintMaskAnimator の主な変更点を記録します。
 
 ## [未リリース]
 
+## [0.9.1] - 2026-12-11
+
 - Tauri 版：保存した作品にサムネイル（`thumbnail.png`）が入っていなかったのを直した（#177）。
   Qt 版と同じく今のコマの絵を入れるので、Finder・エクスプローラーで絵が出る。
 - Tauri 版：ブラシの大きさ・筆圧などのツールの設定が、ほかの設定を保存したあと再起動すると
@@ -1325,6 +1327,7 @@ PaintMaskAnimator の主な変更点を記録します。
 - プロジェクトの保存・読込、画像処理、減色、オートセーブ、クラッシュ復元、アプリ内更新機能を追加。
 - Windows と macOS 向けの配布パッケージ、CI、自動テストを整備。
 
+[0.9.1]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.9.1
 [0.9.0]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.9.0
 [0.8.0]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.8.0
 [0.7.3]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.7.3
