@@ -746,12 +746,22 @@ pub fn plan_export(layout: &CutFolderLayout, values: &Values, cels: &[CelSource]
     let mut files: Vec<(String, CelSource)> = Vec::new();
     let mut folders: Vec<String> = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    // 変わったセルのある列（セルのフォルダーの名前にもリテイク記号を付ける）。
+    let retaken: std::collections::HashSet<&str> = cels
+        .iter()
+        .filter(|cel| cel.retake)
+        .map(|cel| cel.cell.as_str())
+        .collect();
     for cel in cels {
+        // リテイク記号は変わったセルのある列だけ（#120）。フォルダーとファイル名の両方に、
+        // 列の全部の絵で同じに付ける（同じフォルダーで連番が分かれないように）。
         let cel_values = Values {
             cell: Some(cel.cell.clone()),
             number: Some(cel.number),
-            // リテイク記号は変わったセルだけ（#120）。
-            retake: base.retake.clone().filter(|_| cel.retake),
+            retake: base
+                .retake
+                .clone()
+                .filter(|_| retaken.contains(cel.cell.as_str())),
             ..base.clone()
         };
         let directory = render(&layout.cell_folder, &cel_values);
@@ -974,7 +984,8 @@ pub fn cel_number(stem: &str) -> Option<i64> {
 pub fn column_from_stem(stem: &str) -> String {
     let stem = super::cut_folder_rules::split_retake(stem, true).0;
     let head = last_digit_run(stem).map_or(stem, |(start, _)| &stem[..start]);
-    py::rstrip_chars(head, "_- .").to_string()
+    // 番号の前のリテイク記号（`A_r1_0001`）も除く。
+    super::cut_folder_rules::column_of_folder(py::rstrip_chars(head, "_- .")).to_string()
 }
 
 /// `Path(name).suffix`。
@@ -1064,7 +1075,8 @@ const IMAGE_SUFFIXES: [&str; 2] = [".png", ".tga"];
 
 /// カットフォルダーのタイムシートとセル画像を一覧から探す（`scan_cut_folder`）。
 ///
-/// セルは直下のフォルダー（列ごと）と、直下に置かれた画像から読む。列はフォルダー名、
+/// セルは直下のフォルダー（列ごと）と、直下に置かれた画像から読む。列はフォルダー名
+/// （末尾の `_r1` のようなリテイク記号を除く）、
 /// セル番号はファイル名の最後の数字。タイムシートは直下と1段下を探す。
 /// `_` か `.` で始まるフォルダーの画像は読まない（`_ts`・`_pool`）。
 pub fn scan_cut_folder(entries: &[ListedEntry]) -> CutFolderContents {
@@ -1089,6 +1101,8 @@ pub fn scan_cut_folder(entries: &[ListedEntry]) -> CutFolderContents {
             continue;
         }
         let skipped = entry.name.starts_with('_') || entry.name.starts_with('.');
+        // リテイクで名前に記号を付けた列のフォルダー（`A_r1`）も、同じ列（`A`）として読む。
+        let column = super::cut_folder_rules::column_of_folder(&entry.name);
         let mut children: Vec<&ListedEntry> = entry.children.iter().collect();
         children.sort_by_key(|child| py::casefold(&child.name));
         for child in children {
@@ -1100,7 +1114,7 @@ pub fn scan_cut_folder(entries: &[ListedEntry]) -> CutFolderContents {
             if SHEET_SUFFIXES.contains(&suffix.as_str()) {
                 contents.timesheets.push(path);
             } else if IMAGE_SUFFIXES.contains(&suffix.as_str()) && !skipped {
-                contents.add(&entry.name, path, &child.name);
+                contents.add(column, path, &child.name);
             }
         }
     }

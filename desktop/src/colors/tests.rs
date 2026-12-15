@@ -138,10 +138,11 @@ fn merge_into_focus_rewrites_pixels_and_undo_restores_rows() {
         ctrl: true,
     })
     .unwrap();
+    // 行のクリックは選択も変えるので、統合の先（フォーカス）は Ctrl＋クリックで足した色。
     s.palette_op(PaletteOp::Click {
         rgb: rgb3(a),
         shift: false,
-        ctrl: false,
+        ctrl: true,
     })
     .unwrap();
     assert!(s.palette_view().can_merge);

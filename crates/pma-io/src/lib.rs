@@ -5,6 +5,7 @@
 //! では改行を CRLF にする。TS.csv は Python も改行を変えない（`newline=""`）。
 //! 上書きの確認など画面の判断は呼び出し側が行う（[`target_state`] で状態を調べる）。
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -117,6 +118,29 @@ fn ensure_folder(path: &Path) -> Result<(), WriteError> {
     create_dirs(path)
 }
 
+/// 読み込んだカットフォルダーから、そのまま写すもの（触っていないセル・ファイル）。
+///
+/// 写したファイルは中身も更新日時も元のまま（どのファイルを直したかを更新日時で見分けられる）。
+/// パスはカットフォルダーからの相対（`/` 区切り）。
+#[derive(Clone, Debug, Default)]
+pub struct Reuse {
+    /// 読み込んだカットフォルダー。
+    pub root: PathBuf,
+    /// （書き出しのパス, 元のパス）：変わっていないセルの画像。
+    pub files: Vec<(String, String)>,
+    /// タイミングが変わっていなければ、元のタイムシート（書き出しのタイムシートの場所へ写す）。
+    pub timesheet: Option<String>,
+    /// 書き出しが置き換える元のファイル（セルの画像・タイムシート）。ほかのファイルは
+    /// 同じ場所へそのまま写す。
+    pub replaced: HashSet<String>,
+    /// （元のフォルダー, 書き出しのフォルダー）：名前が変わる列のフォルダー（`A` → `A_r1`）。
+    /// archive があれば元のフォルダーは中身ごとそこへ移す（`_old/A`）。無ければ中のほかの
+    /// ファイルを新しいフォルダーへ写す。
+    pub renamed: Vec<(String, String)>,
+    /// 名前が変わる列の元のフォルダーを置くフォルダー（`_old`）。
+    pub archive: Option<String>,
+}
+
 /// カットフォルダーの書き出しの入力。
 pub struct CutFolderWrite<'a> {
     /// 文書。
@@ -131,6 +155,10 @@ pub struct CutFolderWrite<'a> {
     pub playback_range_end: Option<i64>,
     /// PNG のセル画像に付ける色の印（TGA には付かない）。
     pub color_tag: ColorTag,
+    /// 読み込んだカットフォルダーから写すもの。None ならすべて書く。
+    pub reuse: Option<&'a Reuse>,
+    /// リテイクの内容のメモ。None か記号が空なら書かない。
+    pub retake_note: Option<export::RetakeNote<'a>>,
 }
 
 /// カットフォルダーを parent の下に書き出し、カットフォルダーのパスを返す
@@ -147,19 +175,178 @@ pub fn write_cut_folder(
     for folder in &plan.folders {
         create_dirs(&target.join(folder))?;
     }
+    let reuse = job.reuse.filter(|r| r.root.is_dir());
+    let kept: std::collections::HashMap<&str, &str> = reuse
+        .map(|r| {
+            r.files
+                .iter()
+                .map(|(to, from)| (to.as_str(), from.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
     write_batched(&plan.files, progress, |(relative, cel)| {
+        if let (Some(reuse), Some(from)) = (reuse, kept.get(relative.as_str())) {
+            let source = reuse.root.join(from);
+            if source.is_file() {
+                return copy_keeping_time(&source, &target.join(relative));
+            }
+        }
         let data = export::encode_cel(job.document, cel, job.image_format, job.color_tag)?;
         write(&target.join(relative), &data)
     })?;
+    let mut written: HashSet<String> = plan.files.iter().map(|(p, _)| p.clone()).collect();
     if let Some((path, text)) =
         export::cut_folder_sheet(job.document, plan, job.playback_range_end)?
     {
-        write(&target.join(path), &text_bytes(&text))?;
+        let original = reuse.and_then(|r| {
+            let from = r.timesheet.as_deref()?;
+            Some(r.root.join(from)).filter(|p| p.is_file())
+        });
+        match original {
+            Some(from) => copy_keeping_time(&from, &target.join(&path))?,
+            None => write_keeping(reuse, &path, &target, &text_bytes(&text))?,
+        }
+        written.insert(path);
     }
     if let Some((path, text)) = export::cut_folder_memo(plan, job.memo) {
-        write(&target.join(path), &text_bytes(&text))?;
+        write_keeping(reuse, &path, &target, &text_bytes(&text))?;
+        written.insert(path);
+    }
+    if let Some((path, text)) = job
+        .retake_note
+        .as_ref()
+        .and_then(|note| export::cut_folder_retake_note(plan, note))
+    {
+        write(&target.join(&path), &text_bytes(&text))?;
+        written.insert(path);
+    }
+    if let Some(reuse) = reuse {
+        copy_untouched(reuse, &target, &written)?;
     }
     Ok(target)
+}
+
+/// 同じファイルか（書き出し先が読み込んだフォルダーそのもののとき）。
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// from を to へ写し、更新日時を元のままにする。同じファイルなら何もしない。
+fn copy_keeping_time(from: &Path, to: &Path) -> Result<(), WriteError> {
+    if same_file(from, to) {
+        return Ok(());
+    }
+    fs::copy(from, to).map_err(io_error(to))?;
+    let meta = fs::metadata(from).map_err(io_error(from))?;
+    let mut times = fs::FileTimes::new();
+    if let Ok(modified) = meta.modified() {
+        times = times.set_modified(modified);
+    }
+    if let Ok(accessed) = meta.accessed() {
+        times = times.set_accessed(accessed);
+    }
+    fs::OpenOptions::new()
+        .write(true)
+        .open(to)
+        .and_then(|file| file.set_times(times))
+        .map_err(io_error(to))
+}
+
+/// data を target の relative に書く。読み込んだフォルダーの同じ場所に同じ中身のファイルが
+/// あれば、それを写す（更新日時を変えない）。
+fn write_keeping(
+    reuse: Option<&Reuse>,
+    relative: &str,
+    target: &Path,
+    data: &[u8],
+) -> Result<(), WriteError> {
+    let to = target.join(relative);
+    if let Some(reuse) = reuse {
+        let from = reuse.root.join(relative);
+        if fs::read(&from).is_ok_and(|old| old == data) {
+            return copy_keeping_time(&from, &to);
+        }
+    }
+    write(&to, data)
+}
+
+/// 読み込んだフォルダーの中のファイルを、相対パスで（`/` 区切り）全部。`.` で始まるものと、
+/// skip（書き出し先）の中は除く。
+fn walk(root: &Path, skip: &Path) -> io::Result<Vec<String>> {
+    let skip = fs::canonicalize(skip).ok();
+    let mut out = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), String::new())];
+    while let Some((dir, prefix)) = stack.pop() {
+        if skip.is_some() && fs::canonicalize(&dir).ok() == skip {
+            continue;
+        }
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            let relative = if prefix.is_empty() {
+                name
+            } else {
+                format!("{prefix}/{name}")
+            };
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push((path, relative));
+            } else if path.is_file() {
+                out.push(relative);
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// 書き出しが置き換えなかった元のファイル（_pool の中身・メモ・参考の画像など）を、同じ場所へ
+/// 中身も更新日時もそのまま写す。名前が変わる列の元のフォルダーは、archive があれば中身ごと
+/// そこへ（`_old/A`）、無ければ中のほかのファイルを新しいフォルダーへ。
+fn copy_untouched(
+    reuse: &Reuse,
+    target: &Path,
+    written: &HashSet<String>,
+) -> Result<(), WriteError> {
+    if same_file(&reuse.root, target) {
+        return Ok(());
+    }
+    let written: HashSet<String> = written.iter().map(|p| p.to_lowercase()).collect();
+    let replaced: HashSet<String> = reuse.replaced.iter().map(|p| p.to_lowercase()).collect();
+    for relative in walk(&reuse.root, target).map_err(io_error(&reuse.root))? {
+        let renamed = relative.split_once('/').and_then(|(head, rest)| {
+            reuse
+                .renamed
+                .iter()
+                .find(|(from, _)| from == head)
+                .map(|(_, to)| (to, rest))
+        });
+        let destination = match (renamed, &reuse.archive) {
+            // 前の版の列のフォルダーは、置き換えた絵も含めて中身ごと _old へ。
+            (Some(_), Some(archive)) => format!("{archive}/{relative}"),
+            _ if replaced.contains(&relative.to_lowercase()) => continue,
+            (Some((to, rest)), None) => format!("{to}/{rest}"),
+            (None, _) => relative.clone(),
+        };
+        if written.contains(&destination.to_lowercase()) {
+            continue;
+        }
+        let to = target.join(&destination);
+        if to.exists() {
+            continue;
+        }
+        if let Some(parent) = to.parent() {
+            create_dirs(parent)?;
+        }
+        copy_keeping_time(&reuse.root.join(&relative), &to)?;
+    }
+    Ok(())
 }
 
 /// 今のシートをタイムシートのファイルに書く（`ExportController.xdts_dialog`）。
@@ -400,6 +587,8 @@ mod tests {
             memo: "  memo  ",
             playback_range_end: None,
             color_tag: ColorTag::Untagged,
+            reuse: None,
+            retake_note: None,
         };
         let target = write_cut_folder(&root, &job, &mut |_, _| true).unwrap();
         assert_eq!(target, root.join("T_01_c002"));

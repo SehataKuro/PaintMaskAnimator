@@ -823,10 +823,13 @@ async function importClipInitialState() {
 // 【Group B】カットフォルダーを開く（ImportController.cut_folder・app/src/imports_layer.rs）
 // ---------------------------------------------------------------------------
 
-async function openCutFolder() {
+/// カットフォルダーを開く。path が無ければ窓で選ぶ（フォルダーを落としたときは path がある）。
+async function openCutFolder(path = null) {
   const title = tr("カットフォルダーを開く");
-  const picked = await invoke("import_pick", { kind: "line_art_folder", title });
-  const path = picked?.paths?.[0];
+  if (!path) {
+    const picked = await invoke("import_pick", { kind: "line_art_folder", title });
+    path = picked?.paths?.[0];
+  }
   if (!path) return;
   const event = await runJob(title, tr("カットフォルダーを読み込んでいます：{name}", { name: path.split(/[\\/]/).pop() }), () =>
     invoke("import_cut_folder", { path }),
@@ -935,12 +938,16 @@ async function openDroppedRemap(path) {
   await showPasteDialog(text);
 }
 
-/// 落としたファイルを振り分ける。キャンバスの上なら .pman → .clip → タイムシート → 画像、
-/// それ以外（窓・タイムライン）なら .pman → .xdts／.xtds → .clip（画像は受けない）。
+/// 落としたファイルを振り分ける。キャンバスの上なら .pman → フォルダー → .clip → タイムシート → 画像、
+/// それ以外（窓・タイムライン）なら .pman → フォルダー → .xdts／.xtds → .clip（画像は受けない）。
+/// フォルダーはどこに落としてもカットフォルダーとして開く（最初の1つ）。
 export async function handleDrop(paths, onCanvas) {
   const first = (list) => paths.find((p) => list.includes(suffix(p)));
   const project = first([".pman"]);
   if (project) return hooks.openProject?.(project);
+  for (const path of paths) {
+    if (await invoke("import_is_dir", { path }).catch(() => false)) return openCutFolder(path);
+  }
   if (onCanvas) {
     const clip = first([".clip"]);
     if (clip) return importClipPath(clip);
@@ -957,7 +964,7 @@ export async function handleDrop(paths, onCanvas) {
 }
 
 const ACTIONS = {
-  a_open_cut_folder: openCutFolder, // 【Group B】
+  a_open_cut_folder: () => openCutFolder(), // 【Group B】
   a_binarize_layer: binarizeLayer, // 【Group B】
   a_reconvert_layer: reconvertLayer, // 【Group B】
   a_import_clip: importClip,

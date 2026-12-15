@@ -130,17 +130,16 @@ pub const ACTIONS: &[Action] = &[
     a("a_save_project_as", "名前を付けて保存…", &["Ctrl+Shift+S"])
         .tab(FileEdit, "名前を付けて保存")
         .wired(),
-    a("a_save", "現在のコマをPNG書き出し…", &[])
-        .tab(FileEdit, "現在のコマをPNG書き出し")
+    // 書き出しの整理：PNG と TGA は1つにまとめ、保存の窓・確かめで形式を選ぶ。id は前の
+    // PNG のものを使い続ける（付けたショートカットが効き続ける）。
+    a("a_save", "今のコマを画像で書き出し…", &[])
+        .tab(FileEdit, "今のコマを画像で書き出し")
         .wired(),
-    a("a_save_tga", "現在のコマをTGA書き出し…", &[])
-        .tab(FileEdit, "現在のコマをTGA書き出し")
+    a("a_export_png_seq", "連番＋CSV書き出し…", &[])
+        .tab(FileEdit, "連番＋CSV書き出し")
         .wired(),
-    a("a_export_png_seq", "連番PNG＋CSV書き出し…", &[])
-        .tab(FileEdit, "連番PNG＋CSV書き出し")
-        .wired(),
-    a("a_export_tga_seq", "連番TGA＋CSV書き出し…", &[])
-        .tab(FileEdit, "連番TGA＋CSV書き出し")
+    a("a_copy_frame", "クリップボードにコピー", &[])
+        .tab(FileEdit, "クリップボードにコピー")
         .wired(),
     a("a_export_cut_folder", "カットフォルダーへ書き出し…", &[])
         .tab(FileEdit, "カットフォルダーへ書き出し")
@@ -185,6 +184,10 @@ pub const ACTIONS: &[Action] = &[
         .wired(),
     a("a_preview_map", "隣接色分けで表示", &[])
         .tab(FileEdit, "隣接色分けで表示")
+        .checkable()
+        .wired(),
+    a("a_smooth_display", "スムージング表示", &[])
+        .tab(FileEdit, "スムージング表示")
         .checkable()
         .wired(),
     a("a_exposure_toggle", "露光量の調整を切り替え", &[])
@@ -246,7 +249,6 @@ pub const ACTIONS: &[Action] = &[
     )
     .wired(),
     a("a_import_clip", "CLIP STUDIOアニメーションを読み込む…", &[]).wired(),
-    a("a_export_xdts", "XDTSタイムシートを書き出す…", &[]).wired(),
     a("a_export_psd", "PSDを書き出す…", &[]).wired(),
     a("a_binarize_layer", "2値化…", &[]).wired(), // 【Group B】
     a("a_reconvert_layer", "元のファイルから再変換…", &[]).wired(), // 【Group B】
@@ -332,9 +334,6 @@ pub const ACTIONS: &[Action] = &[
         .wired(),
     a("a_choose_background", "背景色の表示色を変更", &[])
         .tab(ToolCommand, "背景色の表示色を変更")
-        .wired(),
-    a("a_mainline_repaint", "MainLineRepaint", &[])
-        .tab(ToolCommand, "MainLineRepaint")
         .wired(),
     a("a_selection_transform", "選択範囲：自由変形", &["Ctrl+T"])
         .tab(ToolCommand, "選択範囲：自由変形")
@@ -592,7 +591,13 @@ mod tests {
         };
         let tools = std::fs::read_to_string(root.join("toolpanel.py")).unwrap_or_default();
         // Tauri 版で足した操作（Qt 版に無い）。
-        const TAURI_ONLY: &[&str] = &["a_toggle_erase"];
+        const TAURI_ONLY: &[&str] = &[
+            "a_toggle_erase",
+            "a_smooth_display",
+            "a_save",
+            "a_export_png_seq",
+            "a_copy_frame",
+        ];
         for action in ACTIONS {
             if TAURI_ONLY.contains(&action.id) {
                 continue;

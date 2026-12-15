@@ -49,6 +49,37 @@ struct ActiveStroke {
     label: String,
     /// 描画モード・描画範囲（draw_mode.rs）。何も当てないなら None。
     draw: Option<StrokeDraw>,
+    /// 主線だけを選んで消すときの、主線の下の塗り（[`Reveal`]）。
+    reveal: Option<Reveal>,
+}
+
+/// 使用色で主線の色だけを選んで消すと、消えた主線の画素に主線の下の塗り（彩色プレーン）が
+/// 出る。透明な穴にならない。
+struct Reveal {
+    /// 描き始めの絵。
+    base: RgbaImage,
+    /// 主線の下を埋めた絵（彩色プレーン）。
+    paint: RgbaImage,
+    /// 主線の色。
+    lines: Vec<[u8; 3]>,
+}
+
+impl Reveal {
+    /// 主線の画素のうち、消して透明になった所へ塗りを入れる。`pixels` は `rect` の RGBA。
+    fn apply(&self, pixels: &mut [u8], rect: Rect) -> Result<(), String> {
+        let base = self.base.copy_rgba_rect(rect).map_err(crate::i18n::err)?;
+        let paint = self.paint.copy_rgba_rect(rect).map_err(crate::i18n::err)?;
+        for ((px, old), under) in pixels
+            .chunks_exact_mut(4)
+            .zip(base.chunks_exact(4))
+            .zip(paint.chunks_exact(4))
+        {
+            if px[3] == 0 && old[3] > 0 && self.lines.contains(&[old[0], old[1], old[2]]) {
+                px.copy_from_slice(under);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// 線に当てる描画モード：描き始めの絵と、そこから決めた描画範囲。
@@ -74,13 +105,18 @@ impl StrokeDraw {
 
 fn stroke_pixels(
     draw: &Option<StrokeDraw>,
+    reveal: &Option<Reveal>,
     image: &RgbaImage,
     rect: Rect,
 ) -> Result<Vec<u8>, String> {
-    match draw {
-        Some(d) => d.pixels(image, rect),
-        None => image.copy_rgba_rect(rect).map_err(crate::i18n::err),
+    let mut pixels = match draw {
+        Some(d) => d.pixels(image, rect)?,
+        None => image.copy_rgba_rect(rect).map_err(crate::i18n::err)?,
+    };
+    if let Some(reveal) = reveal {
+        reveal.apply(&mut pixels, rect)?;
     }
+    Ok(pixels)
 }
 
 pub struct Session {
@@ -736,6 +772,33 @@ impl Session {
                 });
             }
         }
+        // 主線の色だけを選んで消すなら、消えた主線の下に塗りを出す。
+        let erasing = tool.eraser
+            || (tool.color.is_none()
+                && crate::draw_mode::effective_mode(&self.tools, "brush")
+                    == crate::draw_mode::ERASE);
+        let lines: Vec<[u8; 3]> = self
+            .colors
+            .palette
+            .line_colors()
+            .into_iter()
+            .map(|(r, g, b)| [r, g, b])
+            .collect();
+        let selected = self.colors.palette.selected();
+        let only_lines =
+            !selected.is_empty() && selected.iter().all(|&(r, g, b)| lines.contains(&[r, g, b]));
+        let reveal = if erasing && only_lines {
+            let paint = pma_core::image_ops::under_line::fill_under(&base, &lines, &lines, None)
+                .map_err(crate::i18n::err)?
+                .map_or_else(|| base.clone(), |edit| edit.image);
+            Some(Reveal {
+                base: base.clone(),
+                paint,
+                lines,
+            })
+        } else {
+            None
+        };
         // 描いているあいだは表示をその場で書き換えるので、控えた合成は使えなくなる。
         self.cache.clear();
         let (stroke, rects) =
@@ -749,6 +812,7 @@ impl Session {
             layer,
             label,
             draw,
+            reveal,
         });
         self.apply_stroke_rects(&rects)
     }
@@ -806,6 +870,7 @@ impl Session {
             layer,
             label,
             draw,
+            reveal,
             ..
         } = active;
         let p = self
@@ -819,7 +884,7 @@ impl Session {
             self.recompose()?;
             return Ok(Some(full_rect(&self.display)));
         };
-        let pixels = stroke_pixels(&draw, &result.image, undo.rect)?;
+        let pixels = stroke_pixels(&draw, &reveal, &result.image, undo.rect)?;
         p.document
             .write_drawing_patch_with_content(frame, layer, undo.rect, &pixels, true)
             .map_err(crate::i18n::err)?;
@@ -842,7 +907,7 @@ impl Session {
             let Some(rect) = clip(rect, &self.display) else {
                 continue;
             };
-            let pixels = stroke_pixels(&active.draw, active.stroke.image(), rect)?;
+            let pixels = stroke_pixels(&active.draw, &active.reveal, active.stroke.image(), rect)?;
             p.document
                 .write_drawing_patch_with_content(active.frame, active.layer, rect, &pixels, true)
                 .map_err(crate::i18n::err)?;
@@ -1101,6 +1166,65 @@ mod tests {
         s.stroke_begin(&tool(), pt(-500.0, -500.0)).unwrap();
         s.stroke_end(None).unwrap();
         assert_ne!(reference(&s, 2), number(2));
+    }
+
+    // 主線の色だけを選んで消すと、消えた主線の下に塗り（彩色プレーン）が出る。
+    #[test]
+    fn erasing_only_the_line_colour_reveals_the_paint_under_it() {
+        use crate::colors::PaletteOp;
+        let mut s = Session::empty(64, 64);
+        s.new_document(64, 64).unwrap();
+        let draw = |s: &mut Session, tool: StrokeTool, from: (f64, f64), to: (f64, f64)| {
+            s.stroke_begin(&tool, pt(from.0, from.1)).unwrap();
+            s.stroke_move(&[pt(to.0, to.1)]).unwrap();
+            s.stroke_end(None).unwrap();
+        };
+        let red = StrokeTool {
+            size: Some(30.0),
+            color: Some([255, 0, 0]),
+            ..tool()
+        };
+        draw(&mut s, red, (10.0, 32.0), (54.0, 32.0));
+        let black = StrokeTool {
+            size: Some(4.0),
+            ..tool()
+        };
+        draw(&mut s, black, (32.0, 22.0), (32.0, 42.0));
+        crate::colors::sync(&mut s);
+        s.palette_op(PaletteOp::SetSolid {
+            rgb: [0, 0, 0],
+            on: true,
+        })
+        .unwrap();
+        s.palette_op(PaletteOp::Click {
+            rgb: [0, 0, 0],
+            shift: false,
+            ctrl: false,
+        })
+        .unwrap();
+        crate::colors::sync(&mut s);
+        let eraser = StrokeTool {
+            size: Some(12.0),
+            color: None,
+            eraser: true,
+            ..tool()
+        };
+        draw(&mut s, eraser, (32.0, 20.0), (32.0, 44.0));
+        let doc = &s.project.as_ref().unwrap().document;
+        let (frame, layer) = current_index(doc);
+        let layers = compose::frame_layers(doc, frame).unwrap();
+        let image = layers[layer].as_ref().and_then(|l| l.image).unwrap();
+        let px = |x: usize, y: usize| {
+            let i = (y * 64 + x) * 4;
+            image.rgba()[i..i + 4].to_vec()
+        };
+        // 主線のあった所は赤い塗りになり、穴にも黒にもならない。まわりの赤は消えない。
+        assert_eq!(px(32, 32), vec![255, 0, 0, 255]);
+        assert_eq!(px(28, 32), vec![255, 0, 0, 255]);
+        assert!(!image
+            .rgba()
+            .chunks_exact(4)
+            .any(|p| p[3] > 0 && p[..3] == [0, 0, 0]));
     }
 
     #[test]

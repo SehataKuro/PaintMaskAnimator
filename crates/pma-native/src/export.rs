@@ -53,6 +53,7 @@ fn display_options(options: Option<&Bound<'_, PyDict>>) -> PyResult<DisplayOptio
         visible_colors: get(options, "visible_colors")?,
         color_remap: get(options, "color_remap")?.unwrap_or_default(),
         silhouette: get(options, "silhouette")?.unwrap_or(false),
+        ..DisplayOptions::default()
     })
 }
 
@@ -187,6 +188,9 @@ pub fn export_write_cut_folder(
         playback_range_end,
         // Qt 版は色の印を付けない（環境設定は Tauri の版だけ）。
         color_tag: ColorTag::Untagged,
+        // Qt 版は元のフォルダーから写さない（0.8.0 のまま）。
+        reuse: None,
+        retake_note: None,
     };
     py.detach(|| pma_io::write_cut_folder(&parent, &job, &mut |_, _| true))
         .map_err(write_error)

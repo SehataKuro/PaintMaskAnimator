@@ -870,8 +870,30 @@ export function createTimelinePanel({ invoke }) {
       ctx.fillText(isExpanded ? "▾" : "▸", CHEVRON_WIDTH / 2 + 2, mid);
       // 目（表示切替）
       drawEye(CHEVRON_WIDTH + (MARKER_WIDTH - CHEVRON_WIDTH) / 2, mid, layer.visible);
+      // 主線プレーン・彩色プレーンの表示（画面だけ）。見せているものは濃く、隠したものは
+      // 薄く斜線で出す。
+      for (const box of planeBoxes()) {
+        const on = box.plane === "line" ? layer.line_plane !== false : layer.paint_plane !== false;
+        const bh = Math.min(band - 6, 16);
+        roundRect(box.x0, mid - bh / 2, box.x1 - box.x0, bh, 3);
+        ctx.fillStyle = on ? alpha(C.text, 30) : "transparent";
+        ctx.fill();
+        ctx.strokeStyle = on ? C.text : C.muted;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.font = `600 10px ${FONT}`;
+        ctx.fillStyle = on ? C.text : C.muted;
+        ctx.textAlign = "center";
+        ctx.fillText(box.label, (box.x0 + box.x1) / 2, mid + 0.5);
+        if (!on) {
+          ctx.beginPath();
+          ctx.moveTo(box.x0 + 2, mid + bh / 2 - 2);
+          ctx.lineTo(box.x1 - 2, mid - bh / 2 + 2);
+          ctx.stroke();
+        }
+      }
       // 名前と下書きのバッジ。
-      let right = LAYER_WIDTH - 6;
+      let right = planeBoxes()[0].x0 - 4;
       if (layer.draft) {
         ctx.font = `600 10px ${FONT}`;
         const label = `✎ ${tr("下書き")}`;
@@ -899,6 +921,26 @@ export function createTimelinePanel({ invoke }) {
       const y = HEADER_HEIGHT + tops[drag.target] - scroll.scrollTop;
       ctx.fillStyle = C.accent;
       ctx.fillRect(0, y - 1, LAYER_WIDTH, 2);
+    }
+  }
+
+  // 行の右端の「主」「彩」（主線プレーン・彩色プレーン）の位置。
+  function planeBoxes() {
+    const size = 18;
+    const paint = LAYER_WIDTH - 6 - size;
+    const line = paint - 3 - size;
+    return [
+      { plane: "line", label: tr("主"), x0: line, x1: line + size, tip: tr("主線プレーン") },
+      { plane: "paint", label: tr("彩"), x0: paint, x1: paint + size, tip: tr("彩色プレーン") },
+    ];
+  }
+
+  async function togglePlane(layer, plane) {
+    try {
+      await invoke("view_toggle_plane", { layer, plane });
+      setView(await invoke("timeline_view"));
+    } catch (e) {
+      console.error(e);
     }
   }
 
@@ -1178,7 +1220,9 @@ export function createTimelinePanel({ invoke }) {
 
   scroll.addEventListener("dblclick", (e) => {
     const h = hit(e.clientX, e.clientY);
-    if (h.area === "layers" && h.x > MARKER_WIDTH && h.row >= 0) {
+    // 「主」「彩」のボタンは何度押しても名前の変更にしない（押すたびに切り替えるだけ）。
+    const onPlane = planeBoxes().some((b) => h.x >= b.x0 - 2 && h.x <= b.x1 + 2);
+    if (h.area === "layers" && h.x > MARKER_WIDTH && h.row >= 0 && !onPlane) {
       startRename(h.row);
     } else if (h.area === "cells" && h.row >= 0) {
       const span = spanAt(h.row, h.column);
@@ -1196,7 +1240,10 @@ export function createTimelinePanel({ invoke }) {
       else if (movable(h)) cursor = e.altKey ? "copy" : "grab";
     }
     scroll.style.cursor = cursor;
-    const tip = h.area === "cells" ? tooltip(h) : h.area === "layers" ? tr("左端の＞でサムネイルを開閉、目のアイコンで表示／非表示を切替、ダブルクリックでレイヤー名を変更。") : "";
+    const plane = h.area === "layers" && h.row >= 0 ? planeBoxes().find((b) => h.x >= b.x0 && h.x <= b.x1) : null;
+    const tip = plane
+      ? tr("{name}の表示を切り替えます（画面だけ。書き出しは重ねた1枚のまま）。主線は使用色で「実線として登録」した色、彩色はそれ以外の色で、主線の下は両側の塗りで埋めて見せます。", { name: plane.tip })
+      : h.area === "cells" ? tooltip(h) : h.area === "layers" ? tr("左端の＞でサムネイルを開閉、目のアイコンで表示／非表示を切替、ダブルクリックでレイヤー名を変更。") : "";
     if (scroll.title !== tip) scroll.title = tip;
     hover = h;
   }
@@ -1261,6 +1308,11 @@ export function createTimelinePanel({ invoke }) {
     }
     if (h.x <= MARKER_WIDTH) {
       edit({ op: "set_visible", layer, visible: !view.rows[h.row].visible });
+      return;
+    }
+    const box = planeBoxes().find((b) => h.x >= b.x0 && h.x <= b.x1);
+    if (box && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+      togglePlane(layer, box.plane);
       return;
     }
     if (e.shiftKey) {

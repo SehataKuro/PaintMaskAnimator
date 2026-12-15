@@ -93,11 +93,13 @@ function jobError(error) {
 // 今のコマ（PNG・TGA）
 // ---------------------------------------------------------------------------
 
-async function saveFrame(format) {
+/// 今のコマを画像で書き出す。形式は保存の窓で付けた拡張子で決める（.tga なら TGA、ほかは PNG）。
+async function saveFrame() {
+  const picked = await pickSave(tr("今のコマを画像で書き出し"), "frame.png", "PNG / TGA", ["png", "tga"]);
+  if (!picked) return;
+  const format = picked.toLowerCase().endsWith(".tga") ? "tga" : "png";
   const png = format === "png";
   const title = png ? tr("PNG保存") : tr("TGA保存");
-  const picked = await pickSave(title, png ? "frame.png" : "frame.tga", png ? "PNG" : "TGA", [format]);
-  if (!picked) return;
   const path = withExtension(picked, `.${format}`);
   try {
     await invoke("export_frame", { format, path });
@@ -108,21 +110,17 @@ async function saveFrame(format) {
 }
 
 // ---------------------------------------------------------------------------
-// XDTS
+// クリップボード
 // ---------------------------------------------------------------------------
 
-async function exportXdts() {
-  const title = tr("XDTS書き出し");
-  const picked = await pickSave(tr("XDTSタイムシートを書き出す"), "PaintMaskAnimator.xdts", tr("XDTSタイムシート (*.xdts)"), ["xdts"]);
-  if (!picked) return;
-  const path = withExtension(picked, ".xdts");
+/// 今のコマの絵（白地の合成）をクリップボードへ。
+async function copyFrame() {
   try {
-    await invoke("export_xdts", { path });
+    await invoke("view_copy_canvas");
+    toast(tr("今の絵をクリップボードへ書き出しました。"));
   } catch (error) {
-    await fail(title, String(error));
-    return;
+    toast(String(error));
   }
-  await info(title, tr("タイムシートを書き出しました。\n\n{path}", { path }));
 }
 
 // ---------------------------------------------------------------------------
@@ -157,7 +155,15 @@ async function exportPsd() {
 // 連番＋CSV
 // ---------------------------------------------------------------------------
 
-async function exportKeySequence(format) {
+/// 連番＋CSV。形式（PNG・TGA）を先に尋ねる。
+async function exportKeySequence() {
+  const format = await message(
+    tr("連番＋CSV書き出し"),
+    tr("連番の画像の形式を選んでください。"),
+    [["PNG", "PNG", true], ["TGA", "TGA"], [tr("キャンセル"), null]],
+    null,
+  );
+  if (!format) return;
   const picked = await pickSave(
     tr("連番{format}＋CSVの書き出しフォルダー", { format }),
     `PaintMaskAnimator_${format}_CSV`,
@@ -953,11 +959,24 @@ async function cutFolderDialog(doc) {
   const retakeNote = el("div", { class: "cf-note", style: { gridColumn: "1 / -1", display: "none" } },
     tr("この名前の規則にはリテイクの部品が無いので、リテイク記号は付きません。"));
   valuesBox.append(el("span", { class: "sh-label" }, fieldLabel("retake")), retakeInput, retakeNote);
+  // リテイクの内容（_retake_r1_20261212.txt に、直したセルの一覧と一緒に書く）。覚えない。
+  const noteInput = el("textarea", {
+    rows: 3,
+    placeholder: tr("リテイクの内容（直したセルの一覧と一緒にメモにします）"),
+    style: { gridColumn: "1 / -1", width: "100%", boxSizing: "border-box", resize: "vertical" },
+  });
+  valuesBox.append(el("span", { class: "sh-label", style: { gridColumn: "1 / -1" } }, tr("リテイク内容")), noteInput);
+  const today = () => {
+    const d = new Date();
+    const two = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  };
   const showRetakeUse = (layout) => {
     const templates = [layout.folder, layout.cell_folder, layout.cell_file, ...layout.extra_folders];
     if (layout.write_timesheet !== false) templates.push(layout.timesheet, layout.timesheet_folder);
     const used = templates.some((tpl) => tpl.some((token) => token.field === "retake"));
     retakeInput.disabled = !used;
+    noteInput.disabled = !used;
     retakeNote.style.display = used ? "none" : "";
   };
   if (doc.cut_hint) valueEdits.cut.value = doc.cut_hint;
@@ -965,7 +984,11 @@ async function cutFolderDialog(doc) {
     if (imported.cut) valueEdits.cut.value = imported.cut;
     retakeInput.value = imported.retake ?? "";
   }
-  const values = () => Object.fromEntries(Object.entries(valueEdits).map(([k, v]) => [k, v.value.trim()]));
+  const values = () => ({
+    ...Object.fromEntries(Object.entries(valueEdits).map(([k, v]) => [k, v.value.trim()])),
+    note: noteInput.value.trim(),
+    date: today(),
+  });
   const sampleFor = (name) => {
     if (name === "cell") return cels[0]?.cell ?? "A";
     if (name === "number") return "1";
@@ -1058,6 +1081,7 @@ async function cutFolderDialog(doc) {
   });
   const tree = el("div", { class: "cf-tree" });
   const problems = el("div", { class: "cf-problems" });
+  const keptNote = el("div", { class: "cf-note", style: { display: "none", marginTop: "6px", opacity: "0.8" } });
   const presetSelect = el("select", {});
 
   const currentLayout = () => {
@@ -1202,6 +1226,13 @@ async function cutFolderDialog(doc) {
     };
     for (const relative of plan.files) addFile(relative);
     if (plan.timesheet_path) addFile(plan.timesheet_path);
+    if (plan.note_path) addFile(plan.note_path);
+    const notes = [];
+    if (plan.kept) notes.push(tr("変わっていないセル{count}枚と、そのほかのファイルは、読み込んだフォルダーのものを更新日時もそのまま写します。", { count: plan.kept }));
+    for (const [from, to] of plan.archived || []) notes.push(tr("前の版の「{from}」は「{to}」へ移します。", { from, to }));
+    keptNote.textContent = notes.join("\n");
+    keptNote.style.whiteSpace = "pre-line";
+    keptNote.style.display = notes.length ? "" : "none";
     const messages = plan.problems.map(problemText);
     if (!cels.length) messages.push(tr("書き出せるセルがありません。"));
     if (!destination.value.trim()) messages.push(tr("保存先を指定してください。"));
@@ -1224,10 +1255,11 @@ async function cutFolderDialog(doc) {
   );
   const right = el("div", { class: "cf-right" },
     el("div", { class: "cf-row" }, el("span", {}, tr("保存先")), el("div", { class: "cf-grow" }, destination), browse),
-    label(tr("プレビュー")), tree, problems,
+    label(tr("プレビュー")), tree, keptNote, problems,
   );
   const body = el("div", {}, el("div", { class: "cf-head" }, presetSelect), el("div", { class: "cf-body" }, left, right));
   for (const input of Object.values(valueEdits)) input.addEventListener("input", () => refresh());
+  noteInput.addEventListener("change", () => refresh());
   destination.style.width = "100%";
 
   // 読み込んだカットフォルダーがあれば、その規則を初めから選ぶ（#120）。
@@ -1254,6 +1286,8 @@ async function cutFolderDialog(doc) {
   const remembered = values();
   delete remembered.cut;
   delete remembered.retake;
+  delete remembered.note;
+  delete remembered.date;
   const settingsNow = await invoke("export_cut_folder_settings");
   const layout = currentLayout();
   // 読み込んだフォルダーの規則はその作品だけのものなので、構成として覚えない。
@@ -1314,6 +1348,8 @@ async function exportCutFolder() {
     ? tr("「{name}」へセル{count}枚を書き出しました。", counts)
     : tr("「{name}」へセル{count}枚とタイムシートを書き出しました。", counts);
   if (result.skipped) text += `\n${tr("セル番号のないキー{count}枚は書き出していません。", { count: result.skipped })}`;
+  if (result.kept) text += `\n${tr("変わっていないセル{count}枚は、読み込んだフォルダーのファイルをそのまま写しました。", { count: result.kept })}`;
+  for (const [from, to] of result.archived || []) text += `\n${tr("前の版の「{from}」は「{to}」へ移しました。", { from, to })}`;
   status(text.split("\n")[0]);
   await info(title, `${text}\n\n${result.target}`);
 }
@@ -1323,14 +1359,12 @@ async function exportCutFolder() {
 // ---------------------------------------------------------------------------
 
 const ACTIONS = {
-  a_save: () => saveFrame("png"),
-  a_save_tga: () => saveFrame("tga"),
-  a_export_png_seq: () => exportKeySequence("PNG"),
-  a_export_tga_seq: () => exportKeySequence("TGA"),
+  a_save: saveFrame,
+  a_export_png_seq: exportKeySequence,
+  a_copy_frame: copyFrame,
   a_export_cut_folder: exportCutFolder,
   a_export_shadow: exportShadow,
   a_export_mp4: exportMp4,
-  a_export_xdts: exportXdts,
   a_export_psd: exportPsd,
   a_tl_copy_time_remap: copyTimeRemap,
 };

@@ -141,6 +141,71 @@ pub fn cut_folder_memo(plan: &ExportPlan, memo: &str) -> Option<(String, String)
     (!memo.is_empty()).then(|| (plan.memo_path(), format!("{memo}\n")))
 }
 
+/// リテイクの内容のメモ（`_retake_r1_20261212.txt`）。`_memo.txt` の隣に置く。
+pub struct RetakeNote<'a> {
+    /// リテイク記号（`r1`）。空ならメモを書かない。
+    pub retake: &'a str,
+    /// 書き出した日（`2026-12-12`）。ファイル名には数字だけを使う。
+    pub date: &'a str,
+    /// タイムシートのタイミングを直したか。
+    pub timing_changed: bool,
+    /// 書き出しの画面で書いたリテイクの内容。
+    pub text: &'a str,
+}
+
+/// リテイクの内容のメモの（相対パス, 中身）。記号が空なら None。直したセルは計画の
+/// `retake` から列ごとに並べる。
+pub fn cut_folder_retake_note(
+    plan: &ExportPlan,
+    note: &RetakeNote<'_>,
+) -> Option<(String, String)> {
+    let retake = py::strip(note.retake);
+    if retake.is_empty() {
+        return None;
+    }
+    let digits: String = note.date.chars().filter(char::is_ascii_digit).collect();
+    let name = if digits.is_empty() {
+        format!("_retake_{retake}.txt")
+    } else {
+        format!("_retake_{retake}_{digits}.txt")
+    };
+    let memo = plan.memo_path();
+    let path = match memo.rsplit_once('/') {
+        Some((dir, _)) => format!("{dir}/{name}"),
+        None => name,
+    };
+    let mut columns: Vec<(&str, Vec<i64>)> = Vec::new();
+    for (_, cel) in plan.files.iter().filter(|(_, cel)| cel.retake) {
+        match columns.iter_mut().find(|(cell, _)| *cell == cel.cell) {
+            Some((_, numbers)) => numbers.push(cel.number),
+            None => columns.push((&cel.cell, vec![cel.number])),
+        }
+    }
+    let mut text = format!("リテイク {retake}");
+    let date = py::strip(note.date);
+    if !date.is_empty() {
+        text.push_str(&format!("　{date}"));
+    }
+    text.push_str("\n\n直したセル\n");
+    if columns.is_empty() {
+        text.push_str("なし\n");
+    }
+    for (cell, mut numbers) in columns {
+        numbers.sort_unstable();
+        numbers.dedup();
+        let numbers: Vec<String> = numbers.iter().map(i64::to_string).collect();
+        text.push_str(&format!("{cell}　{}\n", numbers.join(", ")));
+    }
+    if note.timing_changed {
+        text.push_str("\nタイムシートのタイミングを直した\n");
+    }
+    let written = py::strip(note.text);
+    if !written.is_empty() {
+        text.push_str(&format!("\n{written}\n"));
+    }
+    Some((path, text))
+}
+
 /// 今のコマの白地の合成（`MainWindow.crop_image`）を PNG にする（カメラボタン・PNG 保存）。
 pub fn frame_png(
     document: &Document,

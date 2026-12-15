@@ -170,13 +170,23 @@ impl Builder<'_> {
         }
     }
 
-    /// 項目の並び（"-" は区切り、"recent" は最近使ったファイルの小メニュー）。
+    /// 項目の並び（"-" は区切り、"recent" は最近使ったファイルの小メニュー、"export" は
+    /// ファイル › 書き出しの小メニュー）。
     fn submenu(&self, title: &str, ids: &[&str]) -> Node {
         let items = ids
             .iter()
             .map(|id| match *id {
                 "-" => Node::Separator,
                 "recent" => self.recent(),
+                "export" => self.submenu(
+                    "書き出し",
+                    &[
+                        "a_save",
+                        "a_export_png_seq",
+                        "a_export_shadow",
+                        "a_export_psd",
+                    ],
+                ),
                 id => self.action(id),
             })
             .collect();
@@ -317,15 +327,11 @@ impl Builder<'_> {
                 "a_save_project",
                 "a_save_project_as",
                 "-",
-                "a_save",
-                "a_save_tga",
                 "a_export_cut_folder",
-                "a_export_shadow",
-                "a_export_png_seq",
-                "a_export_tga_seq",
-                "a_export_xdts",
-                "a_export_psd",
                 "a_export_mp4",
+                "a_copy_frame",
+                "-",
+                "export",
             ],
         );
         let mut edit_ids = vec![
@@ -338,6 +344,7 @@ impl Builder<'_> {
             "-",
             "a_silhouette",
             "a_preview_map",
+            "a_smooth_display",
             "a_isolate_color",
             "a_clear_color_filter",
             "a_swap_main_sub",

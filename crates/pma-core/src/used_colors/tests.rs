@@ -94,11 +94,12 @@ fn selected_block_moves_together() {
 }
 
 #[test]
-fn row_click_moves_focus_only_and_modifiers_select() {
+fn row_click_selects_only_that_color_and_modifiers_extend() {
     let mut p = palette(&[R, G, B, K]);
+    p.set_selected(R, true);
     p.click_row(G, Modifiers::default());
     assert_eq!(p.focus(), Some(G));
-    assert!(p.selected().is_empty());
+    assert_eq!(p.selected(), &[G]);
     p.click_row(
         K,
         Modifiers {
@@ -265,7 +266,7 @@ fn merge_plan_uses_focus_as_target() {
     p.set_selected(G, true);
     p.set_selected(B, true);
     p.set_selected(BACKGROUND, true);
-    p.click_row(R, Modifiers::default());
+    p.set_focus(Some(R));
     assert_eq!(p.merge_plan(), Some((R, vec![G, B])));
 }
 

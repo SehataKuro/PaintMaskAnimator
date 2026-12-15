@@ -120,7 +120,7 @@ export async function initShell({ invoke, listen, hooks, startup }) {
   refreshTitle();
 
   // ---- メニューの状態（パネルの表示） ----
-  const checked = { a_silhouette: false, a_preview_map: false };
+  const checked = { a_silhouette: false, a_preview_map: false, a_smooth_display: false };
   let menuTimer = 0;
   function sendMenuState() {
     clearTimeout(menuTimer);

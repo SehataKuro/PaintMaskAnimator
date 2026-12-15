@@ -228,6 +228,9 @@ pub struct Settings {
 
     /// 描画モード・描画範囲（ツールごと。issue #103、draw_mode.rs）。
     pub draw: BTreeMap<String, crate::draw_mode::DrawOptions>,
+    /// E でブラシの消去へ替える前のツール（もう一度 E で戻す）。保存しない。
+    #[serde(skip)]
+    pub erase_return_tool: Option<String>,
 }
 
 impl Default for Settings {
@@ -302,6 +305,7 @@ impl Default for Settings {
             tool_hold_ms: 0,
             background_color_tool: "brush".into(),
             draw: BTreeMap::new(),
+            erase_return_tool: None,
         }
     }
 }
@@ -1684,7 +1688,6 @@ pub fn dust_apply(s: &mut Session) -> Result<Option<Rect>, String> {
 /// ステータスバー）を返す。確かめの窓は画面（actions.js）が先に出す。
 pub fn run_action(s: &mut Session, id: &str) -> Result<Option<String>, String> {
     match id {
-        "main_line_repaint" => main_line_repaint(s),
         "same_image_replacement" => same_image_replacement(s),
         other => Err(pending(other)),
     }
@@ -1753,40 +1756,6 @@ pub fn same_image_replacement(s: &mut Session) -> Result<Option<String>, String>
         )));
     }
     Err(i18n::t("上側レイヤーの画像とピクセルが一致していないため、置換色には登録できません。\n画像サイズ、透明度、色領域の形が同じか確認してください。"))
-}
-
-/// MainLineRepaint（`line_ops.main_line_repaint`、計算は pma-core の
-/// `Document::main_line_repaint`）。使用色パネルで選んだ色を LINE へ、残りを Paint へ分け、
-/// 元のレイヤーを隠す。履歴は Qt の DocUndo と同じ「全体編集」。
-pub fn main_line_repaint(s: &mut Session) -> Result<Option<String>, String> {
-    let p = s
-        .project
-        .as_ref()
-        .ok_or_else(|| i18n::t("作品を開いていません"))?;
-    if p.document.frame_order().is_empty() {
-        return Ok(None);
-    }
-    let mut selected: Vec<[u8; 3]> = s.tools.paint.used_selection.clone();
-    selected.sort_unstable();
-    selected.dedup();
-    if selected.is_empty() {
-        return Err(i18n::t("使用色欄で分離したい色を1色以上選択してください。"));
-    }
-    let (_, layer) = crate::session::current_index(&p.document);
-    if !p.document.line_colours_present(layer, &selected) {
-        return Err(i18n::t(
-            "選択した使用色が選択レイヤー内に見つかりませんでした。\n処理は適用しません。",
-        ));
-    }
-    s.edit_with(Some("全体編集"), |doc, _| {
-        let done = doc
-            .main_line_repaint(layer, &selected)
-            .map_err(crate::i18n::err)?;
-        Ok(((), done.is_some()))
-    })?;
-    Ok(Some(i18n::t(
-        "LINE／Paintを作成し、元レイヤーを非表示にしました。",
-    )))
 }
 
 // ---------------------------------------------------------------------------
@@ -3010,38 +2979,7 @@ mod tests {
         }
         // 上側に比べる絵が無ければ断る（文書も履歴も変えない）。
         assert!(run_action(&mut s, "same_image_replacement").is_err());
-        // MainLineRepaint は使用色を選んでいなければ尋ねるだけ。
-        s.tools.paint.used_selection.clear();
-        assert!(run_action(&mut s, "main_line_repaint")
-            .unwrap_err()
-            .contains("使用色欄"));
         assert!(s.history().undo.is_empty());
-    }
-
-    #[test]
-    fn main_line_repaint_adds_paint_and_line_above_the_hidden_layer() {
-        let mut s = big();
-        let (image, _, layer) = active_image(&s).unwrap();
-        let rgb = image
-            .rgba()
-            .chunks_exact(4)
-            .find(|p| p[3] > 0)
-            .map(|p| [p[0], p[1], p[2]])
-            .expect("見本の文書の今の絵に色がある");
-        let before = s.project.as_ref().unwrap().document.track_order().len();
-        s.tools.paint.used_selection = vec![rgb];
-        let status = run_action(&mut s, "main_line_repaint").unwrap();
-        assert!(status.unwrap().contains("LINE／Paint"));
-        let doc = &s.project.as_ref().unwrap().document;
-        assert_eq!(doc.track_order().len(), before + 2);
-        assert_eq!(crate::session::current_index(doc).1, layer + 2);
-        assert_eq!(s.history().undo.len(), 1);
-        // 選んだ色が無ければ文書を変えない。
-        s.tools.paint.used_selection = vec![[1, 2, 3]];
-        assert!(run_action(&mut s, "main_line_repaint")
-            .unwrap_err()
-            .contains("見つかりませんでした"));
-        assert_eq!(s.history().undo.len(), 1);
     }
 
     #[test]

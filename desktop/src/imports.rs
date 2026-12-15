@@ -158,6 +158,12 @@ fn path_string(p: tauri_plugin_dialog::FilePath) -> Option<String> {
     p.into_path().ok().map(|p| p.display().to_string())
 }
 
+/// 落としたパスがフォルダーか（フォルダーを落とすとカットフォルダーとして開く）。
+#[tauri::command]
+pub fn import_is_dir(path: String) -> bool {
+    std::path::Path::new(&path).is_dir()
+}
+
 /// ファイルを選ぶ窓。`kind`：images（画像・複数）・folder（画像フォルダー）・clip・
 /// line_art_folder（線画カットフォルダー）。選ばなければ None。
 #[tauri::command]

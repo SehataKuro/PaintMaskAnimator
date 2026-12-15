@@ -228,7 +228,18 @@ pub fn sync(s: &mut Session) -> Synced {
         // 使用色パネルの背景の行も表示色で見せている。
         out.palette = true;
     }
-    if wanted != s.colors.display || layer_moved || background != s.colors.shown_background {
+    // 主線の色が変わったら、主線・彩色プレーンを隠しているレイヤーの見え方も変わる。
+    let lines = palette.line_colors();
+    let lines_changed = lines != s.view.line_colors;
+    if lines_changed {
+        s.view.line_colors = lines;
+    }
+    let planes_moved = lines_changed && !s.view.planes.is_empty();
+    if wanted != s.colors.display
+        || layer_moved
+        || planes_moved
+        || background != s.colors.shown_background
+    {
         s.colors.display = wanted;
         s.colors.shown_background = background;
         let _ = s.redisplay();

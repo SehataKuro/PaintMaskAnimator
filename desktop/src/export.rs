@@ -21,7 +21,7 @@ use pma_core::compose::DisplayOptions;
 use pma_core::document::model::Document;
 use pma_core::export::cut_folder::{
     builtin_presets, guess_cut_number, path_stem, plan_export, CutFolderLayout, ImageFormat,
-    Problem, SheetFormat, Values,
+    Problem, Values,
 };
 use pma_core::export::{self, movie, sheet, time_remap, ColorTag};
 use pma_core::project::json;
@@ -128,13 +128,15 @@ fn display_options(s: &crate::session::Session) -> DisplayOptions {
 #[tauri::command]
 pub async fn export_pick_save(
     app: tauri::AppHandle,
+    window: tauri::Window,
     title: String,
     initial: String,
     filter: String,
     extensions: Vec<String>,
 ) -> Option<String> {
     let initial = PathBuf::from(initial);
-    let mut dialog = app.dialog().file().set_title(title);
+    // 押した窓を親にする（窓が出ているあいだ、パネルを閉じるなどの操作をさせない）。
+    let mut dialog = app.dialog().file().set_parent(&window).set_title(title);
     if !extensions.is_empty() {
         let exts: Vec<&str> = extensions.iter().map(String::as_str).collect();
         dialog = dialog.add_filter(filter, &exts);
@@ -155,10 +157,11 @@ pub async fn export_pick_save(
 #[tauri::command]
 pub async fn export_pick_folder(
     app: tauri::AppHandle,
+    window: tauri::Window,
     title: String,
     start: Option<String>,
 ) -> Option<String> {
-    let mut dialog = app.dialog().file().set_title(title);
+    let mut dialog = app.dialog().file().set_parent(&window).set_title(title);
     if let Some(dir) = start.map(PathBuf::from).filter(|d| d.is_dir()) {
         dialog = dialog.set_directory(dir);
     }
@@ -186,7 +189,7 @@ pub fn export_target_state(path: String) -> Result<&'static str, String> {
 }
 
 // ---------------------------------------------------------------------------
-// 今のコマ（PNG・TGA）・XDTS・タイムリマップ
+// 今のコマ（PNG・TGA）・タイムリマップ
 // ---------------------------------------------------------------------------
 
 /// 今のコマの白地の合成を PNG か TGA で書く（`save_png`・`save_tga`）。
@@ -209,21 +212,6 @@ pub fn export_frame(app: tauri::AppHandle, format: String, path: String) -> Resu
     }
     .map_err(crate::i18n::err)?;
     std::fs::write(&path, bytes).map_err(crate::i18n::err)
-}
-
-/// 今のシートを XDTS で書く（`xdts_dialog`。シートの名前は PaintMaskAnimator）。
-#[tauri::command]
-pub fn export_xdts(app: tauri::AppHandle, path: String) -> Result<(), String> {
-    let snap = snapshot(&app)?;
-    let text = sheet::sheet_text(
-        &snap.document,
-        SheetFormat::Xdts,
-        "PaintMaskAnimator",
-        &Default::default(),
-        snap.range_end,
-    )
-    .map_err(crate::i18n::err)?;
-    pma_io::write_timesheet(Path::new(&path), &text).map_err(crate::i18n::err)
 }
 
 /// 選択レイヤーのタイムリマップのキーフレームデータ（`after_effects_text`）。
@@ -357,6 +345,12 @@ pub struct ValuesIn {
     /// リテイク記号（#120）。空なら付けない。
     #[serde(default)]
     retake: String,
+    /// リテイクの内容（メモに書く）。
+    #[serde(default)]
+    note: String,
+    /// 書き出す日（`2026-12-12`、画面の地方時）。
+    #[serde(default)]
+    date: String,
 }
 
 impl ValuesIn {
@@ -371,6 +365,16 @@ impl ValuesIn {
             retake: Some(self.retake.trim().to_string()).filter(|r| !r.is_empty()),
             retake_sheet,
             ..Values::default()
+        }
+    }
+
+    /// リテイクの内容のメモ（記号が空なら書かない）。
+    fn retake_note(&self, timing_changed: bool) -> pma_core::export::RetakeNote<'_> {
+        pma_core::export::RetakeNote {
+            retake: &self.retake,
+            date: &self.date,
+            timing_changed,
+            text: &self.note,
         }
     }
 }
@@ -450,6 +454,12 @@ pub struct PlanView {
     problems: Vec<ProblemView>,
     /// 保存先に同じ名前のものがある。
     existing: bool,
+    /// 読み込んだフォルダーから元のまま写すセルの数。
+    kept: usize,
+    /// 名前が変わる列の元のフォルダーと、移す先（`A` → `_old/A`）。
+    archived: Vec<(String, String)>,
+    /// リテイクの内容のメモの相対パス。
+    note_path: Option<String>,
 }
 
 fn problem_view(problem: &Problem) -> ProblemView {
@@ -492,7 +502,7 @@ pub fn export_cut_folder_plan(
     destination: String,
 ) -> Result<PlanView, String> {
     let layout = parse_layout(&layout)?;
-    let (cels, sheet_changed) = {
+    let (cels, sheet_changed, source) = {
         let state = app.state::<Shared>();
         let s = state.lock().unwrap();
         let project = s
@@ -500,9 +510,22 @@ pub fn export_cut_folder_plan(
             .as_ref()
             .ok_or_else(|| t("作品を開いていません"))?;
         let (cels, _, sheet_changed) = marked_cels(&project.document, &project.metadata)?;
-        (cels, sheet_changed)
+        (
+            cels,
+            sheet_changed,
+            crate::cut_source::load(&project.metadata),
+        )
     };
-    let plan = plan_export(&layout, &values.values(sheet_changed), &cels);
+    let source = source.as_ref();
+    let mut plan = plan_export(&layout, &values.values(sheet_changed), &cels);
+    // 読み込んだフォルダーから元のまま写すもの（触っていない列は元の名前に戻る）。
+    let reuse =
+        source.and_then(|source| source.reuse(&mut plan, layout.image_format, sheet_changed));
+    let kept = reuse.as_ref().map_or(0, |reuse| reuse.files.len());
+    let archived = reuse.as_ref().map_or_else(Vec::new, archived_folders);
+    let note_path =
+        pma_core::export::cut_folder_retake_note(&plan, &values.retake_note(sheet_changed))
+            .map(|(path, _)| path);
     let destination = destination.trim();
     let existing = !destination.is_empty()
         && !plan.folder_name.is_empty()
@@ -514,7 +537,22 @@ pub fn export_cut_folder_plan(
         problems: plan.problems.iter().map(problem_view).collect(),
         folder_name: plan.folder_name,
         existing,
+        kept,
+        archived,
+        note_path,
     })
+}
+
+/// 前の版の列のフォルダーと、移す先（`A` → `_old/A`）。
+fn archived_folders(reuse: &pma_io::Reuse) -> Vec<(String, String)> {
+    let Some(archive) = &reuse.archive else {
+        return Vec::new();
+    };
+    reuse
+        .renamed
+        .iter()
+        .map(|(from, _)| (from.clone(), format!("{archive}/{from}")))
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -723,10 +761,14 @@ pub fn export_cut_folder_start(
     let layout = parse_layout(&layout)?;
     start_job(&app, "cut_folder", move |reporter| {
         let (cels, skipped, sheet_changed) = marked_cels(&snap.document, &snap.metadata)?;
-        let plan = plan_export(&layout, &values.values(sheet_changed), &cels);
+        let mut plan = plan_export(&layout, &values.values(sheet_changed), &cels);
         if !plan.ok() {
             return Err(t("書き出しの構成に問題があります"));
         }
+        // 触っていないセル・ファイルは読み込んだフォルダーのものをそのまま写す（触っていない
+        // 列は名前も元のまま）。
+        let reuse = crate::cut_source::load(&snap.metadata)
+            .and_then(|source| source.reuse(&mut plan, layout.image_format, sheet_changed));
         let job = CutFolderWrite {
             document: &snap.document,
             plan: &plan,
@@ -734,12 +776,16 @@ pub fn export_cut_folder_start(
             memo: &snap.memo,
             playback_range_end: snap.range_end,
             color_tag: snap.color_tag,
+            reuse: reuse.as_ref(),
+            retake_note: Some(values.retake_note(sheet_changed)),
         };
         let target = pma_io::write_cut_folder(Path::new(&parent), &job, &mut progress_fn(reporter))
             .map_err(write_error)?;
         Ok(json!({
             "folder_name": plan.folder_name,
             "count": plan.files.len(),
+            "kept": reuse.as_ref().map_or(0, |r| r.files.len()),
+            "archived": reuse.as_ref().map_or_else(Vec::new, archived_folders),
             "skipped": skipped,
             "target": target.display().to_string(),
         }))
@@ -1040,6 +1086,8 @@ mod tests {
             memo: "",
             playback_range_end: None,
             color_tag: ColorTag::default(),
+            reuse: None,
+            retake_note: None,
         };
         let target = pma_io::write_cut_folder(&parent, &job, &mut |_, _| true).unwrap();
         let name = target.file_name().unwrap().to_string_lossy().into_owned();
@@ -1089,16 +1137,200 @@ mod tests {
         assert_eq!(cels.iter().filter(|c| c.retake).count(), 1);
         assert!(sheet_changed);
         let marked = plan_export(&source.layout, &input.values(sheet_changed), &cels);
-        assert_eq!(
-            marked
-                .files
-                .iter()
-                .filter(|(p, _)| p.contains("_r1"))
-                .count(),
-            1
-        );
+        // 記号は変わったセルのある列だけ。フォルダーとその列の全部のファイル名の番号の前に付ける
+        // （A_r1/A_r1_0001.png。After Effects が連番として読める）。
+        let changed_cell = &cels.iter().find(|c| c.retake).unwrap().cell;
+        for (path, cel) in &marked.files {
+            let (dir, file) = path.rsplit_once('/').unwrap();
+            let marked_column = &cel.cell == changed_cell;
+            assert_eq!(dir.ends_with("_r1"), marked_column, "{path}");
+            assert_eq!(file.contains("_r1_"), marked_column, "{path}");
+            assert!(!file.contains("_r1."), "{path}");
+        }
         assert!(marked.timesheet_path.as_deref().unwrap().contains("_r1"));
         let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    /// 読み込んだカットフォルダーの規則で書き出すと、触っていないセル・ファイルは元のファイルを
+    /// 中身も更新日時もそのまま写し、変わったセルのある列のフォルダーには記号が付く。
+    #[test]
+    fn untouched_cels_and_files_are_copied_as_they_are() {
+        use crate::session::Session;
+        use pma_core::export::cut_folder::pma_standard_layout;
+        use std::time::{Duration, SystemTime};
+
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../fixtures/projects/v2/basic-bank-sheet.pman");
+        let mut s = Session::unloaded(8, 8);
+        s.open(&fixture).unwrap();
+        let document = s.project.as_ref().unwrap().document.clone();
+        let (cels, _) = sheet::cut_folder_cels(&document);
+        let layout = pma_standard_layout();
+        let values = Values {
+            title: Some("t".into()),
+            episode: Some("1".into()),
+            cut: Some("3".into()),
+            ..Values::default()
+        };
+        let plan = plan_export(&layout, &values, &cels);
+        let parent = std::env::temp_dir().join(format!("pma-reuse-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&parent);
+        std::fs::create_dir_all(&parent).unwrap();
+        let job = pma_io::CutFolderWrite {
+            document: &document,
+            plan: &plan,
+            image_format: layout.image_format,
+            memo: "",
+            playback_range_end: None,
+            color_tag: ColorTag::default(),
+            reuse: None,
+            retake_note: None,
+        };
+        let source = pma_io::write_cut_folder(&parent, &job, &mut |_, _| true).unwrap();
+        // 元のファイルを古い日時にし、書き出しが知らないファイルも置く。
+        let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+        std::fs::create_dir_all(source.join("_pool")).unwrap();
+        std::fs::write(source.join("_pool/bg.txt"), b"pool").unwrap();
+        std::fs::write(source.join("note.txt"), b"note").unwrap();
+        let mut all = vec!["_pool/bg.txt".to_string(), "note.txt".to_string()];
+        all.extend(plan.files.iter().map(|(p, _)| p.clone()));
+        all.extend(plan.timesheet_path.clone());
+        for relative in &all {
+            let file = std::fs::File::options()
+                .write(true)
+                .open(source.join(relative))
+                .unwrap();
+            file.set_modified(old).unwrap();
+        }
+        let modified = |p: &Path| std::fs::metadata(p).unwrap().modified().unwrap();
+
+        let name = source.file_name().unwrap().to_string_lossy().into_owned();
+        let (read, rules) = crate::imports_layer::read_folder(&source, &name, 24.0).unwrap();
+        let rules = crate::imports::CutRules {
+            path: source.display().to_string(),
+            rules,
+        };
+        let mut s = Session::unloaded(8, 8);
+        crate::imports_layer::replace_with_cut_folder(&mut s, &read, &name, Some(&rules)).unwrap();
+        let project = s.project.as_ref().unwrap();
+        let imported = crate::cut_source::load(&project.metadata).unwrap();
+
+        // 1枚の絵だけ変わったことにする。
+        let mut changed = imported.clone();
+        let (cels, _, _) = marked_cels(&project.document, &project.metadata).unwrap();
+        let first = (cels[0].cell.clone(), cels[0].number);
+        *changed.cels.get_mut(&first).unwrap() ^= 1;
+        let mut metadata = project.metadata.clone();
+        metadata.set(crate::cut_source::KEY, changed.to_json());
+        let (cels, _, sheet_changed) = marked_cels(&project.document, &metadata).unwrap();
+        let input = ValuesIn {
+            cut: imported.cut.clone(),
+            retake: imported.retake.clone(),
+            ..ValuesIn::default()
+        };
+        let mut again = plan_export(&imported.layout, &input.values(sheet_changed), &cels);
+        assert!(again.ok(), "{:?}", again.problems);
+        let reuse = changed
+            .reuse(&mut again, imported.layout.image_format, sheet_changed)
+            .unwrap();
+        assert_eq!(reuse.files.len(), cels.len() - 1);
+        let out_parent = parent.join("out");
+        std::fs::create_dir_all(&out_parent).unwrap();
+        let job = pma_io::CutFolderWrite {
+            document: &project.document,
+            plan: &again,
+            image_format: imported.layout.image_format,
+            memo: "",
+            playback_range_end: None,
+            color_tag: ColorTag::default(),
+            reuse: Some(&reuse),
+            retake_note: Some(pma_core::export::RetakeNote {
+                retake: "r1",
+                date: "2026-12-12",
+                timing_changed: false,
+                text: "  目パチを直した  ",
+            }),
+        };
+        let target = pma_io::write_cut_folder(&out_parent, &job, &mut |_, _| true).unwrap();
+        assert!(target.ends_with(format!("{name}_r1")));
+
+        // 変わった絵のある列は、フォルダーも列のファイル名も A_r1（A_r1/A_r1_0001.png）。
+        let cell = &first.0;
+        let changed_file = again
+            .files
+            .iter()
+            .find(|(_, c)| (c.cell.clone(), c.number) == first)
+            .map(|(p, _)| p.clone())
+            .unwrap();
+        assert!(
+            changed_file.starts_with(&format!("{cell}_r1/")),
+            "{changed_file}"
+        );
+        assert!(
+            changed_file.contains(&format!("/{cell}_r1_")),
+            "{changed_file}"
+        );
+        assert_ne!(modified(&target.join(&changed_file)), old);
+        // そのほかは元のまま（中身も日時も）。
+        for ((relative, cel), (original, _)) in again.files.iter().zip(&plan.files) {
+            if (cel.cell.clone(), cel.number) == first {
+                continue;
+            }
+            // 触っていない列は名前も元のまま。
+            if &cel.cell != cell {
+                assert_eq!(relative, original, "{relative}");
+            }
+            let copied = target.join(relative);
+            assert_eq!(modified(&copied), old, "{relative}");
+            assert_eq!(
+                std::fs::read(&copied).unwrap(),
+                std::fs::read(source.join(original)).unwrap()
+            );
+        }
+        let sheet_path = again.timesheet_path.clone().unwrap();
+        assert_eq!(modified(&target.join(&sheet_path)), old);
+        assert_eq!(std::fs::read(target.join("_pool/bg.txt")).unwrap(), b"pool");
+        assert_eq!(modified(&target.join("_pool/bg.txt")), old);
+        assert_eq!(modified(&target.join("note.txt")), old);
+        // 元の列のフォルダー（記号なし）は作らず、中身ごと _old へ移す（直した絵の前の版も）。
+        assert!(!target.join(cell).exists());
+        assert_eq!(
+            archived_folders(&reuse),
+            vec![(cell.clone(), format!("_old/{cell}"))]
+        );
+        let mut archived = 0;
+        for (original, c) in &plan.files {
+            if &c.cell != cell {
+                continue;
+            }
+            let moved = target.join("_old").join(original);
+            assert_eq!(modified(&moved), old, "{original}");
+            assert_eq!(
+                std::fs::read(&moved).unwrap(),
+                std::fs::read(source.join(original)).unwrap()
+            );
+            archived += 1;
+        }
+        assert!(archived > 0);
+        // リテイクの内容のメモ：直したセルの一覧と書いた内容。
+        let note = std::fs::read(
+            target
+                .join(parent_of(&sheet_path))
+                .join("_retake_r1_20261212.txt"),
+        )
+        .unwrap();
+        let note = String::from_utf8_lossy(&note).into_owned();
+        assert!(
+            note.starts_with("リテイク r1　2026-12-12\n\n直したセル\n"),
+            "{note}"
+        );
+        assert!(note.contains(&format!("{cell}　{}\n", first.1)), "{note}");
+        assert!(note.ends_with("\n目パチを直した\n"), "{note}");
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    fn parent_of(path: &str) -> &str {
+        path.rsplit_once('/').map_or("", |(dir, _)| dir)
     }
 
     /// MP4 は BT.709 で YUV に直し、その印を付ける（色がずれない）。
