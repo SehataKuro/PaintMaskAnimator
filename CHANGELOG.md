@@ -4,6 +4,8 @@ PaintMaskAnimator の主な変更点を記録します。
 
 ## [未リリース]
 
+## [0.9.2] - 2026-12-15
+
 - スムージング表示を足した。キャンバスを補間してなめらかに表示する（元の絵は変わらない）。
   キャンバスの下のバー・編集メニュー・環境設定（パフォーマンス）で切り替え、次の起動まで覚える。
 - レイヤーの中に「主線プレーン」と「彩色プレーン」を入れた。タイムラインのレイヤーの行の
@@ -1375,6 +1377,7 @@ PaintMaskAnimator の主な変更点を記録します。
 - プロジェクトの保存・読込、画像処理、減色、オートセーブ、クラッシュ復元、アプリ内更新機能を追加。
 - Windows と macOS 向けの配布パッケージ、CI、自動テストを整備。
 
+[0.9.2]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.9.2
 [0.9.1]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.9.1
 [0.9.0]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.9.0
 [0.8.0]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.8.0
