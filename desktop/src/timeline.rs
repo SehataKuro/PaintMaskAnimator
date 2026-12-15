@@ -868,6 +868,11 @@ pub enum Edit {
         layer: usize,
         visible: bool,
     },
+    /// 目をなぞって、何枚かのレイヤーをまとめて同じ表示にする（#198）。
+    SetVisibleLayers {
+        layers: Vec<usize>,
+        visible: bool,
+    },
     SetOpacity {
         layer: usize,
         opacity: f64,
@@ -892,6 +897,7 @@ impl Edit {
         match self {
             Edit::SelectLayer { .. }
             | Edit::SetVisible { .. }
+            | Edit::SetVisibleLayers { .. }
             | Edit::SetOpacity { .. }
             | Edit::CopyClip { .. } => None,
             Edit::AddLayer => Some(LABEL_LAYERS),
@@ -1431,6 +1437,11 @@ impl TimelineUi {
             }
             Edit::SetVisible { layer, visible } => {
                 doc.set_track_properties(&[layer], &[TrackProperty::Visible(visible)], false)
+                    .map_err(crate::i18n::err)?;
+                Ok(done())
+            }
+            Edit::SetVisibleLayers { layers, visible } => {
+                doc.set_track_properties(&layers, &[TrackProperty::Visible(visible)], false)
                     .map_err(crate::i18n::err)?;
                 Ok(done())
             }
@@ -2467,6 +2478,50 @@ mod tests {
         assert!(!s.timeline_view().rows[0].visible);
         assert_eq!(s.timeline_view().active_layer, 1);
         assert_ne!(s.timeline.selection, selection);
+    }
+
+    #[test]
+    fn sweeping_eyes_and_planes_sets_every_layer_to_one_value() {
+        // 目をなぞる（#198）：何枚かをまとめて同じ値にし、履歴には積まない。
+        let mut s = state(&["1 1 . .", "2 2 . .", "3 3 . ."]);
+        let history = s.history();
+        s.timeline_apply(Edit::SetVisible {
+            layer: 1,
+            visible: false,
+        })
+        .unwrap();
+        s.timeline_apply(Edit::SetVisibleLayers {
+            layers: vec![0, 1, 2],
+            visible: false,
+        })
+        .unwrap();
+        assert!(s.timeline_view().rows.iter().all(|r| !r.visible));
+        s.timeline_apply(Edit::SetVisibleLayers {
+            layers: vec![2, 0],
+            visible: true,
+        })
+        .unwrap();
+        let shown: Vec<_> = s
+            .timeline_view()
+            .rows
+            .iter()
+            .map(|r| (r.layer, r.visible))
+            .collect();
+        assert!(
+            shown.contains(&(0, true)) && shown.contains(&(1, false)) && shown.contains(&(2, true))
+        );
+        assert_eq!(s.history(), history);
+
+        // 「主」「彩」も同じ（すでにその値の行はそのまま）。
+        crate::view::set_planes(&mut s, &[0, 1], "line", false).unwrap();
+        crate::view::set_planes(&mut s, &[1, 2], "line", false).unwrap();
+        let rows = s.timeline_view().rows;
+        assert!(rows.iter().all(|r| !r.line_plane));
+        assert!(rows.iter().all(|r| r.paint_plane));
+        crate::view::set_planes(&mut s, &[0, 1, 2], "line", true).unwrap();
+        assert!(s.view.planes.is_empty());
+        assert!(crate::view::set_planes(&mut s, &[0], "other", true).is_err());
+        assert!(crate::view::set_planes(&mut s, &[9], "line", true).is_err());
     }
 
     #[test]

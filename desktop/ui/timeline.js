@@ -124,6 +124,7 @@ export function createTimelinePanel({ invoke }) {
   const listen = window.__TAURI__?.event?.listen;
   let view = null;
   let zoom = 1;
+  let timeZoom = 1; // Alt＋ホイールで変える、時間の方向（コマの幅）だけの倍率（#196）
   const expanded = new Set(); // サムネイルを開いたレイヤー番号
   let layerSelection = new Set(); // レイヤー一覧で選んだレイヤー番号
   let drag = null;
@@ -204,7 +205,7 @@ export function createTimelinePanel({ invoke }) {
   const follow = button("追従", "再生中にタイムラインを追いかける（OFF にすると止めたときだけ合わせる）", () => setOptions({ followPlayback: !view?.follow_playback }), "tl-chip");
   const hint = el("span", {
     class: "tl-hint",
-    title: tr("ドラッグ・Shift＋クリック：複数選択／選択範囲をそのままドラッグ：まとめて移動／番号・✗の箱：移動／Alt＋ドラッグ：複製／左右端：伸縮／Space：ハンド／{ctrl}＋ホイール：拡大縮小", { ctrl: CTRL_LABEL }),
+    title: tr("ドラッグ・Shift＋クリック：複数選択／選択範囲をそのままドラッグ：まとめて移動／番号・✗の箱：移動／Alt＋ドラッグ：複製／左右端：伸縮／Space：ハンド／{ctrl}＋ホイール：拡大縮小／Alt＋ホイール：時間の方向だけ拡大縮小", { ctrl: CTRL_LABEL }),
   }, tr("Shift/{ctrl}：複数選択", { ctrl: CTRL_LABEL }));
   const fps = el("input", { type: "number", min: "1", max: "60", value: "24", class: "tl-fps", title: "fps" });
   const fpsLabel = el("span", { class: "tl-label" }, "fps");
@@ -226,7 +227,7 @@ export function createTimelinePanel({ invoke }) {
   empty.append(el("div", {}, tr("作品を開いていません（.pman を窓へ落とすと開きます）")));
 
   // ---- 寸法 ----
-  const cellWidth = () => Math.max(18, Math.round(BASE_CELL_WIDTH * zoom));
+  const cellWidth = () => Math.max(10, Math.round(BASE_CELL_WIDTH * zoom * timeZoom));
   const rowHeight = () => Math.max(20, Math.round(BASE_ROW_HEIGHT * zoom));
   const expandedHeight = () => rowHeight() + Math.max(34, Math.round(rowHeight() * 1.4));
   let tops = [0];
@@ -298,6 +299,7 @@ export function createTimelinePanel({ invoke }) {
 
   // ---- Rust とのやり取り ----
   function setView(next, { changed = false, reveal = false } = {}) {
+    overlaySweep(next);
     view = next;
     if (changed) {
       docVersion++;
@@ -959,15 +961,6 @@ export function createTimelinePanel({ invoke }) {
     ];
   }
 
-  async function togglePlane(layer, plane) {
-    try {
-      await invoke("view_toggle_plane", { layer, plane });
-      setView(await invoke("timeline_view"));
-    } catch (e) {
-      console.error(e);
-    }
-  }
-
   function drawEye(cx, cy, open) {
     ctx.strokeStyle = open ? C.text : C.muted;
     ctx.lineWidth = 1.3;
@@ -1179,6 +1172,10 @@ export function createTimelinePanel({ invoke }) {
       layerDragMove(h);
       return;
     }
+    if (drag.kind === "sweep") {
+      sweepMove(h);
+      return;
+    }
     const target = h.row >= 0 ? cellTarget(h) : null;
     if (drag.kind === "resize") {
       drag.preview = Math.max(0, h.rawColumn);
@@ -1266,8 +1263,8 @@ export function createTimelinePanel({ invoke }) {
     scroll.style.cursor = cursor;
     const plane = h.area === "layers" && h.row >= 0 ? planeBoxes().find((b) => h.x >= b.x0 && h.x <= b.x1) : null;
     const tip = plane
-      ? tr("{name}の表示を切り替えます（画面だけ。書き出しは重ねた1枚のまま）。主線は使用色で「実線として登録」した色、彩色はそれ以外の色で、主線の下は両側の塗りで埋めて見せます。", { name: plane.tip })
-      : h.area === "cells" ? tooltip(h) : h.area === "layers" ? tr("左端の＞でサムネイルを開閉、目のアイコンで表示／非表示を切替、ダブルクリックでレイヤー名を変更。") : "";
+      ? tr("{name}の表示を切り替えます（画面だけ。書き出しは重ねた1枚のまま。上下になぞると一括）。主線は使用色で「実線として登録」した色、彩色はそれ以外の色で、主線の下は両側の塗りで埋めて見せます。", { name: plane.tip })
+      : h.area === "cells" ? tooltip(h) : h.area === "layers" ? tr("左端の＞でサムネイルを開閉、目のアイコンで表示／非表示を切替（上下になぞると一括）、ダブルクリックでレイヤー名を変更。") : "";
     if (scroll.title !== tip) scroll.title = tip;
     hover = h;
   }
@@ -1303,13 +1300,27 @@ export function createTimelinePanel({ invoke }) {
 
   scroll.addEventListener("scroll", () => requestDraw());
   scroll.addEventListener("wheel", (e) => {
-    if (!(e.ctrlKey || e.metaKey) || !view?.loaded) return;
+    if (!view?.loaded) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod && !e.altKey) return;
     e.preventDefault();
     const rect = scroll.getBoundingClientRect();
     const ax = Math.max(0, e.clientX - rect.left - LAYER_WIDTH);
     const ay = Math.max(0, e.clientY - rect.top - HEADER_HEIGHT);
-    setZoom(zoom * 1.15 ** (-e.deltaY / 120), ax, ay);
+    // Alt を押しながら回すと、横のスクロール（deltaX）として届くことがある。
+    const step = 1.15 ** (-(e.deltaY || e.deltaX) / 120);
+    // Alt＋ホイールは時間の方向（コマの幅）だけ（#196）。Ctrl＋ホイールは幅も高さも。
+    if (mod) setZoom(zoom * step, ax, ay);
+    else setTimeZoom(timeZoom * step, ax);
   }, { passive: false });
+
+  function setTimeZoom(next, ax) {
+    const old = cellWidth();
+    timeZoom = Math.max(0.25, Math.min(4, next));
+    sizeSpacer();
+    scroll.scrollLeft = ((scroll.scrollLeft + ax) * cellWidth()) / old - ax;
+    requestDraw();
+  }
 
   function setZoom(next, ax, ay) {
     const old = [cellWidth(), totalHeight()];
@@ -1331,12 +1342,12 @@ export function createTimelinePanel({ invoke }) {
       return;
     }
     if (h.x <= MARKER_WIDTH) {
-      edit({ op: "set_visible", layer, visible: !view.rows[h.row].visible });
+      sweepBegin(h.row, "visible");
       return;
     }
     const box = planeBoxes().find((b) => h.x >= b.x0 && h.x <= b.x1);
     if (box && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
-      togglePlane(layer, box.plane);
+      sweepBegin(h.row, box.plane);
       return;
     }
     if (e.shiftKey) {
@@ -1351,6 +1362,85 @@ export function createTimelinePanel({ invoke }) {
     drag = { kind: "layers", from: h.row, target: null, moved: false };
     if (layer !== view.active_layer) edit({ op: "select_layer", layer });
   }
+  // ---- 目・「主」「彩」のなぞり（#198）----
+  // 押した行で値を決め（見えていれば隠す、隠れていれば見せる）、上下になぞった行をすべてその値に
+  // する。戻っても反転しない。見た目はすぐ変え、Rust へは前の 1 回が返ってから、溜まった行を
+  // まとめて送る（1 行ごとに合成し直すと重い。使用色のなぞりと同じ。#197）。
+  const SWEEP_FIELD = { visible: "visible", line: "line_plane", paint: "paint_plane" };
+  const sweepShown = new Map(); // `${what}:${layer}` → まだ Rust へ送り終えていない値
+  let sweepQueue = Promise.resolve();
+  const shownOf = (row, what) => (what === "visible" ? row.visible : row[SWEEP_FIELD[what]] !== false);
+  /// 届いた表示に、まだ送り終えていない分を重ねる（送る前の値へ一瞬戻って見えないように）。
+  function overlaySweep(v) {
+    if (!sweepShown.size || !v?.rows) return;
+    for (const row of v.rows) {
+      for (const what of Object.keys(SWEEP_FIELD)) {
+        const key = `${what}:${row.layer}`;
+        if (sweepShown.has(key)) row[SWEEP_FIELD[what]] = sweepShown.get(key);
+      }
+    }
+  }
+  function sweepBegin(rowIndex, what) {
+    const state = !shownOf(view.rows[rowIndex], what);
+    drag = { kind: "sweep", what, state, last: rowIndex, touched: new Set(), pending: [], scheduled: false };
+    sweepMark(rowIndex);
+    sweepFlush(drag);
+    requestDraw();
+  }
+  function sweepMark(rowIndex) {
+    const d = drag;
+    const row = view.rows[rowIndex];
+    if (!row || d.touched.has(row.layer)) return;
+    d.touched.add(row.layer);
+    if (shownOf(row, d.what) === d.state) return;
+    sweepShown.set(`${d.what}:${row.layer}`, d.state);
+    row[SWEEP_FIELD[d.what]] = d.state;
+    d.pending.push(row.layer);
+  }
+  function sweepMove(h) {
+    if (!view.rows.length) return;
+    const contentY = h.y - HEADER_HEIGHT + scroll.scrollTop;
+    let to = 0;
+    while (to < view.rows.length - 1 && contentY >= tops[to + 1]) to++;
+    if (to === drag.last) return;
+    // 速く動かして飛ばした行も、なぞったことにする。
+    const step = to > drag.last ? 1 : -1;
+    for (let i = drag.last + step; i !== to + step; i += step) sweepMark(i);
+    drag.last = to;
+    sweepFlush(drag);
+    requestDraw();
+  }
+  function sweepFlush(d) {
+    if (d.scheduled || !d.pending.length) return;
+    d.scheduled = true;
+    sweepQueue = sweepQueue.then(async () => {
+      d.scheduled = false;
+      const layers = d.pending;
+      d.pending = [];
+      if (!layers.length) return;
+      let next = null;
+      try {
+        if (d.what === "visible") {
+          const result = await invoke("timeline_edit", { edit: { op: "set_visible_layers", layers, visible: d.state } });
+          if (result.message) showStatus(result.message, result.error);
+          next = [result.view, !result.error];
+        } else {
+          await invoke("view_set_planes", { layers, plane: d.what, on: d.state });
+          next = [await invoke("timeline_view"), false];
+        }
+      } catch (err) {
+        showStatus(String(err), true);
+      } finally {
+        for (const layer of layers) {
+          const key = `${d.what}:${layer}`;
+          if (sweepShown.get(key) === d.state) sweepShown.delete(key);
+        }
+      }
+      if (next) setView(next[0], { changed: next[1] });
+      else await call("timeline_view");
+    });
+  }
+
   function selectedLayerRows() {
     return view.rows.map((r, i) => (layerSelection.has(r.layer) ? i : -1)).filter((i) => i >= 0);
   }

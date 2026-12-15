@@ -373,8 +373,73 @@ export function createUsedColorsPanel() {
       // 自己確認の作った事件。
     }
   };
+  // なぞり（#197）：1 行ごとに palette_op を送ると、そのたびに合成し直し・一覧の作り直し・
+  // キャンバスの読み直しが走って重い。なぞった行の見た目はここですぐ変え、Rust へは前の
+  // 1 回が返ってから、溜まった行をまとめて送る。一覧の作り直しはなぞり終わるまで待つ。
   let sweep = null;
   let drag = null;
+  const SWEEP_ICONS = { visibility: ["eye", "eye_off"], lock: ["lock", "lock_open"] };
+  function sweepMark(node) {
+    const row = rowData(node);
+    if (!row || (sweep.column === "selection" && row.background)) return false;
+    const cell = node.querySelector(`.cu-check[data-column="${sweep.column}"]`);
+    if (!cell) return false;
+    const on = sweep.checked;
+    cell.classList.toggle("on", on);
+    const icons = SWEEP_ICONS[sweep.column];
+    if (icons) cell.replaceChildren(iconNode(on ? icons[0] : icons[1]));
+    if (sweep.column === "visibility") node.classList.toggle("hidden", !on);
+    if (sweep.column === "selection") node.classList.toggle("selected", on);
+    return true;
+  }
+  /// 前に入った行から今の行までを（速く動かして飛ばした行も）なぞったことにする。
+  function sweepTo(node) {
+    if (!node || node === sweep.last || !node.dataset.rgb) return;
+    const rows = [...list.children];
+    let from = rows.indexOf(sweep.last);
+    const to = rows.indexOf(node);
+    if (to < 0) return;
+    if (from < 0) from = to;
+    const step = to >= from ? 1 : -1;
+    for (let i = from === to ? to : from + step; ; i += step) {
+      const n = rows[i];
+      if (n.dataset.rgb && !sweep.touched.has(n.dataset.rgb)) {
+        sweep.touched.add(n.dataset.rgb);
+        if (sweepMark(n)) sweep.pending.push(rowData(n).rgb);
+      }
+      if (i === to) break;
+    }
+    sweep.last = node;
+    sweepFlush();
+  }
+  async function sweepFlush() {
+    const s = sweep;
+    if (!s || s.busy) return;
+    s.busy = true;
+    try {
+      while (s.pending.length) {
+        const rgbs = s.pending;
+        s.pending = [];
+        await paletteOp({ op: "sweep_move", rgbs });
+      }
+      if (s.ending) {
+        await paletteOp({ op: "sweep_end" });
+        if (sweep === s) sweep = null;
+        if (s.held) render(s.held);
+      }
+    } finally {
+      s.busy = false;
+    }
+  }
+  function sweepBegin(node, row, column, checked) {
+    const s = { column, checked, last: node, touched: new Set([node.dataset.rgb]), pending: [], busy: true, ending: false, held: null };
+    sweep = s;
+    sweepMark(node);
+    paletteOp({ op: "sweep_begin", column, rgb: row.rgb, checked }).finally(() => {
+      s.busy = false;
+      sweepFlush();
+    });
+  }
   list.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     const node = e.target.closest(".cu-row");
@@ -390,10 +455,11 @@ export function createUsedColorsPanel() {
         else if (column === "selection") paletteOp({ op: "select_only", rgb: row.rgb });
         return;
       }
+      // 前のなぞりをまだ Rust へ送り終えていなければ、新しいなぞりは始めない（順が入れ替わる）。
+      if (sweep) return;
       const checked = !(column === "visibility" ? row.enabled : column === "lock" ? row.locked : row.selected);
       capture(e);
-      sweep = { last: keyOf(row.rgb) };
-      paletteOp({ op: "sweep_begin", column, rgb: row.rgb, checked });
+      sweepBegin(node, row, column, checked);
       return;
     }
     e.preventDefault();
@@ -402,11 +468,7 @@ export function createUsedColorsPanel() {
   });
   list.addEventListener("pointermove", (e) => {
     if (sweep) {
-      const row = rowData(rowAt(e.clientX, e.clientY));
-      if (row && keyOf(row.rgb) !== sweep.last) {
-        sweep.last = keyOf(row.rgb);
-        paletteOp({ op: "sweep_move", rgb: row.rgb });
-      }
+      if (!sweep.ending) sweepTo(rowAt(e.clientX, e.clientY));
       return;
     }
     if (!drag) return;
@@ -433,8 +495,10 @@ export function createUsedColorsPanel() {
   });
   const finish = (e) => {
     if (sweep) {
-      sweep = null;
-      paletteOp({ op: "sweep_end" });
+      if (!sweep.ending) {
+        sweep.ending = true;
+        sweepFlush();
+      }
       return;
     }
     if (!drag) return;
@@ -578,7 +642,12 @@ export function createUsedColorsPanel() {
     return items;
   }
 
-  subscribe("palette", render);
+  // なぞっているあいだは一覧を作り直さない（なぞった行の見た目はその場で変えている）。
+  // 最後に届いたものを、なぞり終えてから出す。
+  subscribe("palette", (p) => {
+    if (sweep) sweep.held = p;
+    else render(p);
+  });
   root.style.setProperty("--cu-row", `${ROW_HEIGHT}px`);
   return root;
 }

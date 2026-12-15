@@ -151,7 +151,7 @@
   "トゥイーンの絵が見つかりませんでした。": "Could not find the tween drawings.",
   "トゥイーンを解除しました（中割りは通常のセルになりました）。": "Released the tween; its in-betweens are now ordinary cells.",
   "トゥイーンを解除できませんでした。": "Could not release the tween.",
-  "ドラッグ・Shift＋クリック：複数選択／選択範囲をそのままドラッグ：まとめて移動／番号・✗の箱：移動／Alt＋ドラッグ：複製／左右端：伸縮／Space：ハンド／{ctrl}＋ホイール：拡大縮小": "Drag or Shift-click: multiple selection / drag the selection itself: move it together / number or ✗ box: move / Alt-drag: duplicate / left and right edges: resize / Space: pan / {ctrl}+wheel: zoom",
+  "ドラッグ・Shift＋クリック：複数選択／選択範囲をそのままドラッグ：まとめて移動／番号・✗の箱：移動／Alt＋ドラッグ：複製／左右端：伸縮／Space：ハンド／{ctrl}＋ホイール：拡大縮小／Alt＋ホイール：時間の方向だけ拡大縮小": "Drag or Shift-click: multiple selection / drag the selection itself: move it together / number or ✗ box: move / Alt-drag: duplicate / left and right edges: resize / Space: pan / {ctrl}+wheel: zoom / Alt+wheel: zoom the time axis only",
   "ハードライト": "Hard Light",
   "バケツ・投げ縄塗り・串刺し塗りと、投げ縄選択・長方形選択・自動選択を、それぞれ1つのアイコンに重ねます。もう一度押すか長押しで切り替えます。": "Stacks Bucket, Lasso fill and Paint through frames, and Lasso select, Rectangle select and Auto select, into one icon each. Click again or press and hold to switch.",
   "バンクにない番号": "a number not in the bank",
@@ -578,7 +578,7 @@
   "彩": "P",
   "主線プレーン": "Line plane",
   "彩色プレーン": "Paint plane",
-  "{name}の表示を切り替えます（画面だけ。書き出しは重ねた1枚のまま）。主線は使用色で「実線として登録」した色、彩色はそれ以外の色で、主線の下は両側の塗りで埋めて見せます。": "Shows or hides the {name} (display only; exports stay one combined image). Lines are the colors registered as solid lines in Used Colors; paint is everything else, with the area under the lines filled from both sides.",
+  "{name}の表示を切り替えます（画面だけ。書き出しは重ねた1枚のまま。上下になぞると一括）。主線は使用色で「実線として登録」した色、彩色はそれ以外の色で、主線の下は両側の塗りで埋めて見せます。": "Shows or hides the {name} (display only; exports stay one combined image; drag up or down to switch several layers at once). Lines are the colors registered as solid lines in Used Colors; paint is everything else, with the area under the lines filled from both sides.",
   "（実線）": " (solid line)",
   "選択した{count}色": "{count} selected colors",
   "この色で描けるようにします。": "Draw with this color.",
@@ -586,5 +586,6 @@
   "タイムシートが複数あるため、{names}をそれぞれタイムラインにしました。": "Several time sheets were found; each of {names} became its own timeline.",
   "タイムシート「{path}」を読み込めないため飛ばしました：{error}": "Skipped the time sheet “{path}” because it could not be read: {error}",
   "タイムライン{number}": "Timeline {number}",
-  "タイムライン：兼用カットのタイムシートを切り替えます。絵は共有します。": "Timeline: switch between the time sheets of a shared cut. The drawings are shared."
+  "タイムライン：兼用カットのタイムシートを切り替えます。絵は共有します。": "Timeline: switch between the time sheets of a shared cut. The drawings are shared.",
+  "左端の＞でサムネイルを開閉、目のアイコンで表示／非表示を切替（上下になぞると一括）、ダブルクリックでレイヤー名を変更。": "Click the > on the left to show/hide thumbnails and the eye icon to show/hide the layer (drag up or down to switch several at once); double-click to rename the layer."
 }
