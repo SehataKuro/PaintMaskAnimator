@@ -472,6 +472,7 @@ fn main() {
             timesheet_paper::paper_settings_export,
             timesheet_paper::paper_settings_import,
             timeline::timeline_set_mode,
+            timeline::timeline_switch,
             timeline::timeline_set_fps,
             timeline::timeline_set_range,
             timeline::timeline_set_options,

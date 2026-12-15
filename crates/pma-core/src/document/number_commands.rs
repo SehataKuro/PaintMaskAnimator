@@ -52,9 +52,39 @@ impl Document {
                 legacy.number = legacy.number.map(mapped);
             }
         }
+        // ほかのタイムライン（兼用カット）も同じ絵を指すよう、番号を付け替える。
+        self.for_each_stored_row(|row| {
+            let Some(position) = row.positions.get_mut(&track) else {
+                return;
+            };
+            if let Reference::Number(number) = &mut position.reference {
+                *number = mapped(*number);
+            }
+            position.compatibility.retained_number =
+                position.compatibility.retained_number.map(mapped);
+            if let Some(legacy) = position
+                .compatibility
+                .legacy
+                .as_mut()
+                .and_then(|pos| pos.legacy.as_mut())
+            {
+                legacy.number = legacy.number.map(mapped);
+            }
+            if position
+                .compatibility
+                .dense_import
+                .as_ref()
+                .is_some_and(|_| position.number().is_some())
+            {
+                position.compatibility.dense_import = None;
+            }
+        });
     }
 
     /// Python の normalize_sheet_numbers と同様に、シート初出順の後に未配置番号を詰める。
+    /// タイムラインが複数ある文書（兼用カット）では絵を共有しているので、カットをまたいで
+    /// 振り直す：タイムラインの一覧の順に各シートを見て、登場する順に振る（付け替えは
+    /// ほかのタイムラインのシートにも当たる）。
     pub fn normalize_sheet_numbers(&mut self, layers: &[usize]) -> Result<ChangeSet, Error> {
         if layers.iter().any(|&layer| layer >= self.track_order.len()) {
             return Err(invalid());
@@ -66,8 +96,7 @@ impl Document {
             let mut all: BTreeSet<_> = edited.tracks[&track].cells.keys().copied().collect();
             let mut placed = Vec::new();
             let mut seen = BTreeSet::new();
-            for id in &edited.frame_order {
-                let position = &edited.sheet[id].positions[&track];
+            for position in edited.positions_across_timelines(track) {
                 if let Some(number) = position.number() {
                     all.insert(number);
                     if !position.pending

@@ -167,6 +167,15 @@ export function createTimelinePanel({ invoke }) {
   const modeSheet = button("シート", "シート：タイムシートの絵番号を保持", () => setMode("sheet"), "tl-tab sheet");
   const modeSequence = button("連番", "連番：左から順番に自動採番", () => setMode("sequence"), "tl-tab sequence");
   const modeTabs = el("div", { class: "tl-tabs" }, modeSheet, modeSequence);
+  // 兼用カット：タイムシートが複数ならタイムラインを選ぶ（絵は共有、シートだけ切り替わる）。
+  const timelinePick = el("select", { class: "tl-timeline", title: tr("タイムライン：兼用カットのタイムシートを切り替えます。絵は共有します。") });
+  timelinePick.addEventListener("change", () => {
+    const index = Number(timelinePick.value);
+    if (Number.isInteger(index) && index !== view?.active_timeline) {
+      call("timeline_switch", { index }, { changed: true, reveal: true });
+    }
+  });
+  const timelineSep = sep();
   const opacityLabel = el("span", { class: "tl-label" }, tr("不透明"));
   const opacity = el("input", {
     type: "range", min: "0", max: "100", value: "100", class: "tl-opacity",
@@ -200,7 +209,7 @@ export function createTimelinePanel({ invoke }) {
   const fps = el("input", { type: "number", min: "1", max: "60", value: "24", class: "tl-fps", title: "fps" });
   const fpsLabel = el("span", { class: "tl-label" }, "fps");
   toolbar.append(
-    modeTabs, sep(), opacityLabel, opacity, opacityValue, sep(),
+    timelinePick, timelineSep, modeTabs, sep(), opacityLabel, opacity, opacityValue, sep(),
     addBlank, addExposure, del, remap, sep(), normalize, badge,
     el("span", { class: "tl-stretch" }),
     first, prev, prevKey, play, nextKey, next, last, counter,
@@ -337,11 +346,26 @@ export function createTimelinePanel({ invoke }) {
     statusTimer = setTimeout(() => status.classList.remove("shown"), 2600);
   }
 
+  function syncTimelines() {
+    const names = view?.timelines ?? [];
+    const shown = names.length > 1;
+    timelinePick.style.display = shown ? "" : "none";
+    timelineSep.style.display = shown ? "" : "none";
+    if (!shown) return;
+    const labels = names.map((name, i) => name || tr("タイムライン{number}", { number: i + 1 }));
+    if (timelinePick.dataset.labels !== JSON.stringify(labels)) {
+      timelinePick.replaceChildren(...labels.map((label, i) => el("option", { value: String(i) }, label)));
+      timelinePick.dataset.labels = JSON.stringify(labels);
+    }
+    timelinePick.value = String(view.active_timeline ?? 0);
+  }
+
   function syncToolbar() {
     const loaded = !!view?.loaded;
     empty.style.display = loaded ? "none" : "";
     modeSheet.classList.toggle("active", view?.mode === "sheet");
     modeSequence.classList.toggle("active", view?.mode === "sequence");
+    syncTimelines();
     addExposure.style.display = sheet() ? "" : "none";
     normalize.disabled = !sheet();
     badge.textContent = view?.normalize_pending ? String(view.normalize_pending) : "";

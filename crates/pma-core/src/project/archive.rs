@@ -624,9 +624,14 @@ fn decode_v2(mut payload: Json, archive: &mut Archive<'_>) -> Result<OpenedProje
         return Err(error);
     }
     let plan = plan.map_err(|_| InvalidStructure)?;
-    let document = v2::from_plan(&payload.to_value(), &plan, &images)
+    let value = payload.to_value();
+    let mut document = v2::from_plan(&value, &plan, &images)
         .map_err(|error| ProjectError::Invalid(error.to_string()))?;
-    for key in ["tracks", "frame_durations"] {
+    // 兼用カットのほかのタイムライン（無ければ何もしない）。
+    document
+        .load_timelines(&value["timelines"])
+        .map_err(|error| ProjectError::Invalid(error.to_string()))?;
+    for key in ["tracks", "frame_durations", "timelines"] {
         payload.remove(key);
     }
     Ok(OpenedProject {

@@ -15,10 +15,50 @@ use crate::import::image::{place_centered, to_document_image, MAX_IMAGE_DIMENSIO
 /// 読み込んだカットフォルダー。
 #[derive(Clone, Debug)]
 pub struct CutFolderRead {
-    /// CLIP と同じ形のアニメーション（fps は渡した値、始まりは 0）。
+    /// CLIP と同じ形のアニメーション（fps は渡した値、始まりは 0）。最初のタイムシートの
+    /// タイミングを持つ。
     pub animation: ClipAnimation,
+    /// 2枚目以降のタイムシート（兼用カット）。列は `animation.layers` と同じ並び。
+    pub timelines: Vec<SheetTimeline>,
     /// 読み込めたが知らせたいこと（Qt の notes）。
     pub notes: Vec<String>,
+}
+
+/// 2枚目以降のタイムシートのタイミング。
+#[derive(Clone, Debug)]
+pub struct SheetTimeline {
+    /// タイムラインの名前（タイムシートのファイル名）。
+    pub name: String,
+    /// 最後のコマ（始まりは 0）。
+    pub end_frame: i64,
+    /// 列（`animation.layers` の並び）ごとのキー。
+    pub keys: Vec<Vec<CelKey>>,
+}
+
+impl CutFolderRead {
+    /// `index` 番目のタイムライン（0 は最初のタイムシート）の列。絵は最初の列と共有する。
+    pub fn timeline_layers(&self, index: usize) -> (String, i64, Vec<AnimationLayer>) {
+        let animation = &self.animation;
+        if index == 0 {
+            return (
+                animation.timeline_name.clone(),
+                animation.end_frame,
+                animation.layers.clone(),
+            );
+        }
+        let sheet = &self.timelines[index - 1];
+        let layers = animation
+            .layers
+            .iter()
+            .zip(&sheet.keys)
+            .map(|(layer, keys)| AnimationLayer {
+                name: layer.name.clone(),
+                keys: keys.clone(),
+                cels: layer.cels.clone(),
+            })
+            .collect();
+        (sheet.name.clone(), sheet.end_frame, layers)
+    }
 }
 
 /// 書き出しで使えない文字を `_` にした、列のフォルダー名の鍵。
@@ -36,12 +76,28 @@ fn replaced_key(name: &str) -> String {
     py::casefold(py::strip_chars(&replaced, " ."))
 }
 
+/// タイムシートのファイル名から拡張子を除いた名前。
+fn sheet_name(path: &str) -> String {
+    crate::export::cut_folder::path_stem(path.rsplit('/').next().unwrap_or(path)).to_string()
+}
+
+/// 読んだタイムシート1枚：名前・長さ・セルの列（列名と状態）。
+struct ParsedSheet {
+    name: String,
+    duration: usize,
+    columns: Vec<(String, Vec<Option<i64>>)>,
+}
+
 /// カットフォルダーを読む（`read_cut_folder`）。
 ///
 /// * `root_name`：フォルダーの名前（文書の出どころの名前）。
 /// * `read_text(相対パス)`：タイムシートの文字列（UTF-8、BOM は付いていてよい）。
 /// * `load(相対パス)`：セル画像（乗算済み）。失敗は理由の文字列。
 /// * `fps`：今のタイムラインの fps（Qt は読み込んだ文書にそのまま使う）。
+///
+/// タイムシートが複数あれば（兼用カット）、すべて読んでタイムラインにする。列はどれかの
+/// タイムシートに出てくる列を、出てきた順に並べる。最初のタイムシートが読めなければ失敗、
+/// 2枚目以降が読めなければ知らせて飛ばす。
 ///
 /// 失敗は Qt の文言（`OperationError` の文字列）。
 pub fn read_cut_folder(
@@ -51,25 +107,43 @@ pub fn read_cut_folder(
     load: &mut dyn FnMut(&str) -> Result<PremulImage, String>,
     fps: f64,
 ) -> Result<CutFolderRead, String> {
-    let Some(sheet_path) = contents.timesheets.first() else {
+    if contents.timesheets.is_empty() {
         return Err("タイムシート（.xdts／.tdts）が見つかりません。".into());
-    };
-    let mut notes = Vec::new();
-    if contents.timesheets.len() > 1 {
-        notes.push(format!(
-            "タイムシートが複数あるため「{sheet_path}」を使いました。"
-        ));
     }
-    let text = read_text(sheet_path)?;
-    let sheet = parse_timesheet(&text).map_err(|e| e.to_string())?;
-    let duration = sheet.end_frame + 1;
-    let columns: Vec<_> = sheet
-        .tracks
-        .iter()
-        .filter(|track| track.group == ColumnGroup::Cell)
-        .collect();
-    if columns.is_empty() {
-        return Err("タイムシートにセルの列がありません。".into());
+    let mut notes = Vec::new();
+    let mut sheets: Vec<ParsedSheet> = Vec::new();
+    for (index, sheet_path) in contents.timesheets.iter().enumerate() {
+        let parsed = read_text(sheet_path).and_then(|text| {
+            let sheet = parse_timesheet(&text).map_err(|e| e.to_string())?;
+            let columns: Vec<_> = sheet
+                .tracks
+                .iter()
+                .filter(|track| track.group == ColumnGroup::Cell)
+                .map(|track| (track.name.clone(), track.states.clone()))
+                .collect();
+            if columns.is_empty() {
+                return Err("タイムシートにセルの列がありません。".to_string());
+            }
+            Ok(ParsedSheet {
+                name: sheet_name(sheet_path),
+                duration: sheet.end_frame + 1,
+                columns,
+            })
+        });
+        match parsed {
+            Ok(sheet) => sheets.push(sheet),
+            Err(error) if index == 0 => return Err(error),
+            Err(error) => notes.push(format!(
+                "タイムシート「{sheet_path}」を読み込めないため飛ばしました：{error}"
+            )),
+        }
+    }
+    if sheets.len() > 1 {
+        let names: Vec<_> = sheets.iter().map(|s| format!("「{}」", s.name)).collect();
+        notes.push(format!(
+            "タイムシートが複数あるため、{}をそれぞれタイムラインにしました。",
+            names.join("")
+        ));
     }
 
     let mut size: Option<(usize, usize)> = None;
@@ -100,41 +174,64 @@ pub fn read_cut_folder(
             Ok(out)
         };
 
-    let mut layers = Vec::new();
-    let mut used: Vec<String> = Vec::new();
-    let mut missing: Vec<String> = Vec::new();
-    for column in &columns {
-        let name = py::strip(&column.name).to_string();
-        let mut key = py::casefold(&name);
-        if contents.column(&key).is_none() {
-            key = replaced_key(&name);
-        }
-        used.push(key.clone());
-        let drawings = contents
-            .cels
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, d)| d);
-        let cels = column_images(drawings)?;
-        let mut keys = Vec::new();
-        for (frame, number) in exposure_keys(&column.states) {
-            let mut tag = number.map(|n| n.to_string()).unwrap_or_default();
-            if !tag.is_empty() && !cels.iter().any(|(t, _)| *t == tag) {
-                missing.push(format!("{name}{tag}"));
-                tag.clear();
+    // 列：どれかのタイムシートに出てくる列を、出てきた順に（同じ列は一つ）。
+    let mut column_keys: Vec<(String, String)> = Vec::new();
+    for sheet in &sheets {
+        for (column_name, _) in &sheet.columns {
+            let name = py::strip(column_name).to_string();
+            let mut key = py::casefold(&name);
+            if contents.column(&key).is_none() {
+                key = replaced_key(&name);
             }
-            keys.push(CelKey {
-                frame: frame as i64,
-                tag,
-            });
+            if !column_keys.iter().any(|(k, _)| *k == key) {
+                column_keys.push((key, name));
+            }
         }
-        layers.push(AnimationLayer { name, keys, cels });
+    }
+
+    let mut layers = Vec::new();
+    let mut missing: Vec<String> = Vec::new();
+    // タイムシートごと・列ごとのキー。
+    let mut sheet_keys: Vec<Vec<Vec<CelKey>>> = vec![Vec::new(); sheets.len()];
+    for (key, name) in &column_keys {
+        let drawings = contents.cels.iter().find(|(k, _)| k == key).map(|(_, d)| d);
+        let cels = column_images(drawings)?;
+        for (sheet, out) in sheets.iter().zip(&mut sheet_keys) {
+            let mut keys = Vec::new();
+            let states = sheet.columns.iter().find(|(column_name, _)| {
+                let n = py::strip(column_name);
+                py::casefold(n) == *key || replaced_key(n) == *key
+            });
+            for (frame, number) in states.map(|(_, s)| exposure_keys(s)).into_iter().flatten() {
+                let mut tag = number.map(|n| n.to_string()).unwrap_or_default();
+                if !tag.is_empty() && !cels.iter().any(|(t, _)| *t == tag) {
+                    let label = format!("{name}{tag}");
+                    if !missing.contains(&label) {
+                        missing.push(label);
+                    }
+                    tag.clear();
+                }
+                keys.push(CelKey {
+                    frame: frame as i64,
+                    tag,
+                });
+            }
+            out.push(keys);
+        }
+        layers.push(AnimationLayer {
+            name: name.clone(),
+            keys: Vec::new(),
+            cels,
+        });
     }
     for (key, drawings) in &contents.cels {
-        if used.contains(key) {
+        if column_keys.iter().any(|(k, _)| k == key) {
             continue;
         }
         let cels = column_images(Some(drawings))?;
+        for out in &mut sheet_keys {
+            out.push(Vec::new());
+        }
         layers.push(AnimationLayer {
             name: contents.name_of(key).unwrap_or(key).to_string(),
             keys: Vec::new(),
@@ -149,8 +246,33 @@ pub fn read_cut_folder(
             "画像サイズが上限を超えています。\n{width} × {height}px"
         ));
     }
-    let end_frame = duration as i64 - 1;
+    let mut sheet_keys = sheet_keys.into_iter();
+    let first_keys = sheet_keys.next().unwrap_or_default();
+    for (layer, keys) in layers.iter_mut().zip(first_keys) {
+        layer.keys = keys;
+    }
+    let end_frame = sheets[0].duration as i64 - 1;
     check_frames(width, height, 0, end_frame, &layers).map_err(|e| e.0)?;
+    let mut timelines = Vec::new();
+    for (sheet, keys) in sheets.iter().skip(1).zip(sheet_keys) {
+        let end_frame = sheet.duration as i64 - 1;
+        let timeline = SheetTimeline {
+            name: sheet.name.clone(),
+            end_frame,
+            keys,
+        };
+        let shaped: Vec<_> = layers
+            .iter()
+            .zip(&timeline.keys)
+            .map(|(layer, keys)| AnimationLayer {
+                name: layer.name.clone(),
+                keys: keys.clone(),
+                cels: layer.cels.clone(),
+            })
+            .collect();
+        check_frames(width, height, 0, end_frame, &shaped).map_err(|e| e.0)?;
+        timelines.push(timeline);
+    }
     if !missing.is_empty() {
         let mut shown = missing
             .iter()
@@ -168,13 +290,10 @@ pub fn read_cut_folder(
             "大きさの違うセル{resized}枚は、中央に置いて大きさを揃えました。"
         ));
     }
-    let timeline_name =
-        crate::export::cut_folder::path_stem(sheet_path.rsplit('/').next().unwrap_or(sheet_path))
-            .to_string();
     Ok(CutFolderRead {
         animation: ClipAnimation {
             source_name: root_name.to_string(),
-            timeline_name,
+            timeline_name: sheets[0].name.clone(),
             width,
             height,
             fps,
@@ -182,6 +301,7 @@ pub fn read_cut_folder(
             end_frame,
             layers,
         },
+        timelines,
         notes,
     })
 }
@@ -288,6 +408,50 @@ mod tests {
         assert_eq!(a.timeline_name, "cut");
         assert!(read.notes[0].contains("A5"));
         assert!(a.layers[2].keys.is_empty());
+    }
+
+    #[test]
+    fn every_timesheet_becomes_a_timeline_over_the_same_cels() {
+        let entries = vec![
+            dir("_ts", vec![file("c028.xdts"), file("c034.xdts")]),
+            dir(
+                "A",
+                vec![file("A_0001.png"), file("A_0002.png"), file("A_0003.png")],
+            ),
+            dir("B", vec![file("B_0001.png")]),
+        ];
+        let first = xdts(&[("A", &[Some(1), Some(2)])]);
+        let second = xdts(&[("B", &[Some(1)]), ("A", &[Some(3), Some(3), Some(3)])]);
+        let contents = scan_cut_folder(&entries);
+        let read = read_cut_folder(
+            "cut",
+            &contents,
+            &mut |path| {
+                Ok(if path.contains("c034") {
+                    second.clone()
+                } else {
+                    first.clone()
+                })
+            },
+            &mut |path| Ok(image(2, 2, path.len() as u8)),
+            24.0,
+        )
+        .unwrap();
+        let a = &read.animation;
+        assert_eq!(a.timeline_name, "c028");
+        let names: Vec<&str> = a.layers.iter().map(|l| l.name.as_str()).collect();
+        // 列はどれかのタイムシートに出てくる順。
+        assert_eq!(names, ["A", "B"]);
+        assert_eq!(a.end_frame, 1);
+        assert!(a.layers[1].keys.is_empty());
+        assert_eq!(read.timelines.len(), 1);
+        let (name, end, layers) = read.timeline_layers(1);
+        assert_eq!((name.as_str(), end), ("c034", 2));
+        assert_eq!(layers[0].keys[0].tag, "3");
+        assert_eq!(layers[1].keys[0].tag, "1");
+        // 絵は同じ（列ごとに3枚と1枚）。
+        assert_eq!(layers[0].cels.len(), 3);
+        assert!(read.notes.iter().any(|n| n.contains("c034")));
     }
 
     #[test]

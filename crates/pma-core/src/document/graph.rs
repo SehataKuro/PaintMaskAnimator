@@ -766,6 +766,8 @@ impl Document {
             height,
             next_frame_id,
             next_track_id,
+            timelines: Default::default(),
+            sequence_views: Vec::new(),
             blank: None,
             frame_order,
             track_order,

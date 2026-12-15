@@ -83,6 +83,8 @@ impl Document {
             next_track_id: 1,
             // Python の from_graph と同じく雛形は持たない（命令が要るときに作る）。
             blank: None,
+            timelines: Default::default(),
+            sequence_views: Vec::new(),
         })
     }
 }

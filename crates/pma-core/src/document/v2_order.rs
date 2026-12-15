@@ -12,6 +12,9 @@ const GENERATED: &[&str] = &[
     "tracks",
 ];
 
+/// 文書が持つときだけ書く項目（無ければメタデータに残っていても書かない）。
+const OPTIONAL_GENERATED: &[&str] = &["timelines"];
+
 fn field_order(field: &str) -> &[&str] {
     match field {
         "canvas" => &["width", "height"],
@@ -156,7 +159,7 @@ impl Projection {
                     return Err(invalid());
                 }
                 key(&mut out, name);
-                if GENERATED.contains(&name) {
+                if GENERATED.contains(&name) || OPTIONAL_GENERATED.contains(&name) {
                     write_value(&mut out, name, value);
                 } else {
                     out.push_str(&value_text[..size]);
@@ -174,6 +177,12 @@ impl Projection {
             if !emitted.contains(name) {
                 key(&mut out, name);
                 write_value(&mut out, name, &self.payload[name]);
+            }
+        }
+        for &name in OPTIONAL_GENERATED {
+            if let Some(value) = self.payload.get(name).filter(|_| !emitted.contains(name)) {
+                key(&mut out, name);
+                write_value(&mut out, name, value);
             }
         }
         out.push('}');

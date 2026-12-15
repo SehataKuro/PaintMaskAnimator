@@ -377,6 +377,13 @@ impl Session {
         self.cache.clear();
     }
 
+    /// 末尾にコマを足しただけのとき（形は変わったが、それより前のコマの合成は変わらない）。
+    /// 控えた合成は、足す前のコマ数 `kept` より前のコマの分だけ残す。
+    pub fn touch_appended_frames(&mut self, kept: usize) {
+        self.structure_revision += 1;
+        self.cache.by_frame.retain(|&frame, _| frame < kept);
+    }
+
     /// 絵が変わった（控えた合成を捨てる）。
     pub fn touch_pixels(&mut self) {
         self.pixels_revision += 1;
