@@ -201,6 +201,16 @@ button:hover { background: var(--hover); }
   font: inherit;
   font-size: 12px;
 }
+.tl-timeline {
+  height: 22px;
+  max-width: 160px;
+  background: var(--surface-alt);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+}
 .tl-body { position: relative; flex: 1; min-height: 0; }
 .tl-scroll { position: absolute; inset: 0; overflow: auto; }
 .tl-spacer { pointer-events: none; }

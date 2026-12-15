@@ -131,6 +131,26 @@ pub struct CutApplied {
     pub notes: Vec<String>,
 }
 
+/// どのタイムシートにも置かれていないセルの数。
+fn unused_cels(read: &CutFolderRead) -> usize {
+    read.animation
+        .layers
+        .iter()
+        .enumerate()
+        .map(|(li, layer)| {
+            let used = |tag: &str| {
+                layer.keys.iter().any(|k| k.tag == tag)
+                    || read.timelines.iter().any(|t| {
+                        t.keys
+                            .get(li)
+                            .is_some_and(|keys| keys.iter().any(|k| k.tag == tag))
+                    })
+            };
+            layer.cels.iter().filter(|(tag, _)| !used(tag)).count()
+        })
+        .sum()
+}
+
 /// 今の文書をカットフォルダーで置き換える（履歴は空）。Qt の `_replace_document` と同じく、
 /// メモ・描画色・表示・カラーチャートは残し、fps は今のまま。
 pub fn replace_with_cut_folder(
@@ -140,7 +160,33 @@ pub fn replace_with_cut_folder(
     rules: Option<&crate::imports::CutRules>,
 ) -> Result<CutApplied, String> {
     let parsed = &read.animation;
-    let archived = crate::imports_clip::replace_document(s, parsed, false)?.1;
+    // 兼用カット：2枚目以降のタイムシートは、同じ絵を共有するタイムラインにする。
+    let add_timelines = |document: &mut Document, replaced: (usize, usize)| {
+        for index in 1..=read.timelines.len() {
+            let (sheet_name, end_frame, layers) = read.timeline_layers(index);
+            let built = Document::from_animation(
+                parsed.width,
+                parsed.height,
+                0,
+                end_frame,
+                &layers,
+                replaced,
+            )
+            .map_err(crate::i18n::err)?;
+            document
+                .push_timeline_from(&built.document, &sheet_name)
+                .map_err(crate::i18n::err)?;
+        }
+        Ok(())
+    };
+    let first_archived =
+        crate::imports_clip::replace_document_with(s, parsed, false, add_timelines)?.1;
+    // どのタイムシートにも置かれていないセルの数（タイムシートが一枚なら今までと同じ数）。
+    let archived = if read.timelines.is_empty() {
+        first_archived
+    } else {
+        unused_cels(read)
+    };
     // 名前の付け方と、読み込んだときの絵・タイミングを覚える（#120）。
     if let (Some(rules), Some(p)) = (rules, &mut s.project) {
         let source = crate::cut_source::Source::new(&rules.path, &rules.rules, &p.document)?;
@@ -721,5 +767,109 @@ mod tests {
         let check = reconvert_check(&s).unwrap();
         assert!(check.paths.is_empty());
         assert!(check.status.unwrap().contains("再変換できるのは"));
+    }
+
+    fn listed(
+        name: &str,
+        children: Vec<pma_core::export::cut_folder::ListedEntry>,
+    ) -> pma_core::export::cut_folder::ListedEntry {
+        pma_core::export::cut_folder::ListedEntry {
+            name: name.into(),
+            is_file: children.is_empty() && name.contains('.'),
+            is_dir: !name.contains('.'),
+            children,
+        }
+    }
+
+    /// 1列（A）のタイムシート。`states` はコマごとの番号（None は空セル）。
+    fn xdts(states: &[Option<i64>]) -> String {
+        let frames: Vec<String> = states
+            .iter()
+            .enumerate()
+            .map(|(frame, state)| {
+                let value = state.map_or("SYMBOL_NULL_CELL".to_string(), |n| n.to_string());
+                format!(r#"{{"frame":{frame},"data":[{{"id":0,"values":["{value}"]}}]}}"#)
+            })
+            .collect();
+        format!(
+            "exchangeDigitalTimeSheet Save Data
+{{\"version\":5,\"timeTables\":[{{\"duration\":{},\"timeTableHeaders\":[{{\"fieldId\":0,\"names\":[\"A\"]}}],\"fields\":[{{\"fieldId\":0,\"tracks\":[{{\"trackNo\":0,\"frames\":[{}]}}]}}]}}]}}",
+            states.len(),
+            frames.join(",")
+        )
+    }
+
+    /// 兼用カット（c028 は A1・A2、c034 は A3）：タイムラインが2本でき、連番では
+    /// シートに置いていない A3 も選べ、シートへ戻ると仮のコマは残らない。
+    #[test]
+    fn shared_cut_folder_makes_timelines_and_sequence_reaches_every_cel() {
+        use crate::timeline::Mode;
+        let entries = vec![
+            listed(
+                "_ts",
+                vec![listed("c028.xdts", vec![]), listed("c034.xdts", vec![])],
+            ),
+            listed(
+                "A",
+                vec![
+                    listed("A_0001.png", vec![]),
+                    listed("A_0002.png", vec![]),
+                    listed("A_0003.png", vec![]),
+                ],
+            ),
+        ];
+        let contents = scan_cut_folder(&entries);
+        let first = xdts(&[Some(1), Some(1), Some(2)]);
+        let second = xdts(&[Some(3), Some(3)]);
+        let read = read_cut_folder(
+            "cut",
+            &contents,
+            &mut |path| {
+                Ok(if path.contains("c034") {
+                    second.clone()
+                } else {
+                    first.clone()
+                })
+            },
+            &mut |path| {
+                let v = path.as_bytes()[path.len() - 5]; // 番号の最後の桁（"A/A_0003.png" なら b'3'）
+                pma_core::import::image::to_premultiplied(2, 2, &[v, 0, 0, 255].repeat(4))
+                    .map_err(|e| e.to_string())
+            },
+            24.0,
+        )
+        .unwrap();
+        let mut s = Session::unloaded(8, 8);
+        let applied = replace_with_cut_folder(&mut s, &read, "cut", None).unwrap();
+        // どのタイムシートにも置かれていないセルは無い。
+        assert!(!applied.notes.iter().any(|n| n.contains("連番に保持")));
+        let doc = |s: &Session| s.project.as_ref().unwrap().document.clone();
+        assert_eq!(doc(&s).timeline_names(), ["c028", "c034"]);
+        assert_eq!(doc(&s).frame_order().len(), 3);
+
+        s.timeline_set_mode(Mode::Sequence).unwrap();
+        // 連番の3番目（A3）は c028 のシートに無いが、選べる。
+        s.timeline_select(0, 2, "replace").unwrap();
+        let d = doc(&s);
+        let (current, _) = current_index(&d);
+        assert_eq!(d.position_cell(current, 0).unwrap().image.rgba()[0], b'3');
+        // 次へ進めると番号順に回る（3 の次は端なので 3 のまま）。
+        s.timeline_navigate("first").unwrap();
+        s.timeline_navigate("next").unwrap();
+        s.timeline_navigate("next").unwrap();
+        let d = doc(&s);
+        let (current, _) = current_index(&d);
+        assert_eq!(d.position_cell(current, 0).unwrap().image.rgba()[0], b'3');
+
+        s.timeline_set_mode(Mode::Sheet).unwrap();
+        let d = doc(&s);
+        assert_eq!(d.frame_order().len(), 3);
+        assert!(!d.has_pending_positions());
+
+        s.timeline_switch(1).unwrap();
+        let d = doc(&s);
+        assert_eq!(d.active_timeline(), 1);
+        assert_eq!(d.frame_order().len(), 2);
+        assert_eq!(s.timeline_view().timelines, ["c028", "c034"]);
     }
 }

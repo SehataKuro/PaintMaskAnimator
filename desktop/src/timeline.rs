@@ -211,6 +211,10 @@ pub struct TimelineView {
     /// 上のレイヤーから。
     pub rows: Vec<RowView>,
     pub selection: Vec<(usize, usize)>,
+    /// タイムラインの名前（兼用カットでは複数）。
+    pub timelines: Vec<String>,
+    /// 今のタイムラインの位置。
+    pub active_timeline: usize,
 }
 
 /// 再生中に画面へ送る現在コマ。
@@ -313,6 +317,25 @@ pub fn sheet_row(doc: &Document, layer: usize) -> (Vec<SpanView>, Vec<GapView>) 
     (spans, gaps)
 }
 
+/// 連番の表示で列 `layer` の番号 `number` を見るコマ。シートに置いていない番号（連番保管・
+/// ほかのタイムラインだけの絵）は仮のコマを足して返す。番号の絵が無ければ None。
+fn sequence_view(doc: &mut Document, layer: usize, number: i64) -> Option<usize> {
+    let number = pma_core::document::model::CellNumber::new(number).ok()?;
+    doc.sequence_view_column(layer, number).ok()
+}
+
+/// 連番の表示で今の番号から `step` だけ進めた番号のコマ（シートに置いていない番号も含む）。
+fn sequence_step(
+    doc: &mut Document,
+    layer: usize,
+    current: usize,
+    step: i64,
+    wrap: bool,
+) -> Option<usize> {
+    let number = doc.sequence_step_number(layer, current, step, wrap)?;
+    doc.sequence_view_column(layer, number).ok()
+}
+
 /// 連番表示の一行（Qt の refresh の連番の分岐）。
 pub fn sequence_row(doc: &Document, layer: usize) -> Vec<SpanView> {
     let track = doc.track_order()[layer];
@@ -388,6 +411,8 @@ impl TimelineUi {
                 can_redo: false,
                 rows: Vec::new(),
                 selection: Vec::new(),
+                timelines: Vec::new(),
+                active_timeline: 0,
             };
         };
         let (current, active) = current_index(doc);
@@ -450,6 +475,8 @@ impl TimelineUi {
             can_redo: history.1,
             rows,
             selection: self.selection.iter().copied().collect(),
+            timelines: doc.timeline_names(),
+            active_timeline: doc.active_timeline(),
         }
     }
 
@@ -483,7 +510,7 @@ impl TimelineUi {
                     .map_err(crate::i18n::err)?;
             }
             Mode::Sequence => {
-                if let Some(frame) = doc.sequence_number_column(layer, column as i64 + 1) {
+                if let Some(frame) = sequence_view(doc, layer, column as i64 + 1) {
                     doc.set_selection_index(frame, layer)
                         .map_err(crate::i18n::err)?;
                 } else {
@@ -548,12 +575,12 @@ impl TimelineUi {
         let (current, active) = current_index(doc);
         let count = doc.frame_order().len();
         let target = match (self.mode, to) {
-            (Mode::Sequence, "previous") => doc.sequence_step(active, current, -1, false),
-            (Mode::Sequence, "next") => doc.sequence_step(active, current, 1, false),
-            (Mode::Sequence, "previous_key") => doc.sequence_step(active, current, -1, true),
-            (Mode::Sequence, "next_key") => doc.sequence_step(active, current, 1, true),
-            (Mode::Sequence, "first") => doc.sequence_step(active, current, -1_000_000, false),
-            (Mode::Sequence, "last") => doc.sequence_step(active, current, 1_000_000, false),
+            (Mode::Sequence, "previous") => sequence_step(doc, active, current, -1, false),
+            (Mode::Sequence, "next") => sequence_step(doc, active, current, 1, false),
+            (Mode::Sequence, "previous_key") => sequence_step(doc, active, current, -1, true),
+            (Mode::Sequence, "next_key") => sequence_step(doc, active, current, 1, true),
+            (Mode::Sequence, "first") => sequence_step(doc, active, current, -1_000_000, false),
+            (Mode::Sequence, "last") => sequence_step(doc, active, current, 1_000_000, false),
             (Mode::Sheet, "previous") => Some(current.saturating_sub(1)),
             (Mode::Sheet, "next") => {
                 // Python の next_frame は advance_frame（最後なら1コマ延ばす）。
@@ -578,6 +605,10 @@ impl TimelineUi {
     /// 配置待ちを置いたら（文書を変えたら）true。
     pub fn set_mode(&mut self, doc: &mut Document, mode: Mode) -> Result<bool, String> {
         let mut placed = false;
+        if self.mode == Mode::Sequence && mode == Mode::Sheet {
+            // 連番で見るために足した仮のコマは、シートへ置かずに取り除く。
+            doc.clear_sequence_views().map_err(crate::i18n::err)?;
+        }
         if self.mode == Mode::Sequence && mode == Mode::Sheet && doc.has_pending_positions() {
             doc.place_pending_entries().map_err(crate::i18n::err)?;
             placed = true;
@@ -1551,9 +1582,46 @@ impl Session {
             self.timeline.mode = mode;
             return Ok(());
         }
+        // 連番で見るために足した仮のコマは、履歴に積まずに取り除く（形が変わる）。
+        if self.timeline.mode == Mode::Sequence && mode == Mode::Sheet {
+            let cleared = match &mut self.project {
+                Some(p) => p
+                    .document
+                    .clear_sequence_views()
+                    .map_err(crate::i18n::err)?,
+                None => false,
+            };
+            if cleared {
+                self.touch_structure();
+            }
+        }
         self.edit_with(Some(LABEL_DOCUMENT), |doc, ui| {
             ui.set_mode(doc, mode).map(|placed| ((), placed))
         })
+    }
+
+    /// 兼用カットのタイムラインを切り替える（履歴には積まない。配置待ちがあれば先に置き、
+    /// そのときは「全体編集」として積む）。再生範囲は新しいタイムラインの全体にする。
+    pub fn timeline_switch(&mut self, index: usize) -> Result<(), String> {
+        if self.project.is_none() {
+            return Err(i18n::t("作品を開いていません"));
+        }
+        self.timeline
+            .stop_playback(self.project.as_ref().map(|p| &p.document));
+        self.edit_with(Some(LABEL_DOCUMENT), |doc, ui| {
+            doc.clear_sequence_views().map_err(crate::i18n::err)?;
+            let placed = doc.has_pending_positions();
+            if placed {
+                doc.place_pending_entries().map_err(crate::i18n::err)?;
+            }
+            doc.switch_timeline(index).map_err(crate::i18n::err)?;
+            ui.range_start = 0;
+            ui.range_end = None;
+            ui.select_current(doc);
+            Ok(((), placed))
+        })?;
+        self.touch_structure();
+        self.recompose()
     }
 
     pub fn timeline_set_range(&mut self, end: bool, column: usize) {
@@ -1941,6 +2009,15 @@ pub fn timeline_edit(app: tauri::AppHandle, edit: Edit) -> EditResult {
 pub fn timeline_set_mode(app: tauri::AppHandle, mode: Mode) -> Result<TimelineView, String> {
     with_session(&app, SOURCE, |s| {
         s.timeline_set_mode(mode)?;
+        Ok(s.timeline_view())
+    })
+}
+
+/// 兼用カットのタイムラインを切り替える。
+#[tauri::command]
+pub fn timeline_switch(app: tauri::AppHandle, index: usize) -> Result<TimelineView, String> {
+    with_session(&app, SOURCE, |s| {
+        s.timeline_switch(index)?;
         Ok(s.timeline_view())
     })
 }

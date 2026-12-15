@@ -223,6 +223,17 @@ pub fn replace_document(
     parsed: &ClipAnimation,
     clip: bool,
 ) -> Result<(usize, usize), String> {
+    replace_document_with(s, parsed, clip, |_, _| Ok(()))
+}
+
+/// [`replace_document`] と同じだが、開く前の文書に `extra` を当てる（兼用カットの
+/// ほかのタイムラインを足すなど）。`extra` は置き換える前の文書の大きさも受け取る。
+pub fn replace_document_with(
+    s: &mut Session,
+    parsed: &ClipAnimation,
+    clip: bool,
+    extra: impl FnOnce(&mut Document, (usize, usize)) -> Result<(), String>,
+) -> Result<(usize, usize), String> {
     let replaced = s
         .project
         .as_ref()
@@ -236,9 +247,12 @@ pub fn replace_document(
         replaced,
     )
     .map_err(crate::i18n::err)?;
+    let mut document = built.document;
+    document.set_active_timeline_name(&parsed.timeline_name);
+    extra(&mut document, replaced)?;
     let fps = display_fps(parsed.fps);
     let metadata = replaced_metadata(s, parsed, fps, clip);
-    s.open_document(built.document)?;
+    s.open_document(document)?;
     if let Some(p) = &mut s.project {
         p.metadata = metadata;
     }

@@ -335,6 +335,8 @@ pub fn from_plan(payload: &Value, plan: &V2Plan, images: &[RgbaImage]) -> Result
     Ok(Document {
         next_frame_id: frame_order.len() as u64,
         next_track_id: track_order.len() as u64,
+        timelines: Default::default(),
+        sequence_views: Vec::new(),
         blank: None,
         width,
         height,
@@ -590,10 +592,21 @@ fn compatibility(
 /// Python の project_v2.build_payload と同じ値と画像割り当てを作る。
 /// metadata は保存時のスナップショットで、選択を含む文書外メタデータを保持する。
 pub fn project(document: &Document, metadata: &Value) -> Result<Projection, Error> {
+    // 連番の表示で足した仮のコマは保存しない（開き直すと配置待ちとしてシートへ置かれるため）。
+    if document.has_sequence_views() {
+        let mut stripped = document.clone();
+        stripped.clear_sequence_views()?;
+        return project(&stripped, metadata);
+    }
     let (width, height) = document.size();
     let mut payload = metadata.clone();
     let object = payload.as_object_mut().ok_or_else(invalid)?;
-    for key in ["frames", "sequence_archive", "_loaded_sequence_archive"] {
+    for key in [
+        "frames",
+        "sequence_archive",
+        "_loaded_sequence_archive",
+        "timelines",
+    ] {
         object.remove(key);
     }
     payload["format"] = json!("PaintMaskAnimatorProject");
@@ -715,6 +728,10 @@ pub fn project(document: &Document, metadata: &Value) -> Result<Projection, Erro
         tracks.push(data);
     }
     payload["tracks"] = json!(tracks);
+    // 兼用カットのほかのタイムライン。一つだけなら書かない（今までと同じ形）。
+    if let Some(timelines) = document.timelines_value()? {
+        payload["timelines"] = timelines;
+    }
     Ok(Projection { payload, pngs })
 }
 

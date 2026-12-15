@@ -511,6 +511,8 @@ impl Document {
             sheet,
             tracks,
             blank: None,
+            timelines: Default::default(),
+            sequence_views: Vec::new(),
         })
     }
 }

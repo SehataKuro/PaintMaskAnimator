@@ -213,6 +213,11 @@ pub struct Document {
     /// 命令が作る空画像の雛形（Python の blank_model_image() と同じ画素・世代・札）。
     /// 無いか大きさが違えば、その都度新しい空画像を作る。
     pub(super) blank: Option<RgbaImage>,
+    /// タイムラインの一覧（兼用カット）。本体のシートは今のタイムライン。
+    pub(super) timelines: super::timelines::Timelines,
+    /// 連番の表示で、シートに置いていない番号を見るために末尾へ足した仮のコマ。
+    /// シートへ戻る・タイムラインを切り替える・保存するときは取り除く。
+    pub(super) sequence_views: Vec<FrameId>,
 }
 
 impl Document {

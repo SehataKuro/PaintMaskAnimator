@@ -52,6 +52,33 @@ impl Document {
                 legacy.number = legacy.number.map(mapped);
             }
         }
+        // ほかのタイムライン（兼用カット）も同じ絵を指すよう、番号を付け替える。
+        self.for_each_stored_row(|row| {
+            let Some(position) = row.positions.get_mut(&track) else {
+                return;
+            };
+            if let Reference::Number(number) = &mut position.reference {
+                *number = mapped(*number);
+            }
+            position.compatibility.retained_number =
+                position.compatibility.retained_number.map(mapped);
+            if let Some(legacy) = position
+                .compatibility
+                .legacy
+                .as_mut()
+                .and_then(|pos| pos.legacy.as_mut())
+            {
+                legacy.number = legacy.number.map(mapped);
+            }
+            if position
+                .compatibility
+                .dense_import
+                .as_ref()
+                .is_some_and(|_| position.number().is_some())
+            {
+                position.compatibility.dense_import = None;
+            }
+        });
     }
 
     /// Python の normalize_sheet_numbers と同様に、シート初出順の後に未配置番号を詰める。

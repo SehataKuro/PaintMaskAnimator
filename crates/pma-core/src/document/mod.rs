@@ -65,5 +65,10 @@ mod tween_commands;
 /// タイムラインの画面（Tauri）が使う判断。
 pub mod timeline_panel;
 
+/// 連番の表示で、シートに置いていない番号を見る仮のコマ。
+mod sequence_views;
+/// 一つの文書の複数のタイムライン（兼用カット）。
+pub mod timelines;
+
 /// 比較テストのための操作列適用。
 pub mod comparison;
