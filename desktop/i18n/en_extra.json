@@ -582,5 +582,9 @@
   "（実線）": " (solid line)",
   "選択した{count}色": "{count} selected colors",
   "この色で描けるようにします。": "Draw with this color.",
-  "キャンバスでこの色の画素を選択範囲にします。": "Selects the pixels of this color on the canvas."
+  "キャンバスでこの色の画素を選択範囲にします。": "Selects the pixels of this color on the canvas.",
+  "タイムシートが複数あるため、{names}をそれぞれタイムラインにしました。": "Several time sheets were found; each of {names} became its own timeline.",
+  "タイムシート「{path}」を読み込めないため飛ばしました：{error}": "Skipped the time sheet “{path}” because it could not be read: {error}",
+  "タイムライン{number}": "Timeline {number}",
+  "タイムライン：兼用カットのタイムシートを切り替えます。絵は共有します。": "Timeline: switch between the time sheets of a shared cut. The drawings are shared."
 }
