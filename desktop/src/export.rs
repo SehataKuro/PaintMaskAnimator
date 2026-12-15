@@ -1319,7 +1319,8 @@ mod tests {
                 .join("_retake_r1_20261212.txt"),
         )
         .unwrap();
-        let note = String::from_utf8_lossy(&note).into_owned();
+        // Windows は CRLF で書く（pma_io::text_bytes）。
+        let note = String::from_utf8_lossy(&note).replace("\r\n", "\n");
         assert!(
             note.starts_with("リテイク r1　2026-12-12\n\n直したセル\n"),
             "{note}"
