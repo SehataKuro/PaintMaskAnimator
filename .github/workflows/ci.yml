@@ -19,49 +19,20 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # Qt 版（Python）のテストは 1 回で 15〜20 分かかる。Qt 版は 0.8.0 で止めて
-  # あり（0.9.0 で Tauri へ移る）、PR のたびに全部を回すと待ち時間のほとんどが
-  # 出荷しないものの確認になる。そこで PR では変更に応じて回す量を決める。
-  #   none: Tauri 版（desktop/）と文書だけの変更。Qt 版のテストを省く。
-  #   core: それに加えて crates/ だけの変更。Rust のコアを Python から確かめる
-  #         テストだけを回す（旧実装との比べ合わせを含む。数分）。
-  #   full: それ以外（Qt 版・テスト・CI 自体の変更）。test ジョブで全部を回す。
-  # main への push では毎回 full で、OS と Python の版の組み合わせ
-  # （portability）も回す。portability は PR では回さない。
-  # 必須のチェックは設けていないので、省いたジョブ（skipped）でマージは止まらない。
-  changes:
+  # 版の表記（pyproject・desktop/Cargo.toml・README のバッジ）が合っているか。
+  # Qt 版（legacy/qt）は 0.8.0 で止めたので、そのテスト・静的検査は CI で回さない
+  # （必要なら手元で scripts/run_tests.py）。
+  version:
     runs-on: ubuntu-latest
-    outputs:
-      python: ${{ steps.diff.outputs.python }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
         with:
-          fetch-depth: 0
-      - id: diff
-        shell: bash
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if [ "$EVENT" != "pull_request" ]; then
-            echo "python=full" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          # Qt 版に関わらないと言い切れる場所だけを並べる。それ以外が 1 つでも
-          # 変わっていれば回す（README は版の印を test で確かめるので回す側）。
-          others=$(git diff --name-only "$BASE...$HEAD" \
-            | grep -vE '^(desktop/|docs/|CHANGELOG\.md$|packaging/windows/pman_thumbnail/)' || true)
-          beyond_native=$(echo "$others" | grep -vE '^crates/' || true)
-          if [ -z "$others" ]; then
-            echo "Tauri 版と文書だけの変更なので、Qt 版のテストを省く。"
-            echo "python=none" >> "$GITHUB_OUTPUT"
-          elif [ -z "$beyond_native" ]; then
-            echo "crates/ だけの変更なので、コアを確かめるテストだけを回す。"
-            echo "python=core" >> "$GITHUB_OUTPUT"
-          else
-            echo "Qt 版のテストを全部回す。関わる変更："; echo "$beyond_native"
-            echo "python=full" >> "$GITHUB_OUTPUT"
-          fi
+          python-version: "3.12"
+
+      - name: Check version labels
+        run: python scripts/check_version.py
 
   # The native extension's own test suite. Previously nothing in CI ran it, so
   # Rust-side logic bugs reached main as long as the crate compiled.
@@ -179,137 +150,3 @@ jobs:
       - name: Lint (clippy)
         working-directory: packaging/windows/pman_thumbnail
         run: cargo clippy --all-targets -- -D warnings
-
-  # Portability gate: the declared floor (3.10) and ceiling (3.12) of
-  # requires-python, plus the two desktop platforms we ship installers for.
-  # macOS is here because release.yml builds a .dmg; without it the first
-  # macOS run of the code is the release build itself.
-  # Lint/typecheck/coverage/site generation stay in the `test` job below so
-  # this one only answers "does it run there?".
-  # Qt 版はもう変えないので、PR では回さない（main への push と手動実行だけ）。
-  portability:
-    if: github.event_name != 'pull_request'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            python-version: "3.10"
-          - os: ubuntu-latest
-            python-version: "3.12"
-          - os: windows-latest
-            python-version: "3.11"
-          - os: macos-latest
-            python-version: "3.11"
-    runs-on: ${{ matrix.os }}
-    # 固まったテストで 6 時間（GitHub の既定）待たないように。ふだんは 15 分ほど。
-    timeout-minutes: 45
-    env:
-      QT_QPA_PLATFORM: offscreen
-      PYTHONIOENCODING: utf-8
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: ./.github/actions/setup-build-env
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: Compile translation catalogues
-        run: python scripts/update_translations.py
-
-      - name: Run tests
-        run: python scripts/run_tests.py -q
-
-  test:
-    needs: changes
-    if: needs.changes.outputs.python != 'none'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      QT_QPA_PLATFORM: offscreen
-      PYTHONIOENCODING: utf-8
-      MODE: ${{ needs.changes.outputs.python }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: ./.github/actions/setup-build-env
-
-      - uses: ./.github/actions/static-checks
-
-      # The README release badges are hard-coded rather than live shields, so
-      # they silently drift a release behind; this keeps them matching
-      # pyproject. (They date from when the repository was private and
-      # shields.io could not read it -- they could now be made dynamic.)
-      - name: Check README version badges
-        run: python scripts/check_version.py
-
-      # core: ネイティブ拡張（pma_native）を直接読み込むテストのファイルだけを
-      # 回す。名前の一覧は持たず中身で選ぶので、新しく足したテストも拾われる。
-      # Qt 版の画面を通してだけコアに触れるテストは入らない。それらは main への
-      # push で回る。全体の一部しか回さないので、カバレッジは測らない。
-      - name: Run tests (core only)
-        if: env.MODE == 'core'
-        shell: bash
-        run: |
-          files=$(grep -lE 'pma_native|import native|\.native\b|_native\b' legacy/qt/tests/test_*.py)
-          echo "$files" | wc -l
-          python scripts/run_tests.py -q $files
-
-      - name: Run tests
-        if: env.MODE == 'full'
-        run: >
-          python scripts/run_tests.py -q
-          --cov=paintmaskanimator --cov-report=term-missing --cov-report=xml
-          --cov-report=json:site-feature-map/.coverage-map.json
-          --cov-report=html:coverage-html
-
-      # coverage.xml used to be uploaded as an artifact nothing ever read.
-      # The number is worth seeing on the run itself instead.
-      - name: Report coverage
-        if: always() && env.MODE == 'full'
-        run: python scripts/coverage_summary.py coverage.xml
-
-      # pages.yml puts this at coverage/ on the release site. It rebuilds that
-      # site on releases and site edits too, long after this run, so the
-      # artifact has to outlive the run.
-      - name: Upload coverage report
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-report
-          path: coverage-html
-          include-hidden-files: true
-          retention-days: 90
-
-      # 機能の対応表はカバレッジの結果から作るので、全部を回したときだけ作る。
-      - uses: actions/setup-node@v4
-        if: env.MODE == 'full'
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: site-feature-map/package-lock.json
-
-      - name: Generate feature verification map
-        if: env.MODE == 'full'
-        working-directory: site-feature-map
-        env:
-          # Served from the GitHub Pages project site; see pages.yml.
-          SITE_BASE_PATH: /PaintMaskAnimator/feature-map
-        run: |
-          npm ci
-          npm run data
-          npm test
-          npm run export-site
-
-      - name: Upload feature map artifact
-        if: env.MODE == 'full'
-        uses: actions/upload-artifact@v4
-        with:
-          name: feature-map-${{ github.sha }}
-          path: site-feature-map/dist/site
-          include-hidden-files: true
-          # main's copy is what pages.yml serves at feature-map/, and that site
-          # is rebuilt long after this run; other runs' copies are only for
-          # looking at a pull request's map.
-          retention-days: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 90 || 7 }}
-
