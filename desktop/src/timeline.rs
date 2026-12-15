@@ -1547,7 +1547,12 @@ impl Session {
             .ok_or_else(|| i18n::t("作品を開いていません"))?;
         let frames = p.document.frame_order().len();
         f(&mut self.timeline, &mut p.document)?;
-        if p.document.frame_order().len() != frames {
+        let after = p.document.frame_order().len();
+        if after > frames {
+            // 移動で足すのは末尾のコマだけ（シートの延長・連番で見る仮のコマ）。前のコマの
+            // 合成はそのまま使えるので、控えを全部は捨てない。
+            self.touch_appended_frames(frames);
+        } else if after != frames {
             self.touch_structure();
         }
         self.recompose()
