@@ -367,12 +367,7 @@ export function createTimelinePanel({ invoke }) {
     modeSequence.classList.toggle("active", view?.mode === "sequence");
     syncTimelines();
     addExposure.style.display = sheet() ? "" : "none";
-    // 兼用カット（タイムラインが複数）では、共有する絵の番号を一つのシートの順に振り直せない。
-    const shared = (view?.timelines?.length ?? 0) > 1;
-    normalize.disabled = !sheet() || shared;
-    normalize.title = shared
-      ? tr("兼用カット（タイムラインが複数ある文書）では番号を正規化できません。")
-      : normalize.dataset.tip.split("\n").map((t) => tr(t)).join("\n");
+    normalize.disabled = !sheet();
     badge.textContent = view?.normalize_pending ? String(view.normalize_pending) : "";
     badge.style.display = sheet() && view?.normalize_pending ? "" : "none";
     badge.title = tr("番号の順番がタイムラインとずれている絵：{count}", { count: view?.normalize_pending ?? 0 });
@@ -1439,7 +1434,7 @@ export function createTimelinePanel({ invoke }) {
       "-",
       { label: `${allDraft ? "✓ " : ""}${tr("下書きレイヤー")}`, action: () => edit({ op: "toggle_draft", layers }) },
     ];
-    if (sheet() && (view?.timelines?.length ?? 0) <= 1) items.push("-", { label: "番号の正規化", action: () => normalizeDialog(layers) });
+    if (sheet()) items.push("-", { label: "番号の正規化", action: () => normalizeDialog(layers) });
     showMenu(x, y, items);
   }
 

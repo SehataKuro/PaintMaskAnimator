@@ -1,9 +1,11 @@
 //! 連番の表示で、シートに置いていない番号の絵を見る・描く。
 //!
 //! 選択と描画はシートのコマ（と列）を指すので、シートに置いていない番号（連番保管の絵、
-//! 兼用カットでほかのタイムラインだけが使う絵）はそのままでは選べない。連番の表示で
-//! そうした番号を選ぶと、末尾に仮のコマを足し、その列の位置を「配置待ち」としてその番号に
-//! 向ける（`pending` の位置はシートの表示・書き出しには出ず、絵はバンクのものを指す）。
+//! 兼用カットでほかのタイムラインだけが使う絵）や、選択レイヤーに無い番号の列は、
+//! そのままでは選べない。連番の表示でそうした列を選ぶと、末尾に仮のコマ（列のコマ）を
+//! 足し、その番号の絵を持つすべてのレイヤーの位置を「配置待ち」としてその番号に向ける
+//! （`pending` の位置はシートの表示・書き出しには出ず、絵はバンクのものを指す）。
+//! 列のコマは連番の表の一列（A5・C5・D5 …）をそのまま重ねて見せる。
 //!
 //! 仮のコマは [`Document::clear_sequence_views`] で取り除く。シートの表示へ戻る・
 //! タイムラインを切り替える・保存するときに取り除き、配置待ちとしてシートへ置かれない
@@ -17,8 +19,9 @@ fn invalid(reason: &str) -> Error {
 }
 
 impl Document {
-    /// 連番の表示で列 `layer_index` の番号 `number` を見るコマ。シートにあればそのコマ、
-    /// 無ければ仮のコマを足して返す。バンクに無い番号はエラー。
+    /// 連番の表示で、列 `layer_index` を選んだまま番号 `number` の列を見るコマ。
+    /// その列のその番号がシートにあればそのコマ、無ければ列のコマ
+    /// （[`Self::sequence_column_view`]）。どのレイヤーにも無い番号はエラー。
     pub fn sequence_view_column(
         &mut self,
         layer_index: usize,
@@ -27,21 +30,62 @@ impl Document {
         if let Some(column) = self.sequence_number_column(layer_index, number.get()) {
             return Ok(column);
         }
-        let track = *self
+        if layer_index >= self.track_order.len() {
+            return Err(invalid("範囲外の列"));
+        }
+        self.sequence_column_view(number)
+    }
+
+    /// 番号 `number` の列のコマ：その番号の絵を持つすべてのレイヤーをその番号に向けた
+    /// 仮のコマ。前に足したものがあればそれを返す。どのレイヤーにも無い番号はエラー。
+    pub fn sequence_column_view(&mut self, number: CellNumber) -> Result<usize, Error> {
+        let tracks: Vec<_> = self
             .track_order
-            .get(layer_index)
-            .ok_or_else(|| invalid("範囲外の列"))?;
-        if !self.tracks[&track].cells.contains_key(&number) {
-            return Err(invalid("バンクに無い番号"));
+            .iter()
+            .copied()
+            .filter(|track| self.tracks[track].cells.contains_key(&number))
+            .collect();
+        if tracks.is_empty() {
+            return Err(invalid("どのレイヤーにも無い番号"));
+        }
+        let existing = self.frame_order.iter().position(|id| {
+            self.sequence_views.contains(id)
+                && self.sheet[id].positions.iter().all(|(track, p)| {
+                    if tracks.contains(track) {
+                        p.pending && p.reference == Reference::Number(number)
+                    } else {
+                        !p.pending && p.reference == Reference::Empty
+                    }
+                })
+        });
+        if let Some(column) = existing {
+            return Ok(column);
         }
         let column = self.frame_order.len();
         self.ensure_frame_count(column + 1)?;
-        let position = self.position_mut(column, track);
-        position.reference = Reference::Number(number);
-        position.pending = true;
-        position.compatibility.local = None;
+        for track in tracks {
+            let position = self.position_mut(column, track);
+            position.reference = Reference::Number(number);
+            position.pending = true;
+            position.compatibility.local = None;
+        }
         self.sequence_views.push(self.frame_order[column]);
         Ok(column)
+    }
+
+    /// コマ `column` が仮のコマなら、その番号。
+    pub(super) fn sequence_view_number(&self, column: usize) -> Option<CellNumber> {
+        let id = self.frame_order.get(column)?;
+        if !self.sequence_views.contains(id) {
+            return None;
+        }
+        self.sheet[id]
+            .positions
+            .values()
+            .find_map(|p| match p.reference {
+                Reference::Number(number) if p.pending => Some(number),
+                _ => None,
+            })
     }
 
     /// 仮のコマがあるか。
@@ -85,7 +129,7 @@ impl Document {
                         || p.compatibility.unnumbered_content
                         || p.compatibility.retained_number.is_some())
             });
-            if others_used || view_tracks.len() > 1 {
+            if others_used {
                 for track in view_tracks {
                     let position = self.position_mut(column, track);
                     *position = Default::default();
@@ -115,34 +159,23 @@ impl Document {
         Ok(changed)
     }
 
-    /// 連番の表示で、今の番号から `step` だけ進めた番号（シートに置いていない番号も含む、
-    /// 番号順）。`wrap` なら端で反対側へ回る。`step` の大きさが番号の数以上なら端へ。
-    pub fn sequence_step_number(
+    /// 連番の表示で、今の列（番号）から `step` だけ進めた列の番号。列は 1 から、どれかの
+    /// レイヤーにある最大の番号まで（選択レイヤーに無い番号の列も含む）。`wrap` なら端で
+    /// 反対側へ回る。`step` の大きさが列の数以上なら端へ。
+    pub fn sequence_step_column(
         &self,
         layer_index: usize,
         current: usize,
         step: i64,
         wrap: bool,
     ) -> Option<CellNumber> {
-        let numbers: Vec<CellNumber> = self
-            .sequence_entries(layer_index)
-            .into_iter()
-            .map(|entry| entry.number)
-            .collect();
-        if numbers.is_empty() || step == 0 {
+        if step == 0 || layer_index >= self.track_order.len() {
             return None;
         }
-        let track = *self.track_order.get(layer_index)?;
-        let current_number = self
-            .frame_order
-            .get(current)
-            .and_then(|frame| self.sheet[frame].positions.get(&track))
-            .and_then(|position| position.number());
-        let len = numbers.len() as i64;
-        let index = numbers
-            .iter()
-            .position(|number| Some(*number) == current_number)
-            .map_or(if step > 0 { -1 } else { len }, |i| i as i64);
+        let len = self.sequence_frame_count() as i64;
+        let index = self
+            .sequence_display_column(layer_index, current)
+            .map_or(if step > 0 { -1 } else { len }, |c| c as i64);
         let target = if step.abs() >= len {
             if step > 0 {
                 len - 1
@@ -154,7 +187,7 @@ impl Document {
         } else {
             (index + step).clamp(0, len - 1)
         };
-        numbers.get(target as usize).copied()
+        CellNumber::new(target + 1).ok()
     }
 }
 
@@ -229,7 +262,7 @@ mod tests {
     fn stepping_visits_every_number_in_order() {
         let doc = document();
         let step = |current, s, wrap| {
-            doc.sequence_step_number(0, current, s, wrap)
+            doc.sequence_step_column(0, current, s, wrap)
                 .map(|n| n.get())
         };
         assert_eq!(step(0, 1, false), Some(2));
@@ -238,5 +271,44 @@ mod tests {
         assert_eq!(step(0, -1, true), Some(4));
         assert_eq!(step(2, 1_000_000, false), Some(4));
         assert_eq!(step(2, -1_000_000, false), Some(1));
+    }
+
+    #[test]
+    fn stepping_goes_past_the_selected_layer_into_the_columns_of_others() {
+        let cel = |v: u8| RgbaImage::from_rgba(2, 1, &[v, 0, 0, 255, 0, 0, 0, 0]).unwrap();
+        let key = |tag: &str| CelKey {
+            frame: 0,
+            tag: tag.into(),
+        };
+        let layers = [
+            AnimationLayer {
+                name: "A".into(),
+                keys: vec![key("1")],
+                cels: vec![("1".into(), cel(1)), ("2".into(), cel(2))],
+            },
+            AnimationLayer {
+                name: "B".into(),
+                keys: vec![key("1")],
+                cels: (1..=4u8).map(|v| (v.to_string(), cel(10 + v))).collect(),
+            },
+        ];
+        let mut doc = Document::from_animation(2, 1, 0, 0, &layers, (2, 1))
+            .unwrap()
+            .document;
+        // A は 2 までだが、B の 4 まで列がある。A を選んだまま 2 の次は 3。
+        let a2 = doc.sequence_view_column(0, number(2)).unwrap();
+        assert_eq!(doc.sequence_step_column(0, a2, 1, false), Some(number(3)));
+        let c3 = doc.sequence_view_column(0, number(3)).unwrap();
+        // 列 3 のコマ：A は空、B は 3。選択レイヤー A のままでも表示の列は 3 番目。
+        assert!(doc.position_cell(c3, 0).is_none());
+        assert_eq!(doc.position_cell(c3, 1).unwrap().image.rgba()[0], 13);
+        assert_eq!(doc.sequence_display_column(0, c3), Some(2));
+        assert_eq!(doc.sequence_step_column(0, c3, 1, false), Some(number(4)));
+        assert_eq!(doc.sequence_step_column(0, c3, 5, false), Some(number(4)));
+        assert_eq!(doc.sequence_step_column(0, c3, 2, true), Some(number(1)));
+        // 同じ列をもう一度選ぶと同じコマ。
+        assert_eq!(doc.sequence_view_column(0, number(3)).unwrap(), c3);
+        assert!(doc.clear_sequence_views().unwrap());
+        assert_eq!(doc.frame_order().len(), 1);
     }
 }

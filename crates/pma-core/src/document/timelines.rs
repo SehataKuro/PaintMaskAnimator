@@ -14,7 +14,9 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::model::{Cell, CellNumber, Document, Frame, FrameId, Position, Reference, Sheet};
+use super::model::{
+    Cell, CellNumber, Document, Frame, FrameId, Position, Reference, Sheet, TrackId,
+};
 use crate::Error;
 
 /// 今ではないタイムラインのシート。
@@ -237,6 +239,31 @@ impl Document {
                 .map(Reference::Number),
         )
         .any(|reference| matches!(reference, Reference::Number(n) if !bank.cells.contains_key(&n)))
+    }
+
+    /// 列 `track` の位置を、すべてのタイムラインについて一覧の順に（各シートはコマ順）。
+    /// 兼用カットの番号の正規化で、カットをまたいだ登場順を求めるのに使う。
+    pub(super) fn positions_across_timelines<'a>(&'a self, track: TrackId) -> Vec<&'a Position> {
+        fn sheet_positions<'a>(
+            frame_order: &'a [FrameId],
+            sheet: &'a Sheet,
+            track: TrackId,
+        ) -> impl Iterator<Item = &'a Position> {
+            frame_order
+                .iter()
+                .filter_map(move |id| sheet.get(id)?.positions.get(&track))
+        }
+        let (before, after) = self
+            .timelines
+            .others
+            .split_at(self.timelines.active.min(self.timelines.others.len()));
+        let stored = |t: &'a StoredTimeline| sheet_positions(&t.frame_order, &t.sheet, track);
+        before
+            .iter()
+            .flat_map(stored)
+            .chain(sheet_positions(&self.frame_order, &self.sheet, track))
+            .chain(after.iter().flat_map(stored))
+            .collect()
     }
 
     /// 控えのシートすべてに `edit` を当てる（番号の付け替えなど）。
@@ -548,13 +575,42 @@ mod tests {
     }
 
     #[test]
-    fn shared_cuts_are_not_normalized() {
+    fn shared_cuts_normalize_across_timelines() {
+        // 既に c028 → c034 の順に並んでいれば、どちらで見ても振り直すものは無い。
         let mut doc = shared_cut();
-        doc.switch_timeline(1).unwrap();
-        // c034 だけを見れば 3 は 1 番目だが、絵は c028 と共有しているので振り直さない。
         assert!(doc.normalization_changes(0).is_empty());
-        assert!(doc.normalize_sheet_numbers(&[0]).is_err());
+        doc.switch_timeline(1).unwrap();
+        assert!(doc.normalization_changes(0).is_empty());
+
+        // c028 が 1・3、c034 が 2 を使う：カットをまたいだ登場順は 1, 3, 2。
+        let first =
+            Document::from_animation(2, 1, 0, 3, &layers(vec![key(0, "1"), key(2, "3")]), (2, 1))
+                .unwrap();
+        let second =
+            Document::from_animation(2, 1, 0, 1, &layers(vec![key(0, "2")]), (2, 1)).unwrap();
+        let mut doc = first.document;
+        doc.set_active_timeline_name("c028");
+        doc.push_timeline_from(&second.document, "c034").unwrap();
+        doc.switch_timeline(1).unwrap();
+        // c034 だけなら 2 → 1 だが、タイムラインの一覧の順（c028 が先）で振る。
+        let changes: Vec<_> = doc
+            .normalization_changes(0)
+            .into_iter()
+            .map(|(a, b)| (a.get(), b.get()))
+            .collect();
+        assert_eq!(changes, [(3, 2), (2, 3)]);
+        doc.normalize_sheet_numbers(&[0]).unwrap();
         assert_eq!(refs(&doc), [n(3), n(3)]);
+        let track = doc.track_order()[0];
+        assert_eq!(
+            doc.track(track).unwrap().cells[&CellNumber::new(3).unwrap()]
+                .image
+                .rgba()[0],
+            2
+        );
+        doc.switch_timeline(0).unwrap();
+        assert_eq!(refs(&doc), [n(1), n(1), n(2), n(2)]);
+        assert!(doc.normalization_changes(0).is_empty());
     }
 
     #[test]

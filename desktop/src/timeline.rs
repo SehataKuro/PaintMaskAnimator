@@ -332,7 +332,7 @@ fn sequence_step(
     step: i64,
     wrap: bool,
 ) -> Option<usize> {
-    let number = doc.sequence_step_number(layer, current, step, wrap)?;
+    let number = doc.sequence_step_column(layer, current, step, wrap)?;
     doc.sequence_view_column(layer, number).ok()
 }
 
@@ -1440,11 +1440,6 @@ impl TimelineUi {
                     .collect();
                 if layers.is_empty() {
                     return Ok(nothing());
-                }
-                if doc.timeline_count() > 1 {
-                    return Err(i18n::t(
-                        "兼用カット（タイムラインが複数ある文書）では番号を正規化できません。",
-                    ));
                 }
                 doc.normalize_sheet_numbers(&layers)
                     .map_err(failed("番号を正規化できませんでした。"))?;

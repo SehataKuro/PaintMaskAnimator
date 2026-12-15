@@ -82,14 +82,10 @@ impl Document {
     }
 
     /// Python の normalize_sheet_numbers と同様に、シート初出順の後に未配置番号を詰める。
-    /// タイムラインが複数ある文書（兼用カット）では、共有する絵の番号を一つのシートの順に
-    /// 振り直すとほかのタイムラインの番号が崩れるので、エラーにする。
+    /// タイムラインが複数ある文書（兼用カット）では絵を共有しているので、カットをまたいで
+    /// 振り直す：タイムラインの一覧の順に各シートを見て、登場する順に振る（付け替えは
+    /// ほかのタイムラインのシートにも当たる）。
     pub fn normalize_sheet_numbers(&mut self, layers: &[usize]) -> Result<ChangeSet, Error> {
-        if self.timeline_count() > 1 {
-            return Err(Error::Invalid(
-                "兼用カット（タイムラインが複数ある文書）では番号を正規化できません。".into(),
-            ));
-        }
         if layers.iter().any(|&layer| layer >= self.track_order.len()) {
             return Err(invalid());
         }
@@ -100,8 +96,7 @@ impl Document {
             let mut all: BTreeSet<_> = edited.tracks[&track].cells.keys().copied().collect();
             let mut placed = Vec::new();
             let mut seen = BTreeSet::new();
-            for id in &edited.frame_order {
-                let position = &edited.sheet[id].positions[&track];
+            for position in edited.positions_across_timelines(track) {
                 if let Some(number) = position.number() {
                     all.insert(number);
                     if !position.pending

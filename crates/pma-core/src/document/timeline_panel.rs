@@ -304,7 +304,11 @@ impl Document {
         if column >= self.frame_order.len() {
             return None;
         }
-        let number = self.position_at(column, track).number()?;
+        // 連番で足した列のコマでは、選択レイヤーが空でもその列。
+        let number = self
+            .position_at(column, track)
+            .number()
+            .or_else(|| self.sequence_view_number(column))?;
         usize::try_from(number.get() - 1).ok()
     }
 
@@ -441,19 +445,15 @@ impl Document {
     /// Python の normalization_mapping のうち、番号が変わる組（旧番号, 新番号）。
     /// シートに登場する順に 1, 2, 3… を振り、シートで使っていない番号はその後ろへ番号順に並べる。
     ///
-    /// タイムラインが複数ある文書（兼用カット）では、絵をタイムラインで共有していて、一つの
-    /// シートの順番では振り直せないので、空を返す。
+    /// タイムラインが複数ある文書（兼用カット）では絵を共有しているので、カットをまたいで
+    /// 振り直す：タイムラインの一覧の順に各シートを見て、登場する順に振る。
     pub fn normalization_changes(&self, layer: usize) -> Vec<(CellNumber, CellNumber)> {
-        if self.timeline_count() > 1 {
-            return Vec::new();
-        }
         let Some(track) = self.track_at(layer) else {
             return Vec::new();
         };
         let mut sheet_numbers: Vec<CellNumber> = Vec::new();
         let mut all: BTreeSet<CellNumber> = self.tracks[&track].cells.keys().copied().collect();
-        for column in 0..self.frame_order.len() {
-            let position = self.position_at(column, track);
+        for position in self.positions_across_timelines(track) {
             let Some(number) = position.number() else {
                 continue;
             };
