@@ -317,8 +317,8 @@ pub fn sheet_row(doc: &Document, layer: usize) -> (Vec<SpanView>, Vec<GapView>) 
     (spans, gaps)
 }
 
-/// 連番の表示で列 `layer` の番号 `number` を見るコマ。シートに置いていない番号（連番保管・
-/// ほかのタイムラインだけの絵）は仮のコマを足して返す。番号の絵が無ければ None。
+/// 連番の表示で番号 `number` の列を見るコマ（すべてのレイヤーのその番号を重ねた仮のコマ）。
+/// 番号の絵がどのレイヤーにも無ければ None。
 fn sequence_view(doc: &mut Document, layer: usize, number: i64) -> Option<usize> {
     let number = pma_core::document::model::CellNumber::new(number).ok()?;
     doc.sequence_view_column(layer, number).ok()
@@ -619,10 +619,42 @@ impl TimelineUi {
                 let _ = doc.set_selection_index(column, active);
             }
         }
+        let entering = mode == Mode::Sequence && self.mode != Mode::Sequence;
         self.mode = mode;
+        if entering {
+            let column = self.current_column(doc);
+            self.show_sequence_column(doc, column)?;
+        }
         // 切り替え前の選択を残すと、赤枠が旧タブの列へ残る。
         self.select_current(doc);
         Ok(placed)
+    }
+
+    /// 連番の表示で、列 `column`（番号 - 1）をその列のコマ（すべてのレイヤーのその番号を
+    /// 重ねたコマ）で見せる。列が無ければ今のコマのまま。
+    pub fn show_sequence_column(
+        &self,
+        doc: &mut Document,
+        column: Option<usize>,
+    ) -> Result<(), String> {
+        let Some(column) = column else {
+            return Ok(());
+        };
+        let (_, active) = current_index(doc);
+        let column = column.min(doc.sequence_frame_count().saturating_sub(1));
+        if let Some(frame) = sequence_view(doc, active, column as i64 + 1) {
+            doc.set_selection_index(frame, active)
+                .map_err(crate::i18n::err)?;
+        }
+        Ok(())
+    }
+
+    /// 連番の表示で文書を変えたあと、仮のコマを作り直す（番号の付け替えで、仮のコマの
+    /// レイヤーごとの番号がずれるため）。今の列は、選択レイヤーの絵の番号に付いていく。
+    pub fn refresh_sequence_column(&self, doc: &mut Document) -> Result<(), String> {
+        let column = self.current_column(doc);
+        doc.clear_sequence_views().map_err(crate::i18n::err)?;
+        self.show_sequence_column(doc, column)
     }
 
     /// 再生範囲の端を動かす（Qt の resize_range。シートだけ）。
@@ -1531,7 +1563,11 @@ impl Session {
         }
         let label = edit.history_label();
         self.edit_with(label, |doc, ui| {
-            ui.apply_inner(doc, edit).map(|a| (a.message, a.changed))
+            let applied = ui.apply_inner(doc, edit)?;
+            if applied.changed && ui.mode == Mode::Sequence {
+                ui.refresh_sequence_column(doc)?;
+            }
+            Ok((applied.message, applied.changed))
         })
     }
 
@@ -1622,6 +1658,10 @@ impl Session {
             doc.switch_timeline(index).map_err(crate::i18n::err)?;
             ui.range_start = 0;
             ui.range_end = None;
+            if ui.mode == Mode::Sequence {
+                let column = ui.current_column(doc);
+                ui.show_sequence_column(doc, column)?;
+            }
             ui.select_current(doc);
             Ok(((), placed))
         })?;
@@ -2251,12 +2291,45 @@ mod tests {
         s.timeline.select_current(&p.document);
         assert_eq!(s.timeline_view().current_column, Some(3));
         assert_eq!(s.timeline_view().selection, vec![(0, 3)]);
-        // 連番で絵4を選ぶと、代表のコマ（最初のコマ）へ移る。
+        // 連番で絵4を選ぶと、シートのコマではなく、4の列を重ねた仮のコマで見る。
         s.timeline_select(0, 3, "replace").unwrap();
-        assert_eq!(s.timeline_view().current, 3);
-        // 配置待ちが無いので、シートへ戻しても履歴には積まない。
+        let view = s.timeline_view();
+        assert!(view.current >= 7);
+        assert_eq!(view.current_column, Some(3));
+        // 仮のコマは残らず、配置待ちも無いので、シートへ戻しても履歴には積まない。
         s.timeline_set_mode(Mode::Sheet).unwrap();
+        assert_eq!(s.document().unwrap().frame_order().len(), 7);
         assert!(s.history().undo.is_empty());
+    }
+
+    #[test]
+    fn sequence_columns_show_every_layer_and_follow_edits() {
+        let mut s = state(&["1 2", "1 2"]);
+        s.timeline_set_mode(Mode::Sequence).unwrap();
+        // 列2を選ぶと、両方のレイヤーの2を重ねたコマ。
+        s.timeline_select(0, 1, "replace").unwrap();
+        let doc = s.document().unwrap();
+        let current = s.timeline_view().current;
+        assert!(current >= 2);
+        assert!(doc.position_cell(current, 0).is_some());
+        assert!(doc.position_cell(current, 1).is_some());
+        // 上のレイヤーの1の後ろに空きを入れると、上の2は3へ送られ、今は入れた空き（列2）。
+        // 仮のコマは作り直され、列2は上の空きと下の2を重ねる。
+        s.timeline_apply(Edit::CreateBlank {
+            layer: 0,
+            column: 0,
+        })
+        .unwrap();
+        let view = s.timeline_view();
+        assert_eq!(view.current_column, Some(1));
+        let doc = s.document().unwrap();
+        assert!(doc.position_cell(view.current, 1).is_some());
+        // 列3は上の3（元の2）だけ。
+        s.timeline_select(0, 2, "replace").unwrap();
+        let view = s.timeline_view();
+        let doc = s.document().unwrap();
+        assert!(doc.position_cell(view.current, 0).is_some());
+        assert!(doc.position_cell(view.current, 1).is_none());
     }
 
     #[test]
