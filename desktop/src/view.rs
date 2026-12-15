@@ -424,27 +424,79 @@ pub fn view_set(
 /// レイヤーの主線プレーン（`line`）か彩色プレーン（`paint`）の表示を切り替える。画面だけで、
 /// 書き出しは重ねた 1 枚のまま。
 pub fn toggle_plane(s: &mut Session, layer: usize, plane: &str) -> Result<(), String> {
+    let track = track_at(s, layer)?;
+    let planes = s.view.planes_of(track);
+    let shown = match plane {
+        "line" => planes.line,
+        "paint" => planes.paint,
+        _ => return Err(format!("plane: {plane}")),
+    };
+    set_planes(s, &[layer], plane, !shown)
+}
+
+/// 何枚かのレイヤーの主線プレーンか彩色プレーンを、まとめて見せる（`on`）か隠す。
+/// タイムラインでボタンをなぞったとき（#198）。合成し直すのは 1 回だけ。
+pub fn set_planes(s: &mut Session, layers: &[usize], plane: &str, on: bool) -> Result<(), String> {
+    if !matches!(plane, "line" | "paint") {
+        return Err(format!("plane: {plane}"));
+    }
+    let tracks = layers
+        .iter()
+        .map(|&layer| track_at(s, layer))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut changed = false;
+    for track in tracks {
+        let mut planes = s.view.planes_of(track);
+        let slot = if plane == "line" {
+            &mut planes.line
+        } else {
+            &mut planes.paint
+        };
+        if *slot == on {
+            continue;
+        }
+        *slot = on;
+        changed = true;
+        if planes == Planes::default() {
+            s.view.planes.remove(&track);
+        } else {
+            s.view.planes.insert(track, planes);
+        }
+    }
+    if changed {
+        s.redisplay()
+    } else {
+        Ok(())
+    }
+}
+
+fn track_at(s: &Session, layer: usize) -> Result<TrackId, String> {
     let doc = s
         .project
         .as_ref()
         .map(|p| &p.document)
         .ok_or_else(|| i18n::t("作品を開いていません"))?;
-    let track = *doc
-        .track_order()
+    doc.track_order()
         .get(layer)
-        .ok_or_else(|| i18n::t("レイヤーがありません"))?;
-    let mut planes = s.view.planes_of(track);
-    match plane {
-        "line" => planes.line = !planes.line,
-        "paint" => planes.paint = !planes.paint,
-        _ => return Err(format!("plane: {plane}")),
-    }
-    if planes == Planes::default() {
-        s.view.planes.remove(&track);
-    } else {
-        s.view.planes.insert(track, planes);
-    }
-    s.redisplay()
+        .copied()
+        .ok_or_else(|| i18n::t("レイヤーがありません"))
+}
+
+#[tauri::command]
+pub fn view_set_planes(
+    app: tauri::AppHandle,
+    session: State<Shared>,
+    layers: Vec<usize>,
+    plane: String,
+    on: bool,
+) -> Result<(), String> {
+    let info = {
+        let mut s = session.lock().unwrap();
+        set_planes(&mut s, &layers, &plane, on)?;
+        info(&s)
+    };
+    notify(&app, &info);
+    Ok(())
 }
 
 #[tauri::command]

@@ -471,8 +471,9 @@ pub enum PaletteOp {
         rgb: [u8; 3],
         checked: bool,
     },
+    /// なぞって入った行（前回の知らせからの分をまとめて。#197）。
     SweepMove {
-        rgb: [u8; 3],
+        rgbs: Vec<[u8; 3]>,
     },
     SweepEnd,
     ClearSelection,
@@ -698,8 +699,10 @@ impl Session {
                 p.sweep_begin(column.into(), rgb(c), checked);
                 None
             }
-            PaletteOp::SweepMove { rgb: c } => {
-                p.sweep_move(rgb(c));
+            PaletteOp::SweepMove { rgbs } => {
+                for c in rgbs {
+                    p.sweep_move(rgb(c));
+                }
                 None
             }
             PaletteOp::SweepEnd => p.sweep_end(),
