@@ -1,11 +1,10 @@
-//! 連番の表示で、シートに置いていない番号の絵を見る・描く。
+//! 連番の表示で、表の一列（A5・B5・C5 …）をそのまま重ねて見る・描く。
 //!
-//! 選択と描画はシートのコマ（と列）を指すので、シートに置いていない番号（連番保管の絵、
-//! 兼用カットでほかのタイムラインだけが使う絵）や、選択レイヤーに無い番号の列は、
-//! そのままでは選べない。連番の表示でそうした列を選ぶと、末尾に仮のコマ（列のコマ）を
-//! 足し、その番号の絵を持つすべてのレイヤーの位置を「配置待ち」としてその番号に向ける
-//! （`pending` の位置はシートの表示・書き出しには出ず、絵はバンクのものを指す）。
-//! 列のコマは連番の表の一列（A5・C5・D5 …）をそのまま重ねて見せる。
+//! 選択と描画はシートのコマ（と列）を指すが、シートのコマはレイヤーごとに番号がばらばら
+//! で、シートに置いていない番号（連番保管の絵、兼用カットでほかのタイムラインだけが使う絵）
+//! も選べない。連番の表示で列を選ぶと、末尾に仮のコマ（列のコマ）を足し、その番号の絵を
+//! 持つすべてのレイヤーの位置を「配置待ち」としてその番号に向ける（`pending` の位置は
+//! シートの表示・書き出しには出ず、絵はバンクのものを指すので、描けばシートの絵も変わる）。
 //!
 //! 仮のコマは [`Document::clear_sequence_views`] で取り除く。シートの表示へ戻る・
 //! タイムラインを切り替える・保存するときに取り除き、配置待ちとしてシートへ置かれない
@@ -19,17 +18,14 @@ fn invalid(reason: &str) -> Error {
 }
 
 impl Document {
-    /// 連番の表示で、列 `layer_index` を選んだまま番号 `number` の列を見るコマ。
-    /// その列のその番号がシートにあればそのコマ、無ければ列のコマ
-    /// （[`Self::sequence_column_view`]）。どのレイヤーにも無い番号はエラー。
+    /// 連番の表示で、列 `layer_index` を選んだまま番号 `number` の列を見るコマ
+    /// （[`Self::sequence_column_view`]。選んだレイヤーがシートのどのコマにその番号を
+    /// 置いていても、シートのコマではなく列のコマ）。どのレイヤーにも無い番号はエラー。
     pub fn sequence_view_column(
         &mut self,
         layer_index: usize,
         number: CellNumber,
     ) -> Result<usize, Error> {
-        if let Some(column) = self.sequence_number_column(layer_index, number.get()) {
-            return Ok(column);
-        }
         if layer_index >= self.track_order.len() {
             return Err(invalid("範囲外の列"));
         }
@@ -231,15 +227,16 @@ mod tests {
     fn unplaced_numbers_get_a_temporary_column_and_leave_no_trace() {
         let mut doc = document();
         assert_eq!(doc.frame_order().len(), 4);
-        // シートにある番号はそのコマ。
-        assert_eq!(doc.sequence_view_column(0, number(3)).unwrap(), 2);
-        // 置いていない番号2は、末尾の仮のコマで見る。
+        // シートにある番号3も、シートのコマ（2）ではなく末尾の列のコマで見る。
+        assert_eq!(doc.sequence_view_column(0, number(3)).unwrap(), 4);
+        assert_eq!(doc.position_cell(4, 0).unwrap().image.rgba()[0], 3);
+        // 置いていない番号2も、末尾の仮のコマで見る。
         let column = doc.sequence_view_column(0, number(2)).unwrap();
-        assert_eq!(column, 4);
+        assert_eq!(column, 5);
         assert_eq!(doc.position_cell(column, 0).unwrap().image.rgba()[0], 2);
         // 2回目は同じコマ。
-        assert_eq!(doc.sequence_view_column(0, number(2)).unwrap(), 4);
-        assert_eq!(doc.sequence_number_column(0, 2), Some(4));
+        assert_eq!(doc.sequence_view_column(0, number(2)).unwrap(), 5);
+        assert_eq!(doc.sequence_view_column(0, number(3)).unwrap(), 4);
         doc.set_selection_index(column, 0).unwrap();
         // シートの表示には出ない。
         let track = doc.track_order()[0];

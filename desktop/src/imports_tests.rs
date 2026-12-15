@@ -58,7 +58,9 @@ fn images_become_a_sequence_layer_and_expand_the_canvas() {
     );
     let doc = &s.project.as_ref().unwrap().document;
     assert_eq!(doc.size(), (5, 3));
-    assert_eq!(doc.frame_order().len(), 2);
+    // 読み込んだ2コマと、連番で1番の列を見るための仮のコマ。
+    assert_eq!(doc.frame_order().len(), 3);
+    assert!(doc.has_sequence_views());
     assert_eq!(s.timeline.mode, Mode::Sequence);
     // Undo 1回で読み込む前（4×3・1列）に戻る。
     assert!(s.undo().unwrap());
