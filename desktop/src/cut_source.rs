@@ -7,15 +7,25 @@
 //! 書き出しでは、
 //! - 窓のプリセットに「読み込んだフォルダーの規則」を出し、初めから選んでおく。
 //!   書き出し先の初期値は読み込んだフォルダーの隣、リテイク記号の初期値は次の番号。
-//! - リテイク記号はフォルダー名にはいつも付ける。セルのファイル名には読み込んだときから
-//!   変わったセルだけ、タイムシートの名前にはタイミングが変わったときだけ付ける。
+//! - リテイク記号はフォルダー名にはいつも付ける。読み込んだときから変わったセルのある列には、
+//!   セルのフォルダーとその列の全部のファイル名に付ける（`A_r1/A_r1_0001.png`。番号の前に
+//!   置くので After Effects が連番として読める）。タイムシートの名前にはタイミングが変わった
+//!   ときだけ付ける。
+//! - 変わっていないセル・タイムシートと、書き出しが置き換えないほかのファイル（_pool の中身・
+//!   メモなど）は、読み込んだフォルダーのファイルを中身も更新日時もそのまま写す（[`Source::reuse`]）。
+//!   どれを直したかを更新日時で見分けられる。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use pma_core::document::model::Document;
-use pma_core::export::cut_folder::{CelSource, CutFolderLayout};
-use pma_core::export::cut_folder_rules::{cel_fingerprints, timing_fingerprint, InferredRules};
+use pma_core::export::cut_folder::{
+    path_stem, path_suffix, CelSource, CutFolderLayout, ExportPlan, ImageFormat,
+};
+use pma_core::export::cut_folder_rules::{
+    cel_fingerprints, reuse_originals, split_retake, timing_fingerprint, upgrade_retake_places,
+    InferredRules,
+};
 use pma_core::project::json::{self, Json};
 use serde_json::{json, Value};
 
@@ -81,7 +91,9 @@ impl Source {
     pub fn from_json(data: &Json) -> Option<Self> {
         let value = data.to_value();
         let hex = |v: &Value| v.as_str().and_then(|s| u64::from_str_radix(s, 16).ok());
-        let layout = CutFolderLayout::from_json(data.get("layout")?).ok()?;
+        let mut layout = CutFolderLayout::from_json(data.get("layout")?).ok()?;
+        // 前の版で読み込んだ作品も、リテイク記号の場所を今の形にする。
+        upgrade_retake_places(&mut layout);
         let cels = value
             .get("cels")?
             .as_array()?
@@ -115,6 +127,47 @@ impl Source {
             .map(|p| p.display().to_string())
     }
 
+    /// 読み込んだフォルダーから写すものを決める。フォルダーが無くなっていれば None（全部書く）。
+    pub fn reuse(
+        &self,
+        plan: &mut ExportPlan,
+        format: ImageFormat,
+        sheet_changed: bool,
+    ) -> Option<pma_io::Reuse> {
+        let root = std::path::PathBuf::from(&self.path);
+        if !root.is_dir() {
+            return None;
+        }
+        let contents = pma_io::scan_cut_folder(&root).ok()?;
+        let reused = reuse_originals(plan, &contents, format);
+        // タイミングが変わらず、名前（リテイク記号を除く）と形式が同じなら、元のタイムシート。
+        let base = |path: &str| {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            (
+                split_retake(path_stem(name), false).0.to_string(),
+                path_suffix(name).to_lowercase(),
+            )
+        };
+        let timesheet = match (&plan.timesheet_path, contents.timesheets.first()) {
+            (Some(new), Some(old)) if !sheet_changed && base(new) == base(old) => Some(old.clone()),
+            _ => None,
+        };
+        let mut replaced: HashSet<String> = contents
+            .cels
+            .iter()
+            .flat_map(|(_, cels)| cels.values().cloned())
+            .collect();
+        replaced.extend(contents.timesheets.iter().cloned());
+        Some(pma_io::Reuse {
+            root,
+            files: reused.files,
+            timesheet,
+            replaced,
+            renamed: reused.renamed,
+            archive: Some(ARCHIVE.to_string()),
+        })
+    }
+
     /// 書き出す絵のうち、読み込んだときから変わったもの（無かったものを含む）に印を付け、
     /// タイミングが変わったかを返す。
     pub fn mark(&self, document: &Document, cels: &mut [CelSource]) -> Result<bool, String> {
@@ -130,6 +183,9 @@ impl Source {
         Ok(timing_fingerprint(document).map_err(crate::i18n::err)? != self.timing)
     }
 }
+
+/// リテイクで名前が変わる列の、前の版のフォルダーを置く場所（`A` → `_old/A`）。
+pub const ARCHIVE: &str = "_old";
 
 /// 作品の付帯情報から読み込んだカットフォルダーを読む。
 pub fn load(metadata: &Json) -> Option<Source> {

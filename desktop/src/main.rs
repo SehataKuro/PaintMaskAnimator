@@ -451,6 +451,7 @@ fn main() {
             // 【キャンバスの見え方：view.rs】
             view::view_state,
             view::view_set,
+            view::view_toggle_plane,
             view::view_shrunk,
             view::view_save_snapshot,
             view::view_copy_canvas,
@@ -467,7 +468,6 @@ fn main() {
             timesheet_paper::paper_select,
             timesheet_paper::paper_write,
             timesheet_paper::paper_copy_image,
-            timesheet_paper::paper_copy_text,
             timesheet_paper::paper_export,
             timesheet_paper::paper_settings_export,
             timesheet_paper::paper_settings_import,
@@ -561,7 +561,6 @@ fn main() {
             export::export_pick_folder,
             export::export_target_state,
             export::export_frame,
-            export::export_xdts,
             export::export_time_remap,
             export::export_copy_text,
             export::export_info,
@@ -597,6 +596,7 @@ fn main() {
             imports_clip::import_clip_initial_state,
             // 【読み込み・編集：Group B】imports_layer.rs・edit_ops.rs・tools.rs。
             imports_layer::import_cut_folder,
+            imports::import_is_dir,
             imports_layer::import_cut_folder_apply,
             imports_layer::import_cut_folder_discard,
             imports_layer::import_read_timesheet,

@@ -1,8 +1,9 @@
 //! 行のクリック・選択・表示・鍵・置換色（Qt の `color_panel_selection`・
 //! `color_panel_visibility`・`color_panel_mask` と `color_panel.py` の置換色）。
 //!
-//! #104 で、行のクリックとスポイトは**フォーカス**だけを動かし、右のチェック（**選択**）は
-//! 編集範囲になった。Shift／Ctrl のクリックは、0.8.0 と同じく範囲・追加の選択に使う。
+//! #104 で、スポイトは**フォーカス**だけを動かし、右のチェック（**選択**）は編集範囲になった。
+//! 行のクリックは、その色だけを選択してフォーカスも移す（選んだ行にチェックが入る）。
+//! Shift／Ctrl のクリックは、0.8.0 と同じく範囲・追加の選択に使う。
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,7 +12,7 @@ use super::{Column, Modifiers, Recorded, Rgb, Sweep, UsedColors, BACKGROUND};
 impl UsedColors {
     // ---- フォーカス --------------------------------------------------------------
 
-    /// 行をクリックした（`_select_used_color`）。修飾なしはフォーカスだけを動かす。
+    /// 行をクリックした（`_select_used_color`）。修飾なしはその色だけを選択し、フォーカスも移す。
     /// Shift は直前にクリックした色からの範囲を選択し、Ctrl はその色の選択を切り替える。
     /// 背景の行はクリックしても何もしない（背景の選択は右のチェックで行う）。
     pub fn click_row(&mut self, rgb: Rgb, modifiers: Modifiers) {
@@ -36,6 +37,8 @@ impl UsedColors {
         self.focus = Some(rgb);
         if modifiers.ctrl {
             self.toggle_selection(rgb);
+        } else {
+            self.selected = vec![rgb];
         }
     }
 

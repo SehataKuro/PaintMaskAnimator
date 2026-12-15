@@ -17,9 +17,11 @@ use crate::session::{current_index, Session, Shared};
 use crate::shell::ShellShared;
 use pma_core::compose::{
     self, view::background_color, Background, Channel, DisplayOptions, DisplayTarget,
-    MapColorMapping, PremulImage, ShrinkMode, ViewOptions, ViewPreview,
+    MapColorMapping, PlaneOptions, Planes, PremulImage, ShrinkMode, ViewOptions, ViewPreview,
 };
+use pma_core::display::Rgb;
 use pma_core::document::model::Document;
+use pma_core::document::model::TrackId;
 use pma_core::image::{Rect, RgbaImage};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -55,6 +57,13 @@ pub struct ViewState {
     pub checker_color: [u8; 3],
     /// 環境設定：縮小表示のしかた。
     pub shrink_mode: ShrinkMode,
+    /// スムージング表示（画面が補間して描く。合成の画素は変えない）。
+    pub smooth: bool,
+    /// 主線プレーン・彩色プレーンを片方でも隠したレイヤー（列の ID）。画面だけで、作品には
+    /// 保存しない。
+    pub planes: BTreeMap<TrackId, Planes>,
+    /// 主線の色（使用色の「実線」。colors.rs の sync が合わせる）。
+    pub line_colors: Vec<Rgb>,
 }
 
 impl Default for ViewState {
@@ -68,6 +77,9 @@ impl Default for ViewState {
             checker_enabled: false,
             checker_color: DEFAULT_CHECKER_COLOR,
             shrink_mode: ShrinkMode::Nearest,
+            smooth: false,
+            planes: BTreeMap::new(),
+            line_colors: Vec::new(),
         }
     }
 }
@@ -119,6 +131,23 @@ impl ViewState {
         }
     }
 
+    /// 編集画面のキャンバスの表示設定（[`Self::display_options`] に主線・彩色プレーンの表示を
+    /// 足す）。書き出し・コピー・画像の保存には使わない。
+    pub fn canvas_options(&self, colors: &DisplayOptions) -> DisplayOptions {
+        DisplayOptions {
+            planes: PlaneOptions {
+                line_colors: self.line_colors.clone(),
+                layers: self.planes.iter().map(|(id, p)| (*id, *p)).collect(),
+            },
+            ..self.display_options(colors)
+        }
+    }
+
+    /// レイヤー（列）のプレーンの表示。
+    pub fn planes_of(&self, track: TrackId) -> Planes {
+        self.planes.get(&track).copied().unwrap_or_default()
+    }
+
     /// 露光量を変える（`set_exposure`）。
     pub fn set_exposure(&mut self, value: f64) {
         let value = value.clamp(EXPOSURE_RANGE.0, EXPOSURE_RANGE.1);
@@ -166,6 +195,10 @@ impl ViewState {
             Some("keep_lines") => ShrinkMode::KeepLines,
             _ => ShrinkMode::Nearest,
         };
+        self.smooth = prefs
+            .get(prefs::DISPLAY_SMOOTH)
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
     }
 }
 
@@ -181,7 +214,7 @@ pub fn compose_display(
     settings: &crate::tools::Settings,
     rect: Option<Rect>,
 ) -> Result<PremulImage, pma_core::Error> {
-    let options = view.display_options(colors);
+    let options = view.canvas_options(colors);
     let rgb = settings.background_color;
     let background = if view.checker(rgb) || view.preview.adjusts_pixels() {
         view.background(rgb)
@@ -242,6 +275,8 @@ pub struct ViewInfo {
     pub checker: bool,
     /// 縮小表示のしかた（`nearest`・`keep_lines`）。
     pub shrink_mode: &'static str,
+    /// スムージング表示。
+    pub smooth: bool,
 }
 
 fn channel_name(channel: Channel) -> &'static str {
@@ -282,6 +317,7 @@ pub fn info(s: &Session) -> ViewInfo {
             ShrinkMode::KeepLines => "keep_lines",
             ShrinkMode::Nearest => "nearest",
         },
+        smooth: v.smooth,
     }
 }
 
@@ -385,6 +421,48 @@ pub fn view_set(
     Ok(changed)
 }
 
+/// レイヤーの主線プレーン（`line`）か彩色プレーン（`paint`）の表示を切り替える。画面だけで、
+/// 書き出しは重ねた 1 枚のまま。
+pub fn toggle_plane(s: &mut Session, layer: usize, plane: &str) -> Result<(), String> {
+    let doc = s
+        .project
+        .as_ref()
+        .map(|p| &p.document)
+        .ok_or_else(|| i18n::t("作品を開いていません"))?;
+    let track = *doc
+        .track_order()
+        .get(layer)
+        .ok_or_else(|| i18n::t("レイヤーがありません"))?;
+    let mut planes = s.view.planes_of(track);
+    match plane {
+        "line" => planes.line = !planes.line,
+        "paint" => planes.paint = !planes.paint,
+        _ => return Err(format!("plane: {plane}")),
+    }
+    if planes == Planes::default() {
+        s.view.planes.remove(&track);
+    } else {
+        s.view.planes.insert(track, planes);
+    }
+    s.redisplay()
+}
+
+#[tauri::command]
+pub fn view_toggle_plane(
+    app: tauri::AppHandle,
+    session: State<Shared>,
+    layer: usize,
+    plane: String,
+) -> Result<(), String> {
+    let info = {
+        let mut s = session.lock().unwrap();
+        toggle_plane(&mut s, layer, &plane)?;
+        info(&s)
+    };
+    notify(&app, &info);
+    Ok(())
+}
+
 /// 環境設定が変わった（shell.rs の prefs_set から呼ぶ）。表示に関わる鍵なら読み直す。
 pub fn prefs_changed(app: &tauri::AppHandle, key: &str) {
     if ![
@@ -392,6 +470,7 @@ pub fn prefs_changed(app: &tauri::AppHandle, key: &str) {
         prefs::BACKGROUND_CHECKER_ENABLED,
         prefs::BACKGROUND_CHECKER_COLOR,
         prefs::DISPLAY_SHRINK_MODE,
+        prefs::DISPLAY_SMOOTH,
     ]
     .contains(&key)
     {
@@ -429,7 +508,7 @@ pub fn shrunk(s: &mut Session, width: usize, height: usize) -> Result<RgbaImage,
         Some(p) if !onion => {
             let doc = &p.document;
             let (frame, _) = current_index(doc);
-            let options = s.view.display_options(&s.colors.display);
+            let options = s.view.canvas_options(&s.colors.display);
             let bg = s.view.background(background);
             let view = s.view.view_options();
             let target = DisplayTarget {
@@ -626,6 +705,49 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../fixtures/projects")
             .join(name)
+    }
+
+    #[test]
+    fn hiding_a_plane_changes_only_the_canvas() {
+        let mut s = Session::empty(8, 8);
+        s.open_document(crate::timeline::sample_document(12, (64, 48)).unwrap())
+            .unwrap();
+        let doc = &s.project.as_ref().unwrap().document;
+        let (frame, layer) = current_index(doc);
+        let layers = compose::frame_layers(doc, frame).unwrap();
+        let image = layers[layer].as_ref().and_then(|l| l.image).unwrap();
+        let px = image
+            .rgba()
+            .chunks_exact(4)
+            .find(|p| p[3] > 0)
+            .map(|p| (p[0], p[1], p[2]))
+            .unwrap();
+        s.view.line_colors = vec![px];
+        s.redisplay().unwrap();
+        let before = s.display.rgba().to_vec();
+        // 主線プレーンを隠すと画面は変わるが、書き出しの設定には入らない。
+        toggle_plane(&mut s, layer, "line").unwrap();
+        assert_ne!(s.display.rgba(), &before[..]);
+        assert!(!s.view.planes_of(doc_track(&s, layer)).line);
+        assert!(s.colors.display.planes.layers.is_empty());
+        assert!(s
+            .view
+            .display_options(&s.colors.display)
+            .planes
+            .layers
+            .is_empty());
+        let rows = s.timeline_view().rows;
+        let row = rows.iter().find(|r| r.layer == layer).unwrap();
+        assert!(!row.line_plane && row.paint_plane);
+        // 戻すと元の見え方。
+        toggle_plane(&mut s, layer, "line").unwrap();
+        assert_eq!(s.display.rgba(), &before[..]);
+        assert!(s.view.planes.is_empty());
+        assert!(toggle_plane(&mut s, layer, "x").is_err());
+    }
+
+    fn doc_track(s: &Session, layer: usize) -> TrackId {
+        s.project.as_ref().unwrap().document.track_order()[layer]
     }
 
     fn opened() -> Session {

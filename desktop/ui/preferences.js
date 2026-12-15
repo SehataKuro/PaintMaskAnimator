@@ -636,6 +636,8 @@ export async function preferencesDialog(ctx, section = "general") {
     return form(
       [tr("縮小表示"), select([["nearest", tr("速さ優先（間引き）")], ["keep_lines", tr("線を残す")]], prefs.display_shrink_mode, (v) => set("display_shrink_mode", v))],
       hint(tr("キャンバス全体が見えるところまで縮めると、1画素の線は拾われたり落ちたりして荒れます。「線を残す」は細い線を消さずに縮めますが、大きなキャンバスでは表示の更新が少し重くなります。元の絵は変わりません。")),
+      [tr("スムージング表示"), check(tr("キャンバスを補間してなめらかに表示する"), prefs.display_smooth, (v) => set("display_smooth", v))],
+      hint(tr("拡大・縮小したキャンバスを補間して表示します。画素の境目はぼけて見えます。キャンバスの下のバーや編集メニューからも切り替えられます。元の絵は変わりません。")),
       [tr("取り消せる回数"), spin(prefs.undo_max_steps, [5, 500], 1, tr(" 回"), (v) => set("undo_max_steps", v))],
       [tr("取り消し履歴のメモリ"), spin(prefs.undo_max_memory_mb, [128, 16384], 128, " MB", (v) => set("undo_max_memory_mb", v))],
       hint(tr("どちらかの上限に達すると、古い履歴から消えます。大きなキャンバスでは、回数より先にメモリの上限に達します。減らしたときは、次に操作したときに古い履歴が消えます。")),

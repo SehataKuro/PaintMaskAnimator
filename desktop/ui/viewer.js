@@ -5,7 +5,9 @@
 // 頂点の変換だけで行う（Qt と同じく、反転は入力の座標にも掛かる）。
 //
 // Qt と同じ見え方にするため：
-// - 画素はいつもニアレストで描く（Qt の縮小表示「速さ優先」は FastTransformation で間引く）。
+// - 画素はニアレストで描く（Qt の縮小表示「速さ優先」は FastTransformation で間引く）。
+// - スムージング表示（smooth）のときは補間して描く：拡大は線形、縮小はミップマップの線形。
+//   ミップマップは画素が変わったら、次に描くときに作り直す。合成の画素は変えない。
 // - 縮小表示「線を残す」のときは、Rust が線を残して縮めた画像（setShrunk）を別のテクスチャに
 //   持ち、その大きさが今の表示の大きさと同じあいだだけ使う。
 // - 市松模様（環境設定の背景の表示）は、画像の下に 8px の升目を敷く（paint_view_background）。
@@ -108,6 +110,8 @@ export class Viewer {
     this.flippedV = false; // 上下反転
     this.checker = false; // 市松模様を敷く
     this.useShrunk = false; // 縮小表示「線を残す」
+    this.smooth = false; // スムージング表示
+    this._mipmapStale = true;
     this.pan = { x: 0, y: 0 };
     this.background = [0.17, 0.17, 0.17];
     this.onchange = null;
@@ -124,6 +128,7 @@ export class Viewer {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this._mipmapStale = true;
     this._applyFilter();
     this.shrunk = null;
     this.requestDraw();
@@ -136,6 +141,7 @@ export class Viewer {
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    this._mipmapStale = true;
     // 縮めた画像は古くなった（描いている途中は Qt と同じく元の画像を描く）。
     this.shrunk = null;
     this.requestDraw();
@@ -166,6 +172,14 @@ export class Viewer {
     const w = size(this.width);
     const h = size(this.height);
     return w === this.width && h === this.height ? null : { width: w, height: h };
+  }
+
+  /// スムージング表示を切り替える。
+  setSmooth(on) {
+    if (this.smooth === Boolean(on)) return;
+    this.smooth = Boolean(on);
+    this._applyFilter();
+    this.requestDraw();
   }
 
   setChecker(on) {
@@ -265,11 +279,10 @@ export class Viewer {
   _applyFilter() {
     const gl = this.gl;
     // Qt と同じく、拡大も縮小も画素を間引くだけ（FastTransformation）。「線を残す」縮小は
-    // Rust が縮めた画像（setShrunk）を使う。
-    const filter = gl.NEAREST;
+    // Rust が縮めた画像（setShrunk）を使う。スムージング表示は補間する（縮小はミップマップ）。
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, this.smooth ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, this.smooth ? gl.LINEAR : gl.NEAREST);
   }
 
   _changed() {
@@ -318,9 +331,14 @@ export class Viewer {
     gl.uniform2f(this.uniforms.checkerScale, this.zoom * (this.flipped ? -1 : 1), this.zoom * (this.flippedV ? -1 : 1));
     gl.uniform1i(this.uniforms.checker, this.checker ? 1 : 0);
     gl.activeTexture(gl.TEXTURE0);
-    const want = this.useShrunk ? this.shrinkSize() : null;
+    // スムージング表示のときは「線を残す」の画像を使わず、元の画像を補間して描く。
+    const want = this.useShrunk && !this.smooth ? this.shrinkSize() : null;
     const shrunk = want && this.shrunk && this.shrunk.width === want.width && this.shrunk.height === want.height;
     gl.bindTexture(gl.TEXTURE_2D, shrunk ? this.shrunkTexture : this.texture);
+    if (!shrunk && this.smooth && this._mipmapStale) {
+      gl.generateMipmap(gl.TEXTURE_2D);
+      this._mipmapStale = false;
+    }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 }

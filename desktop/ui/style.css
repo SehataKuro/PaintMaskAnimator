@@ -273,6 +273,8 @@ button:hover { background: var(--hover); }
 .tl-menu-item.disabled { color: var(--text-disabled); }
 .tl-menu-item.sub::after { content: "▸"; position: absolute; right: 8px; color: var(--text-muted); }
 .tl-menu-sep { height: 1px; margin: 4px 0; background: var(--border); }
+.tl-menu-header { display: flex; align-items: center; gap: 6px; padding: 3px 14px 5px; font-size: 12px; color: var(--text-muted); white-space: nowrap; cursor: default; }
+.tl-menu-header .cu-swatch { flex: none; width: 22px; height: 12px; border: 1px solid var(--border-strong); border-radius: 2px; }
 .tl-dialog-overlay {
   position: fixed;
   inset: 0;
@@ -651,10 +653,12 @@ input[type="number"], .cw-code, .cp-hex {
 .cu-check { flex: none; width: 24px; height: 100%; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .cu-check.disabled { cursor: default; opacity: 0.3; }
 .cu-check-mark { width: 14px; height: 14px; box-sizing: border-box; border-radius: 3px; border: 1px solid var(--border-strong); position: relative; }
-.cu-visibility .cu-check-mark { border-radius: 50%; }
-.cu-visibility.on .cu-check-mark { background: var(--text); border-color: var(--text); box-shadow: inset 0 0 0 3px var(--window); }
-.cu-lock.on .cu-check-mark { background: var(--warning); border-color: var(--warning); }
-.cu-lock.on .cu-check-mark::after { content: ""; position: absolute; left: 3px; top: -5px; width: 6px; height: 6px; border: 1px solid var(--warning); border-bottom: 0; border-radius: 4px 4px 0 0; }
+.cu-check .pma-icon { width: 15px; height: 15px; display: inline-flex; }
+.cu-check .pma-icon svg { width: 15px; height: 15px; }
+.cu-visibility { color: var(--text); }
+.cu-visibility:not(.on) { color: var(--text-muted); opacity: 0.55; }
+.cu-lock { color: var(--text-muted); opacity: 0.35; }
+.cu-lock.on { color: var(--warning); opacity: 1; }
 .cu-selection.on .cu-check-mark { background: var(--accent); border-color: var(--accent); }
 .cu-selection.on .cu-check-mark::after { content: "✓"; position: absolute; inset: 0; color: var(--accent-text); font-size: 10px; line-height: 12px; text-align: center; }
 .cu-folder { gap: 4px; padding: 0 4px; background: var(--surface); margin-top: 2px; }
@@ -687,7 +691,7 @@ input[type="number"], .cw-code, .cp-hex {
 .cu-bottom-btn:disabled { color: var(--text-disabled); cursor: default; }
 .cu-bottom-btn.apply:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .cu-merge-arrow { color: var(--text-muted); }
-.cu-selection { flex: none; font-size: 10px; color: var(--text-muted); padding: 3px 4px; }
+.cu-selection-status { flex: none; font-size: 10px; color: var(--text-muted); padding: 3px 4px; }
 
 /* カラーチャート */
 .cc-window {

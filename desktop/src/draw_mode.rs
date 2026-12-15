@@ -8,7 +8,7 @@
 //! - 描画範囲：書く直前に [`Plan::filter`] で、範囲の外を塗る前に戻す。ペンなどは描き始めの絵、
 //!   バケツのなぞり塗りは1か所塗るたびの絵で範囲を決める。
 //!
-//! E（消去の切り替え）は [`toggle_erase`]、E の長押しは `ToolState::draw_hold`。
+//! E（ブラシの消去への切り替え）は [`toggle_erase`]、E の長押しは `ToolState::draw_hold`。
 
 use std::collections::BTreeMap;
 
@@ -101,20 +101,25 @@ pub fn effective_mode(state: &ToolState, tool: &str) -> String {
     }
 }
 
-/// E：今のツールを消去にする。消去ならその前のモードへ戻す。描画モードを持たないツールでは、
-/// 環境設定の「背景色のツール」に替えてから消去にする。
+/// E：ブラシの消去にする（どのツールからでも）。ブラシの消去ならその前のモードへ戻し、
+/// E でほかのツールから替えたなら、そのツールへ戻す。
 pub fn toggle_erase(settings: &mut Settings) {
-    if !has_draw_mode(&settings.tool) {
-        settings.tool = settings.background_color_tool.clone();
-    }
-    let tool = settings.tool.clone();
-    let mut o = options(settings, &tool);
-    if o.mode == ERASE {
+    const BRUSH: &str = "brush";
+    let mut o = options(settings, BRUSH);
+    if settings.tool == BRUSH && o.mode == ERASE {
         o.mode = std::mem::replace(&mut o.previous, NORMAL.into());
-    } else {
+        settings.draw.insert(BRUSH.into(), o.normalized());
+        if let Some(tool) = settings.erase_return_tool.take() {
+            settings.tool = tool;
+        }
+        return;
+    }
+    settings.erase_return_tool = (settings.tool != BRUSH).then(|| settings.tool.clone());
+    settings.tool = BRUSH.into();
+    if o.mode != ERASE {
         o.previous = std::mem::replace(&mut o.mode, ERASE.into());
     }
-    settings.draw.insert(tool, o.normalized());
+    settings.draw.insert(BRUSH.into(), o.normalized());
 }
 
 /// 設定の表を整える（知らないツール・値を落とす）。
@@ -239,36 +244,45 @@ mod tests {
     }
 
     #[test]
-    fn erase_toggles_back_to_the_mode_before_it() {
+    fn e_switches_to_the_brush_eraser_and_back() {
         let mut s = Settings {
             tool: "lasso_fill".into(),
             ..Settings::default()
         };
         s.draw.insert(
-            "lasso_fill".into(),
+            "brush".into(),
             DrawOptions {
                 mode: "multiply".into(),
                 ..DrawOptions::default()
             },
         );
         toggle_erase(&mut s);
-        assert_eq!(options(&s, "lasso_fill").mode, ERASE);
-        toggle_erase(&mut s);
-        assert_eq!(options(&s, "lasso_fill").mode, "multiply");
+        assert_eq!(s.tool, "brush");
+        assert_eq!(options(&s, "brush").mode, ERASE);
         // ほかのツールは自分のモードのまま。
-        assert_eq!(options(&s, "brush").mode, NORMAL);
+        assert_eq!(options(&s, "lasso_fill").mode, NORMAL);
+        toggle_erase(&mut s);
+        assert_eq!(s.tool, "lasso_fill");
+        assert_eq!(options(&s, "brush").mode, "multiply");
+        // ブラシからなら、ブラシのまま通常へ戻る。
+        s.tool = "brush".into();
+        toggle_erase(&mut s);
+        toggle_erase(&mut s);
+        assert_eq!(s.tool, "brush");
+        assert_eq!(options(&s, "brush").mode, "multiply");
     }
 
     #[test]
-    fn erase_on_a_tool_without_modes_switches_to_the_background_tool() {
+    fn e_from_a_tool_without_modes_also_uses_the_brush() {
         let mut s = Settings {
             tool: "eyedropper".into(),
-            background_color_tool: "bucket".into(),
             ..Settings::default()
         };
         toggle_erase(&mut s);
-        assert_eq!(s.tool, "bucket");
-        assert_eq!(options(&s, "bucket").mode, ERASE);
+        assert_eq!(s.tool, "brush");
+        assert_eq!(options(&s, "brush").mode, ERASE);
+        toggle_erase(&mut s);
+        assert_eq!(s.tool, "eyedropper");
     }
 
     #[test]

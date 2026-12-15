@@ -6,7 +6,7 @@
 // チャンネル・露光量。見え方の計算は Rust（view.rs → pma-core の compose）が持ち、
 // ここはボタンと状態をそろえるだけ。ズーム・回転・反転は viewer.js の変換だけで行う。
 //
-// メニューの項目（a_silhouette・a_preview_map・a_exposure_toggle・a_channel_*）は shell.js が
+// メニューの項目（a_silhouette・a_preview_map・a_smooth_display・a_exposure_toggle・a_channel_*）は shell.js が
 // `pma-action` の事件で出すので、ここで preventDefault して受ける。
 import { setIcon } from "./icons.js";
 import { setTip } from "./tooltip.js";
@@ -233,6 +233,7 @@ export function createCanvasView({ viewer, busy }) {
   // ---- 見え方のチェック ----
   const compare = iconButton("compare", tr("色塗り前の初期状態と比べる（押すと初期状態を表示、もう一度押すと今の絵に戻る）"), { checkable: true });
   const black = iconButton("black_check", tr("ブラックチェック（背景以外を黒シルエット表示）"), { checkable: true });
+  const smooth = iconButton("smooth", tr("スムージング表示：キャンバスを補間してなめらかに表示する（元の絵は変わらない）"), { checkable: true });
   const map = iconButton("map_colors", tr("隣接色分け：隣り合う部分を見分けやすい仮の色で塗り分けて表示する（近い色の塗り漏れが見つかる。元の色が同じ部分は同じ色）。アクティブレイヤーだけに掛かる"), { checkable: true });
   const channel = document.createElement("button");
   channel.type = "button";
@@ -245,6 +246,7 @@ export function createCanvasView({ viewer, busy }) {
   compare.addEventListener("click", () => set({ show_initial_state: !info?.show_initial_state }));
   black.addEventListener("click", () => set({ silhouette: !info?.silhouette }));
   map.addEventListener("click", () => set({ map_colors: !info?.map_colors }));
+  smooth.addEventListener("click", () => toggleSmooth());
   exposureButton.addEventListener("click", () => set({ toggle_exposure: true }));
   channel.addEventListener("click", () => {
     const r = channel.getBoundingClientRect();
@@ -264,7 +266,7 @@ export function createCanvasView({ viewer, busy }) {
   };
   const stretch = el("span", "cv-stretch", "");
   bar.append(zoomTitle, zoom, zoomLabel, b100, bfit, spacer(16), rotTitle, rot, rotLabel, b0, flipH, flipV,
-    spacer(16), stretch, copy, save, separator, compare, black, map, channel, exposureButton, exposure.element);
+    spacer(16), stretch, copy, save, separator, smooth, compare, black, map, channel, exposureButton, exposure.element);
 
   // ---- 状態をそろえる ----
   function syncView() {
@@ -289,7 +291,10 @@ export function createCanvasView({ viewer, busy }) {
     const label = CHANNELS.find(([v]) => v === info.channel)?.[1] ?? "RGB";
     channel.setAttribute("aria-label", `${tr("チャンネル")}: ${label}`);
     viewer.setChecker(info.checker);
-    viewer.useShrunk = info.shrink_mode === "keep_lines";
+    viewer.useShrunk = info.shrink_mode === "keep_lines" && !info.smooth;
+    viewer.setSmooth(info.smooth);
+    setChecked(smooth, info.smooth);
+    shell?.setChecked?.("a_smooth_display", info.smooth);
     shell?.setChecked?.("a_silhouette", info.silhouette);
     shell?.setChecked?.("a_preview_map", info.map_colors);
     requestShrunk();
@@ -299,6 +304,14 @@ export function createCanvasView({ viewer, busy }) {
       const out = await invoke("view_set", { change });
       apply(out.info);
       if (out.message) toast(tr(out.message));
+    } catch (e) {
+      toast(String(e));
+    }
+  }
+  // スムージング表示はアプリの設定（display_smooth）に覚える。変えると view-changed が来る。
+  async function toggleSmooth() {
+    try {
+      await invoke("prefs_set", { key: "display_smooth", value: !info?.smooth });
     } catch (e) {
       toast(String(e));
     }
@@ -369,6 +382,7 @@ export function createCanvasView({ viewer, busy }) {
   const ACTIONS = {
     a_silhouette: () => set({ silhouette: !info?.silhouette }),
     a_preview_map: () => set({ map_colors: !info?.map_colors }),
+    a_smooth_display: () => toggleSmooth(),
     a_exposure_toggle: () => set({ toggle_exposure: true }),
     a_channel_red: () => set({ toggle_channel: "red" }),
     a_channel_green: () => set({ toggle_channel: "green" }),

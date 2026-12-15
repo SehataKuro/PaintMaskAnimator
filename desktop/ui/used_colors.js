@@ -118,7 +118,7 @@ export function createUsedColorsPanel() {
     title: tr("置き換え後の色を決めた色を、選択レイヤーのすべてのコマで置き換えます。一部だけ変えたいときはバケツの色置換を使います。"),
   }, tr("全コマを置き換え"));
   const bottom = el("div", { class: "cu-bottom" }, mergeBtn, applyBtn);
-  const selectionStatus = el("div", { class: "cu-selection" }, tr("選択なし"));
+  const selectionStatus = el("div", { class: "cu-selection-status" }, tr("選択なし"));
   root.append(replaceTools, bottom, selectionStatus);
 
   let view = null;
@@ -248,9 +248,12 @@ export function createUsedColorsPanel() {
     return node;
   }
 
+  // 表示は目、保護は鍵、選択はチェックボックス（見ただけで何の列か分かるように）。
+  const CHECK_ICONS = { visibility: ["eye", "eye_off"], lock: ["lock", "lock_open"] };
   function checkCell(kind, row, on, title) {
     const cell = el("span", { class: `cu-check cu-${kind}${on ? " on" : ""}`, "data-column": kind, title });
-    cell.append(el("span", { class: "cu-check-mark" }));
+    const icons = CHECK_ICONS[kind];
+    cell.append(icons ? iconNode(on ? icons[0] : icons[1]) : el("span", { class: "cu-check-mark" }));
     return cell;
   }
 
@@ -487,53 +490,36 @@ export function createUsedColorsPanel() {
     showMenu(colorMenu(row), ...at);
   });
 
+  // 右クリックのメニュー。見出しに対象（この色／選択した色）を出し、描く・選ぶ・整理・変える・
+  // 消すの順にまとめる（消すは最後）。
   function colorMenu(row) {
-    const mainColor = { label: tr("メインカラーにする"), action: () => drawingOp({ op: "set", which: "main", color: row.rgb }).then(() => drawingOp({ op: "mode", mode: "main" })) };
-    if (row.background) return [mainColor];
+    const mainColor = { label: tr("メインカラーにする"), title: tr("この色で描けるようにします。"), action: () => drawingOp({ op: "set", which: "main", color: row.rgb }).then(() => drawingOp({ op: "mode", mode: "main" })) };
+    const swatch = (r) => {
+      const node = el("span", { class: "cu-swatch" });
+      node.style.background = r.hex;
+      return node;
+    };
+    if (row.background) return [{ header: [swatch(row), tr("背景 {code}", { code: row.code })] }, "-", mainColor];
     const rows = view.rows.filter((r) => r.kind === "color");
     const selected = rows.filter((r) => r.selected && !r.background);
     const inSelection = row.selected;
     const sources = inSelection ? selected : [row];
-    const items = [mainColor, "-"];
-    items.push({
-      label: sources.length <= 1 ? tr("この色を消す") : tr("選択した{count}色を消す", { count: sources.length }),
-      title: sources.some((r) => r.solid)
-        ? tr("選択した使用色を消します。実線の色は、線の下の塗りで埋めます。")
-        : tr("選択した使用色を #FFFFFF へ統合します。"),
-      action: () => paletteOp({ op: "delete", rgb: row.rgb }),
-    });
+    const many = sources.length > 1;
+    const header = many
+      ? [...sources.slice(0, 6).map(swatch), tr("選択した{count}色", { count: sources.length })]
+      : [swatch(row), row.code, row.solid ? tr("（実線）") : ""];
+    const items = [{ header }, "-", mainColor];
+    items.push({ label: tr("この色を選択範囲にする"), title: tr("キャンバスでこの色の画素を選択範囲にします。"), action: () => paletteOp({ op: "select_pixels", rgb: row.rgb }) });
+    items.push("-");
     // 実線の登録（#114）。選択の中で右クリックしたら選択した色すべて。
     const solidOn = !sources.every((r) => r.solid);
     items.push({
       label: solidOn
-        ? (sources.length <= 1 ? tr("実線として登録") : tr("選択した{count}色を実線として登録", { count: sources.length }))
-        : (sources.length <= 1 ? tr("実線の登録を解除") : tr("選択した{count}色の実線の登録を解除", { count: sources.length })),
-      title: tr("実線の色は、消しても白抜けにならず線の下の塗りで埋まります。変形のときも線として守ります。"),
+        ? (many ? tr("選択した{count}色を実線として登録", { count: sources.length }) : tr("実線として登録"))
+        : (many ? tr("選択した{count}色の実線の登録を解除", { count: sources.length }) : tr("実線の登録を解除")),
+      title: tr("実線の色は主線プレーンになり、消しても白抜けにならず線の下の塗りで埋まります。変形のときも線として守ります。"),
       action: () => paletteOp({ op: "set_solid", rgb: row.rgb, on: solidOn }),
     });
-    if (inSelection && selected.length >= 2) {
-      items.push({
-        label: tr("選択した{count}色をこの色へ統合", { count: selected.length }),
-        action: async () => {
-          await paletteOp({ op: "focus", rgb: row.rgb });
-          await paletteOp({ op: "merge" });
-        },
-      });
-    }
-    // 【Group C】線の太さを調整（Qt の can_adjust_thickness：トゥイーン中でなく、選択中の親色を右クリック）。
-    if (!pendingTween() && row.focus && inSelection) {
-      items.push({
-        label: tr("線の太さを調整"),
-        title: tr("選択中の親色・子色をまとめて調整します。"),
-        action: () => adjustLineThickness(selected.map(rgbOf)),
-      });
-    }
-    items.push({
-      label: sources.length <= 1 ? tr("色相・彩度・明度を調整") : tr("選択した{count}色の色相・彩度・明度を調整", { count: sources.length }),
-      title: tr("プレビューを見ながら調整し、OKで全コマへ適用します。"),
-      action: () => adjustHsv(sources.map(rgbOf)),
-    });
-    items.push({ label: tr("この色を選択範囲にする"), action: () => paletteOp({ op: "select_pixels", rgb: row.rgb }) });
     const moveSources = inSelection ? selected : [row];
     items.push({
       label: tr("フォルダーへ移動"),
@@ -551,15 +537,43 @@ export function createUsedColorsPanel() {
         },
       ],
     });
-    items.push("-");
     const inGroup = row.parent || row.children;
     if (inGroup) items.push({ label: tr("親子を解除"), title: tr("この色に関わる親子関係を解除します。"), action: () => paletteOp({ op: "ungroup", rgb: row.rgb }) });
     if (rows.some((r) => r.parent)) items.push({ label: tr("親子をすべて解除"), action: () => paletteOp({ op: "clear_groups" }) });
-    if (row.replacement) items.push("-", { label: tr("置換色を外す"), action: () => paletteOp({ op: "clear_replacements", targets: [row.rgb] }) });
-    if (view.replacement_count) {
-      if (!row.replacement) items.push("-");
-      items.push({ label: tr("置換色をすべて外す"), action: () => paletteOp({ op: "clear_all_replacements" }) });
+    items.push("-");
+    if (inSelection && selected.length >= 2) {
+      items.push({
+        label: tr("選択した{count}色をこの色へ統合", { count: selected.length }),
+        action: async () => {
+          await paletteOp({ op: "focus", rgb: row.rgb });
+          await paletteOp({ op: "merge" });
+        },
+      });
     }
+    items.push({
+      label: many ? tr("選択した{count}色の色相・彩度・明度を調整", { count: sources.length }) : tr("色相・彩度・明度を調整"),
+      title: tr("プレビューを見ながら調整し、OKで全コマへ適用します。"),
+      action: () => adjustHsv(sources.map(rgbOf)),
+    });
+    // 【Group C】線の太さを調整（Qt の can_adjust_thickness：トゥイーン中でなく、選択中の親色を右クリック）。
+    if (!pendingTween() && row.focus && inSelection) {
+      items.push({
+        label: tr("線の太さを調整"),
+        title: tr("選択中の親色・子色をまとめて調整します。"),
+        action: () => adjustLineThickness(selected.map(rgbOf)),
+      });
+    }
+    if (row.replacement || view.replacement_count) items.push("-");
+    if (row.replacement) items.push({ label: tr("置換色を外す"), action: () => paletteOp({ op: "clear_replacements", targets: [row.rgb] }) });
+    if (view.replacement_count) items.push({ label: tr("置換色をすべて外す"), action: () => paletteOp({ op: "clear_all_replacements" }) });
+    items.push("-");
+    items.push({
+      label: many ? tr("選択した{count}色を消す", { count: sources.length }) : tr("この色を消す"),
+      title: sources.some((r) => r.solid)
+        ? tr("選択した使用色を消します。実線の色は、線の下の塗りで埋めます。")
+        : tr("選択した使用色を #FFFFFF へ統合します。"),
+      action: () => paletteOp({ op: "delete", rgb: row.rgb }),
+    });
     if (view.selected_count) items.push("-", { label: tr("色の選択をすべて解除"), action: () => paletteOp({ op: "clear_selection" }) });
     return items;
   }

@@ -72,11 +72,10 @@ async function runSteps({ invoke, pause }) {
     node.scrollIntoView({ block: "nearest" });
     press(node.querySelector(".cu-code"), opts);
   };
-  // Qt と同じく、ただのクリックはフォーカスだけ。Ctrl＋クリックで選択に足す。
+  // ただのクリックはその色だけを選ぶ（チェックが入る）。Ctrl＋クリックで選択に足す。
   pressRow(0);
-  await until(() => view()?.focus && view()?.selected_count === 0);
-  pressRow(0, { ctrl: true });
-  await until(() => view()?.selected_count === 1);
+  await until(() => view()?.focus && view()?.selected_count === 1);
+  check("クリックした行にチェックが入る", plainRows()[0]?.querySelector(".cu-selection.on"), "");
   pressRow(1, { ctrl: true });
   await until(() => view()?.selected_count === 2);
   const merge = document.querySelector(".cu-bottom-btn.merge");

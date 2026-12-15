@@ -23,6 +23,7 @@ pub mod layers;
 pub mod onion;
 pub mod painter;
 pub mod pixel;
+pub mod planes;
 pub mod scale;
 pub mod view;
 
@@ -37,6 +38,7 @@ pub use onion::{
     OnionDraw, OnionSettings, OnionSide,
 };
 pub use pixel::{const_alpha, premultiply, unpremultiply, Premul, PremulImage};
+pub use planes::{PlaneOptions, Planes};
 pub use scale::{
     display_image_for_size, display_image_for_size_with, display_size, shrink_keeping_lines,
     shrink_keeping_lines_with, ShrinkMode,
@@ -79,6 +81,8 @@ pub struct DisplayOptions {
     pub color_remap: Vec<(Rgb, Rgb)>,
     /// 用紙以外を黒で見せる（`silhouette_non_background`）。
     pub silhouette: bool,
+    /// 主線プレーン・彩色プレーンの表示（画面だけ。書き出しでは空）。
+    pub planes: PlaneOptions,
 }
 
 /// 編集画面だけの表示設定。書き出しの合成には掛けない。
@@ -154,6 +158,18 @@ pub(crate) fn composite_with(
         if !source.settings.visible {
             continue;
         }
+        let replaced;
+        let source = match planes::plane_image(&source, options)? {
+            planes::PlaneImage::Keep => source,
+            planes::PlaneImage::Hide => continue,
+            planes::PlaneImage::Replace(image) => {
+                replaced = image;
+                FrameLayer {
+                    image: Some(&replaced),
+                    ..source
+                }
+            }
+        };
         let Some(image) = source.image else { continue };
         let Some(area) = overlap(image, rect) else {
             continue;
@@ -241,6 +257,18 @@ fn view_layers_with(
         if !source.settings.visible {
             continue;
         }
+        let replaced;
+        let source = match planes::plane_image(&source, options)? {
+            planes::PlaneImage::Keep => source,
+            planes::PlaneImage::Hide => continue,
+            planes::PlaneImage::Replace(image) => {
+                replaced = image;
+                FrameLayer {
+                    image: Some(&replaced),
+                    ..source
+                }
+            }
+        };
         let Some((pixels, area)) = view_pixels(
             &source,
             rect,

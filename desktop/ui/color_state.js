@@ -208,7 +208,20 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeMenu();
 });
 
-/// 右クリックのメニュー。items は {label, action, disabled, items（下の階層）, title} か "-"。
+/// 窓からはみ出さないように寄せる。`flipFrom` があれば、右へはみ出すときはその左側へ出す
+/// （下の階層のメニュー）。
+function keepInside(menu, doc, flipFrom = null) {
+  const view = doc.defaultView;
+  const r = menu.getBoundingClientRect();
+  if (r.right > view.innerWidth - 4) {
+    const left = flipFrom ? flipFrom.left - r.width + 2 : view.innerWidth - r.width - 4;
+    menu.style.left = `${Math.max(4, left)}px`;
+  }
+  if (r.bottom > view.innerHeight - 4) menu.style.top = `${Math.max(4, view.innerHeight - r.height - 4)}px`;
+}
+
+/// 右クリックのメニュー。items は {label, action, disabled, items（下の階層）, title}、
+/// {header}（押せない見出し。文字か要素）か "-"。
 export function showMenu(items, x, y, doc = document) {
   closeMenu();
   const build = (list, left, top) => {
@@ -216,6 +229,10 @@ export function showMenu(items, x, y, doc = document) {
     for (const item of list) {
       if (item === "-") {
         menu.append(el("div", { class: "tl-menu-sep" }));
+        continue;
+      }
+      if (item.header) {
+        menu.append(el("div", { class: "tl-menu-header" }, item.header));
         continue;
       }
       const row = el("div", {
@@ -230,6 +247,7 @@ export function showMenu(items, x, y, doc = document) {
           child = build(item.items, r.right - 2, r.top - 4);
           child.classList.add("tl-submenu");
           menu.append(child);
+          keepInside(child, doc, r);
         });
       } else if (!item.disabled) {
         row.addEventListener("click", () => {
@@ -245,11 +263,7 @@ export function showMenu(items, x, y, doc = document) {
   };
   openMenu = build(items, x, y);
   doc.body.append(openMenu);
-  // 窓からはみ出さないように寄せる。
-  const r = openMenu.getBoundingClientRect();
-  const view = doc.defaultView;
-  if (r.right > view.innerWidth) openMenu.style.left = `${Math.max(0, view.innerWidth - r.width - 4)}px`;
-  if (r.bottom > view.innerHeight) openMenu.style.top = `${Math.max(0, view.innerHeight - r.height - 4)}px`;
+  keepInside(openMenu, doc);
 }
 
 /// 窓（モーダル）。build(body, close) で中身を作る。close(value) で閉じて value を返す。

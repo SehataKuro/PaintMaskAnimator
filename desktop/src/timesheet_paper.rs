@@ -11,8 +11,8 @@
 //! prefs の `timesheet_paper`）。各社の紙に合わせたものは名前を付けて残し、ファイルで
 //! 渡せる（`timesheet_paper_presets`・`paper_settings_export`・`paper_settings_import`）。
 //!
-//! 紙はクリップボードへ写せる（1 枚を画像で、全体を表の文字で）。書き出しは PNG・PDF・
-//! 表の文字（TSV）。
+//! 紙はクリップボードへ画像で写せる（1 枚）。書き出しは PNG・PDF と、タイムシートの
+//! ファイル（XDTS・TDTS）。
 
 use crate::i18n::{t, tf};
 use crate::session::Shared;
@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 
 /// 紙からの操作で文書が変わったときの知らせのもと。
 const SOURCE: &str = "paper";
@@ -318,7 +319,8 @@ fn source(app: &AppHandle) -> Result<Source, String> {
         (text, cut, s.timeline.fps)
     };
     let settings = current_settings(app);
-    let sheet = xdts::from_str(&text).map_err(|e| e.to_string())?;
+    let mut sheet = xdts::from_str(&text).map_err(|e| e.to_string())?;
+    join_blanks(&mut sheet);
     let header = Header {
         cut: cut.clone(),
         fps,
@@ -333,6 +335,24 @@ fn source(app: &AppHandle) -> Result<Source, String> {
         header,
         stem: cut,
     })
+}
+
+/// 続く空セルを最初の × だけにする。シートは空セルを毎コマ書くが、紙は × のあとの続きを
+/// 波線で描くので、× が並ばず、× のあとは波線になる。
+fn join_blanks(sheet: &mut xdts::Sheet) {
+    for table in &mut sheet.tables {
+        for track in &mut table.tracks {
+            let mut previous: Option<String> = None;
+            track.frames.retain(|(_, cell)| {
+                let repeat =
+                    cell.value == xdts::NULL_CELL && previous.as_deref() == Some(xdts::NULL_CELL);
+                if !repeat && cell.value != "SYMBOL_HYPHEN" {
+                    previous = Some(cell.value.clone());
+                }
+                !repeat
+            });
+        }
+    }
 }
 
 fn draw(src: &Source) -> Result<(Geometry, Vec<RgbaImage>), String> {
@@ -521,99 +541,53 @@ pub fn paper_copy_image(cache: State<PaperCache>, page: usize) -> Result<String,
     ))
 }
 
-/// シートの中身を表の文字（タブ区切り）でクリップボードへ写す。表計算に貼れる。
-#[tauri::command]
-pub fn paper_copy_text(app: AppHandle) -> Result<String, String> {
-    let src = source(&app)?;
-    let text = sheet_table(&src.sheet);
-    crate::tools::clipboard()?.set_text(text).map_err(|e| {
-        tf(
-            "クリップボードへ書けませんでした：{e}",
-            &[("e", &crate::i18n::err(&e))],
-        )
-    })?;
-    Ok(t("タイムシートを表の文字でクリップボードへ写しました。"))
-}
-
-/// シートを表にする：1 行目は「コマ」と各列の名前、そのあと 1 コマ 1 行。
-/// 絵が変わるコマにだけ番号（× は ×、中割の印は ○ ●）を書き、止めているあいだは空ける。
-fn sheet_table(sheet: &xdts::Sheet) -> String {
-    let Some(table) = sheet.tables.first() else {
-        return String::new();
-    };
-    let last = table
-        .tracks
-        .iter()
-        .flat_map(|t| &t.frames)
-        .map(|(f, _)| *f + 1)
-        .max()
-        .unwrap_or(0);
-    let frames = table.duration.max(last);
-    let tracks = table.columns.len().max(table.tracks.len());
-    let clean = |text: &str| text.replace(['\t', '\r', '\n'], " ");
-    let mut out = String::new();
-    out.push_str(&t("コマ"));
-    for i in 0..tracks {
-        out.push('\t');
-        out.push_str(&clean(table.columns.get(i).map_or("", String::as_str)));
-    }
-    out.push_str("\r\n");
-    for frame in 0..frames {
-        out.push_str(&(frame + 1).to_string());
-        for i in 0..tracks {
-            out.push('\t');
-            let value = table.tracks.get(i).and_then(|track| {
-                track
-                    .frames
-                    .iter()
-                    .find(|(f, _)| *f == frame)
-                    .map(|(_, c)| c.value.as_str())
-            });
-            out.push_str(&match value {
-                Some(xdts::NULL_CELL) => "×".to_string(),
-                Some(xdts::TICK_1) => "○".to_string(),
-                Some(xdts::TICK_2) => "●".to_string(),
-                Some(v) if v.starts_with("SYMBOL_") => String::new(),
-                Some(v) => clean(v),
-                None => String::new(),
-            });
-        }
-        out.push_str("\r\n");
-    }
-    out
-}
-
-/// 紙を書き出す。`kind` は `png`（1 枚ずつ）・`pdf`・`tsv`（表の文字）。
+/// 紙を書き出す。`kind` は `png`（1 枚ずつ）・`pdf`・`xdts`・`tdts`（タイムシートのファイル）。
 /// 置き場所を尋ね、やめたら None。返すのは下に出す文。
+///
+/// 保存の窓は押した窓を親にして開く（窓が出ているあいだパネルを閉じられないように）。
+/// 窓を待つあいだ主スレッドを止めないよう、async で動かす。
 #[tauri::command]
-pub fn paper_export(app: AppHandle, kind: String) -> Result<Option<String>, String> {
+pub async fn paper_export(
+    app: AppHandle,
+    window: tauri::Window,
+    kind: String,
+) -> Result<Option<String>, String> {
     let src = source(&app)?;
     let (ext, filter) = match kind.as_str() {
         "png" => ("png", t("PNG 画像")),
         "pdf" => ("pdf", t("PDF")),
-        "tsv" => ("tsv", t("タブ区切りの表")),
+        "xdts" => ("xdts", "XDTS".to_string()),
+        "tdts" => ("tdts", "TDTS".to_string()),
         _ => return Err(t("書き出しの形式が不正です")),
     };
-    let stem = if src.stem.is_empty() {
-        "timesheet".to_string()
-    } else {
-        format!("{}_timesheet", src.stem)
+    let sheet_file = matches!(ext, "xdts" | "tdts");
+    let stem = match (src.stem.is_empty(), sheet_file) {
+        (true, _) => "timesheet".to_string(),
+        (false, true) => src.stem.clone(),
+        (false, false) => format!("{}_timesheet", src.stem),
     };
-    let Some(path) = rfd::FileDialog::new()
+    let Some(path) = app
+        .dialog()
+        .file()
+        .set_parent(&window)
         .set_title(t("タイムシートを書き出す"))
         .add_filter(filter, &[ext])
         .set_file_name(format!("{stem}.{ext}"))
-        .save_file()
+        .blocking_save_file()
+        .and_then(|p| p.into_path().ok())
     else {
         return Ok(None);
     };
     let path = with_extension(path, ext);
     let written = match ext {
-        "tsv" => {
-            // 表計算ソフトが UTF-8 と分かるように BOM を付ける。
-            let mut bytes = "\u{feff}".as_bytes().to_vec();
-            bytes.extend_from_slice(sheet_table(&src.sheet).as_bytes());
-            std::fs::write(&path, bytes).map_err(crate::i18n::err)?;
+        "xdts" | "tdts" => {
+            let format = if ext == "tdts" {
+                SheetFormat::Tdts
+            } else {
+                SheetFormat::Xdts
+            };
+            let text = sheet_file_text(&app, format)?;
+            pma_io::write_timesheet(&path, &text).map_err(crate::i18n::err)?;
             vec![path.clone()]
         }
         "pdf" => {
@@ -645,6 +619,24 @@ pub fn paper_export(app: AppHandle, kind: String) -> Result<Option<String>, Stri
             ],
         ),
     }))
+}
+
+/// 今のシートをタイムシートのファイルの文字にする（メニューの XDTS 書き出しと同じ中身）。
+fn sheet_file_text(app: &AppHandle, format: SheetFormat) -> Result<String, String> {
+    let state = app.state::<Shared>();
+    let s = state.lock().unwrap();
+    let project = s
+        .project
+        .as_ref()
+        .ok_or_else(|| t("作品を開いていません"))?;
+    sheet::sheet_text(
+        &project.document,
+        format,
+        "PaintMaskAnimator",
+        &Default::default(),
+        s.timeline.range_end.map(|end| end as i64),
+    )
+    .map_err(crate::i18n::err)
 }
 
 fn with_extension(path: PathBuf, ext: &str) -> PathBuf {
@@ -764,7 +756,12 @@ fn pdf(images: &[RgbaImage]) -> Result<Vec<u8>, String> {
 
 /// 紙の設定をファイルに書く（各社の紙を、ほかの人の PC へ渡すため）。やめたら false。
 #[tauri::command]
-pub fn paper_settings_export(name: String, settings: Value) -> Result<bool, String> {
+pub async fn paper_settings_export(
+    app: AppHandle,
+    window: tauri::Window,
+    name: String,
+    settings: Value,
+) -> Result<bool, String> {
     let settings = PaperSettings::from_value(Some(&settings));
     let file_name = {
         let base: String = name
@@ -778,11 +775,15 @@ pub fn paper_settings_export(name: String, settings: Value) -> Result<bool, Stri
             format!("{base}.json")
         }
     };
-    let Some(path) = rfd::FileDialog::new()
+    let Some(path) = app
+        .dialog()
+        .file()
+        .set_parent(&window)
         .set_title(t("紙の設定を書き出す"))
         .add_filter(t("紙の設定"), &["json"])
         .set_file_name(file_name)
-        .save_file()
+        .blocking_save_file()
+        .and_then(|p| p.into_path().ok())
     else {
         return Ok(false);
     };
@@ -799,11 +800,18 @@ pub fn paper_settings_export(name: String, settings: Value) -> Result<bool, Stri
 
 /// 紙の設定のファイルを読む。返すのは `{ name, settings }`（やめたら None）。
 #[tauri::command]
-pub fn paper_settings_import() -> Result<Option<Value>, String> {
-    let Some(path) = rfd::FileDialog::new()
+pub async fn paper_settings_import(
+    app: AppHandle,
+    window: tauri::Window,
+) -> Result<Option<Value>, String> {
+    let Some(path) = app
+        .dialog()
+        .file()
+        .set_parent(&window)
         .set_title(t("紙の設定を読み込む"))
         .add_filter(t("紙の設定"), &["json"])
-        .pick_file()
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok())
     else {
         return Ok(None);
     };
@@ -912,19 +920,35 @@ mod tests {
     }
 
     #[test]
-    fn the_sheet_becomes_a_table() {
-        let sheet = xdts::from_str(
-            "exchangeDigitalTimeSheet Save Data\n{\"header\":{\"cut\":\"1\",\"scene\":\"1\"},\
-             \"timeTables\":[{\"duration\":4,\"name\":\"t\",\"fields\":[{\"fieldId\":0,\"tracks\":[\
-             {\"trackNo\":0,\"frames\":[{\"frame\":0,\"data\":[{\"id\":0,\"values\":[\"1\"]}]},\
-             {\"frame\":2,\"data\":[{\"id\":0,\"values\":[\"SYMBOL_NULL_CELL\"]}]}]}]}],\
-             \"timeTableHeaders\":[{\"fieldId\":0,\"names\":[\"A\",\"B\"]}]}],\"version\":5}",
-        )
+    fn repeated_blanks_become_one_cross_and_a_wave() {
+        let frame = |f: usize, v: &str| {
+            format!("{{\"frame\":{f},\"data\":[{{\"id\":0,\"values\":[\"{v}\"]}}]}}")
+        };
+        let frames = [
+            frame(0, "1"),
+            frame(1, "SYMBOL_HYPHEN"),
+            frame(2, "SYMBOL_NULL_CELL"),
+            frame(3, "SYMBOL_NULL_CELL"),
+            frame(4, "SYMBOL_HYPHEN"),
+            frame(5, "SYMBOL_NULL_CELL"),
+            frame(6, "2"),
+            frame(7, "SYMBOL_NULL_CELL"),
+        ]
+        .join(",");
+        let mut sheet = xdts::from_str(&format!(
+            "exchangeDigitalTimeSheet Save Data\n{{\"header\":{{\"cut\":\"1\",\"scene\":\"1\"}},\
+             \"timeTables\":[{{\"duration\":8,\"name\":\"t\",\"fields\":[{{\"fieldId\":0,\"tracks\":[\
+             {{\"trackNo\":0,\"frames\":[{frames}]}}]}}],\
+             \"timeTableHeaders\":[{{\"fieldId\":0,\"names\":[\"A\"]}}]}}],\"version\":5}}"
+        ))
         .unwrap();
-        let table = sheet_table(&sheet);
-        let lines: Vec<&str> = table.split("\r\n").collect();
-        assert_eq!(lines[0], format!("{}\tA\tB", t("コマ")));
-        assert_eq!(&lines[1..6], ["1\t1\t", "2\t\t", "3\t×\t", "4\t\t", ""]);
+        join_blanks(&mut sheet);
+        let kept: Vec<usize> = sheet.tables[0].tracks[0]
+            .frames
+            .iter()
+            .map(|(f, _)| *f)
+            .collect();
+        assert_eq!(kept, [0, 1, 2, 4, 6, 7]);
     }
 
     #[test]

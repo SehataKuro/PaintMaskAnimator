@@ -172,6 +172,10 @@ pub struct RowView {
     pub visible: bool,
     pub opacity: f64,
     pub draft: bool,
+    /// 主線プレーンを見せる（画面だけの設定。Session::timeline_view が入れる）。
+    pub line_plane: bool,
+    /// 彩色プレーンを見せる。
+    pub paint_plane: bool,
     pub spans: Vec<SpanView>,
     pub gaps: Vec<GapView>,
     /// 「連番の番号を呼び出す」に並べる番号。
@@ -407,6 +411,8 @@ impl TimelineUi {
                     visible: settings.visible,
                     opacity: settings.opacity,
                     draft: settings.is_draft,
+                    line_plane: true,
+                    paint_plane: true,
                     spans,
                     gaps,
                     numbers: doc
@@ -1470,7 +1476,17 @@ impl Session {
     }
 
     pub fn timeline_view(&self) -> TimelineView {
-        self.timeline.view(self.document(), self.history_state())
+        let mut view = self.timeline.view(self.document(), self.history_state());
+        if let Some(doc) = self.document() {
+            for row in &mut view.rows {
+                if let Some(&track) = doc.track_order().get(row.layer) {
+                    let planes = self.view.planes_of(track);
+                    row.line_plane = planes.line;
+                    row.paint_plane = planes.paint;
+                }
+            }
+        }
+        view
     }
 
     /// 編集を当てる。成功したら画面の下に出す文（無ければ None）、失敗したら理由を返す。

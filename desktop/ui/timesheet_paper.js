@@ -5,8 +5,8 @@
 // - CELL（動画）欄に書ける：数字で書き始めて Enter（今ある絵番号だけ）、x で ×、
 //   Delete・Backspace でそのコマの絵の区切りを消す。書いたら 1 コマ下へ進む。
 // - ↑↓ でコマ、←→ でレイヤーを移る。
-// - コピー：見えている紙 1 枚を画像で、またはシート全体を表の文字（タブ区切り）で。
-// - 書き出し：PNG（1 枚ずつ）・PDF・表の文字（TSV）。
+// - コピー：見えている紙 1 枚を画像で。
+// - 書き出し：PNG（1 枚ずつ）・PDF・XDTS・TDTS。
 // 紙の色・レイアウトは環境設定の「タイムシート」。変わったら（paper-settings-changed）描き直す。
 // 文書が変わると（document-changed）描き直す。今のコマの行と選んでいる欄に印を付ける。
 
@@ -300,12 +300,12 @@ export function createTimesheetPaperPanel({ invoke, listen }) {
   };
   copy.addEventListener("click", () => popup(copy, [
     [tr("見えている紙を画像でコピー"), () => run("paper_copy_image", { page: visiblePage() })()],
-    [tr("表の文字でコピー（タブ区切り）"), run("paper_copy_text")],
   ]));
   save.addEventListener("click", () => popup(save, [
     [tr("PNG 画像（1 枚ずつ）…"), run("paper_export", { kind: "png" })],
     [tr("PDF…"), run("paper_export", { kind: "pdf" })],
-    [tr("表の文字（TSV）…"), run("paper_export", { kind: "tsv" })],
+    ["XDTS…", run("paper_export", { kind: "xdts" })],
+    ["TDTS…", run("paper_export", { kind: "tdts" })],
   ]));
 
   // ---- 文書の変化 ----

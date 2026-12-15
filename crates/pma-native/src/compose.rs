@@ -55,6 +55,7 @@ fn display_options(options: Option<&Bound<'_, PyDict>>) -> PyResult<DisplayOptio
         visible_colors: get(options, "visible_colors")?,
         color_remap: get(options, "color_remap")?.unwrap_or_default(),
         silhouette: get(options, "silhouette")?.unwrap_or(false),
+        ..DisplayOptions::default()
     })
 }
 

@@ -33,6 +33,8 @@ pub const BACKGROUND_CHECKER_ENABLED: &str = "background_checker_enabled";
 pub const BACKGROUND_CHECKER_COLOR: &str = "background_checker_color";
 pub const TIME_DISPLAY: &str = "time_display_mode";
 pub const DISPLAY_SHRINK_MODE: &str = "display_shrink_mode";
+/// スムージング表示（キャンバスを補間してなめらかに見せる）。
+pub const DISPLAY_SMOOTH: &str = "display_smooth";
 pub const BACKGROUND_COLOR_TOOL: &str = "background_color_tool";
 pub const THEME: &str = "ui_theme";
 pub const ACCENT: &str = "ui_accent";
@@ -373,6 +375,7 @@ impl Prefs {
                 &["nearest", "keep_lines"],
                 "nearest",
             ),
+            display_smooth: self.flag(DISPLAY_SMOOTH, false),
             undo_max_steps: self.undo_max_steps(),
             undo_max_memory_mb: self.undo_max_memory_mb(),
             layout_papers: self
@@ -437,6 +440,7 @@ impl Prefs {
             | AUTO_UPDATE_CHECK
             | TOOL_HOLD_ENABLED
             | BACKGROUND_CHECKER_ENABLED
+            | DISPLAY_SMOOTH
             | EXPORT_SRGB_PROFILE => Value::Bool(value.as_bool().ok_or_else(bad)?),
             AUTOSAVE_INTERVAL | UNDO_STEPS | UNDO_MEMORY | TOOL_HOLD_MS => {
                 json!(python_int(&value).ok_or_else(bad)?)
@@ -536,6 +540,7 @@ pub struct Resolved {
     pub new_canvas_size: (i64, i64),
     pub map_color_palette: Vec<String>,
     pub display_shrink_mode: String,
+    pub display_smooth: bool,
     pub undo_max_steps: i64,
     pub undo_max_memory_mb: i64,
     pub layout_papers: Vec<Value>,
