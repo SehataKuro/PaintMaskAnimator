@@ -1194,6 +1194,15 @@ impl Document {
         {
             return Ok(Vec::new());
         }
+        // 連番の表示の列のコマ（仮のコマ）の空いた位置：その列の番号の絵を足し、配置待ちで
+        // 向ける。シートには置かず、仮のコマを取り除いても絵は連番保管に残る。
+        if let Some(number) = self.sequence_view_number(column) {
+            let blank = self.blank_artwork()?;
+            let changes =
+                self.make_empty_position_editable(column, layer_index, number, None, blank)?;
+            self.position_mut(column, track).pending = true;
+            return Ok(changes);
+        }
         let block = self.timeline_block_at(column, layer_index);
         let image = match (&position.compatibility.local, block, position.number()) {
             (Some(cell), None, None) => cell.image.clone(),

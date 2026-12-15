@@ -108,13 +108,14 @@ impl Document {
         let (_, number, _) = self.artwork_target(track, target)?;
         let position = &self.sheet[&self.frame_order[frame]].positions[&track];
         let compatibility = &position.compatibility;
-        if position.pending
+        let numbered = matches!(position.reference, Reference::Number(_));
+        // 配置待ちでも、番号の絵を指していて内容を持たせたまま描くなら、バンクの絵へ描くだけ
+        // （連番の表示の列のコマはこの形。シートの位置の印は変わらない）。
+        if (position.pending && !(has_content && numbered))
             || compatibility.local_share.is_some()
             || compatibility.local_bank
             || (has_content && position.reference == Reference::Blank)
-            || (!has_content
-                && position.blank_start
-                && matches!(position.reference, Reference::Number(_)))
+            || (!has_content && position.blank_start && numbered)
         {
             return Err(Error::Invalid(
                 "位置の内容の印を同じ形で書き込めません".into(),
