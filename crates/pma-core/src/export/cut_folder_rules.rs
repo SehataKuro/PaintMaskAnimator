@@ -822,7 +822,7 @@ mod tests {
     }
 
     #[test]
-    fn retake_note_lists_changed_cels_next_to_the_memo() {
+    fn retake_note_lists_changed_cels_at_the_top_of_the_cut_folder() {
         use crate::export::{cut_folder_retake_note, RetakeNote};
         let layout = super::super::cut_folder::pma_standard_layout();
         let values = Values {
@@ -844,14 +844,8 @@ mod tests {
             text: "目パチ",
         };
         let (path, text) = cut_folder_retake_note(&plan, &note).unwrap();
-        let memo = plan.memo_path();
-        let dir = memo.rsplit_once('/').map_or("", |(d, _)| d);
-        let expected = if dir.is_empty() {
-            "_retake_r1_20261212.txt".to_string()
-        } else {
-            format!("{dir}/_retake_r1_20261212.txt")
-        };
-        assert_eq!(path, expected);
+        // タイムシート（と _memo.txt）がフォルダーの中にあっても、カットフォルダーの直下。
+        assert_eq!(path, "_retake_r1_20261212.txt");
         assert_eq!(
             text,
             "リテイク r1　2026-12-12\n\n直したセル\nA　2, 5\nB　1\n\nタイムシートのタイミングを直した\n\n目パチ\n"

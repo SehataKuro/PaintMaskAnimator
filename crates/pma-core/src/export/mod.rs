@@ -141,7 +141,8 @@ pub fn cut_folder_memo(plan: &ExportPlan, memo: &str) -> Option<(String, String)
     (!memo.is_empty()).then(|| (plan.memo_path(), format!("{memo}\n")))
 }
 
-/// リテイクの内容のメモ（`_retake_r1_20261212.txt`）。`_memo.txt` の隣に置く。
+/// リテイクの内容のメモ（`_retake_r1_20261212.txt`）。カットフォルダーの直下に置く
+/// （開いてすぐ目に入るように。`_memo.txt` はタイムシートの隣のまま）。
 pub struct RetakeNote<'a> {
     /// リテイク記号（`r1`）。空ならメモを書かない。
     pub retake: &'a str,
@@ -164,15 +165,10 @@ pub fn cut_folder_retake_note(
         return None;
     }
     let digits: String = note.date.chars().filter(char::is_ascii_digit).collect();
-    let name = if digits.is_empty() {
+    let path = if digits.is_empty() {
         format!("_retake_{retake}.txt")
     } else {
         format!("_retake_{retake}_{digits}.txt")
-    };
-    let memo = plan.memo_path();
-    let path = match memo.rsplit_once('/') {
-        Some((dir, _)) => format!("{dir}/{name}"),
-        None => name,
     };
     let mut columns: Vec<(&str, Vec<i64>)> = Vec::new();
     for (_, cel) in plan.files.iter().filter(|(_, cel)| cel.retake) {

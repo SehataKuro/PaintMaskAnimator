@@ -1312,13 +1312,8 @@ mod tests {
             archived += 1;
         }
         assert!(archived > 0);
-        // リテイクの内容のメモ：直したセルの一覧と書いた内容。
-        let note = std::fs::read(
-            target
-                .join(parent_of(&sheet_path))
-                .join("_retake_r1_20261212.txt"),
-        )
-        .unwrap();
+        // リテイクの内容のメモ：カットフォルダーの直下に、直したセルの一覧と書いた内容。
+        let note = std::fs::read(target.join("_retake_r1_20261212.txt")).unwrap();
         // Windows は CRLF で書く（pma_io::text_bytes）。
         let note = String::from_utf8_lossy(&note).replace("\r\n", "\n");
         assert!(
@@ -1328,10 +1323,6 @@ mod tests {
         assert!(note.contains(&format!("{cell}　{}\n", first.1)), "{note}");
         assert!(note.ends_with("\n目パチを直した\n"), "{note}");
         let _ = std::fs::remove_dir_all(&parent);
-    }
-
-    fn parent_of(path: &str) -> &str {
-        path.rsplit_once('/').map_or("", |(dir, _)| dir)
     }
 
     /// MP4 は BT.709 で YUV に直し、その印を付ける（色がずれない）。
