@@ -4,9 +4,13 @@ Changes merged into ``main`` locally reach CI only when pushed, and a release
 tag is the first push the release workflow sees -- so a stale translation
 catalogue or a pyright error was found only after tagging. Run this first::
 
-    python scripts/preflight.py                  # everything, including tests
-    python scripts/preflight.py --quick          # skip the test suite
+    python scripts/preflight.py                  # lint, types, version, translations
+    python scripts/preflight.py --tests          # also the Qt version's test suite
     python scripts/preflight.py --release 0.6.5  # also check the version/CHANGELOG
+
+The Qt version (legacy/qt) stopped at 0.8.0, so its test suite (several
+minutes) runs only with ``--tests``. ``--quick`` is kept for the pre-push hook
+and is now the default.
 
 ``.githooks/pre-push`` runs ``--quick`` automatically once enabled with
 ``git config core.hooksPath .githooks``.
@@ -31,14 +35,15 @@ def _steps(args) -> list[tuple[str, list[str]]]:
         ("pyright", [py, "-m", "pyright"]),
         ("translations", [py, "scripts/update_translations.py", "--check"]),
     ]
-    if not args.quick:
+    if args.tests:
         steps.append(("tests", [py, "scripts/run_tests.py", "-q", "-p", "no:cacheprovider"]))
     return steps
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--quick", action="store_true", help="skip the test suite")
+    parser.add_argument("--quick", action="store_true", help="skip the test suite (the default)")
+    parser.add_argument("--tests", action="store_true", help="also run the Qt version's test suite")
     parser.add_argument("--release", metavar="VERSION", help="also validate this release version")
     args = parser.parse_args()
 
