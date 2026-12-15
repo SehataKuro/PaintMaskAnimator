@@ -82,7 +82,14 @@ impl Document {
     }
 
     /// Python の normalize_sheet_numbers と同様に、シート初出順の後に未配置番号を詰める。
+    /// タイムラインが複数ある文書（兼用カット）では、共有する絵の番号を一つのシートの順に
+    /// 振り直すとほかのタイムラインの番号が崩れるので、エラーにする。
     pub fn normalize_sheet_numbers(&mut self, layers: &[usize]) -> Result<ChangeSet, Error> {
+        if self.timeline_count() > 1 {
+            return Err(Error::Invalid(
+                "兼用カット（タイムラインが複数ある文書）では番号を正規化できません。".into(),
+            ));
+        }
         if layers.iter().any(|&layer| layer >= self.track_order.len()) {
             return Err(invalid());
         }

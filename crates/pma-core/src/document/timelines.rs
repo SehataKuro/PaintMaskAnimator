@@ -548,6 +548,16 @@ mod tests {
     }
 
     #[test]
+    fn shared_cuts_are_not_normalized() {
+        let mut doc = shared_cut();
+        doc.switch_timeline(1).unwrap();
+        // c034 だけを見れば 3 は 1 番目だが、絵は c028 と共有しているので振り直さない。
+        assert!(doc.normalization_changes(0).is_empty());
+        assert!(doc.normalize_sheet_numbers(&[0]).is_err());
+        assert_eq!(refs(&doc), [n(3), n(3)]);
+    }
+
+    #[test]
     fn a_single_timeline_saves_as_before() {
         let doc = Document::from_animation(2, 1, 0, 1, &layers(vec![key(0, "1")]), (2, 1))
             .unwrap()

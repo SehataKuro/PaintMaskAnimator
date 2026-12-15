@@ -440,7 +440,13 @@ impl Document {
 
     /// Python の normalization_mapping のうち、番号が変わる組（旧番号, 新番号）。
     /// シートに登場する順に 1, 2, 3… を振り、シートで使っていない番号はその後ろへ番号順に並べる。
+    ///
+    /// タイムラインが複数ある文書（兼用カット）では、絵をタイムラインで共有していて、一つの
+    /// シートの順番では振り直せないので、空を返す。
     pub fn normalization_changes(&self, layer: usize) -> Vec<(CellNumber, CellNumber)> {
+        if self.timeline_count() > 1 {
+            return Vec::new();
+        }
         let Some(track) = self.track_at(layer) else {
             return Vec::new();
         };

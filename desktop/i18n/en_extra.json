@@ -586,5 +586,6 @@
   "タイムシートが複数あるため、{names}をそれぞれタイムラインにしました。": "Several time sheets were found; each of {names} became its own timeline.",
   "タイムシート「{path}」を読み込めないため飛ばしました：{error}": "Skipped the time sheet “{path}” because it could not be read: {error}",
   "タイムライン{number}": "Timeline {number}",
-  "タイムライン：兼用カットのタイムシートを切り替えます。絵は共有します。": "Timeline: switch between the time sheets of a shared cut. The drawings are shared."
+  "タイムライン：兼用カットのタイムシートを切り替えます。絵は共有します。": "Timeline: switch between the time sheets of a shared cut. The drawings are shared.",
+  "兼用カット（タイムラインが複数ある文書）では番号を正規化できません。": "Numbers cannot be normalised in a shared cut (a document with several timelines)."
 }

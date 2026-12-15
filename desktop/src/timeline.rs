@@ -1441,6 +1441,11 @@ impl TimelineUi {
                 if layers.is_empty() {
                     return Ok(nothing());
                 }
+                if doc.timeline_count() > 1 {
+                    return Err(i18n::t(
+                        "兼用カット（タイムラインが複数ある文書）では番号を正規化できません。",
+                    ));
+                }
                 doc.normalize_sheet_numbers(&layers)
                     .map_err(failed("番号を正規化できませんでした。"))?;
                 Ok(said(i18n::t("番号をタイムラインの順番に正規化しました。")))
