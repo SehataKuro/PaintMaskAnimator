@@ -256,6 +256,57 @@ mod tests {
     }
 
     #[test]
+    fn drawing_on_a_column_writes_the_bank_and_leaves_the_sheet_alone() {
+        let cel = |v: u8| RgbaImage::from_rgba(2, 1, &[v, 0, 0, 255, 0, 0, 0, 0]).unwrap();
+        let key = |tag: &str| CelKey {
+            frame: 0,
+            tag: tag.into(),
+        };
+        let layers = [
+            AnimationLayer {
+                name: "A".into(),
+                keys: vec![key("1")],
+                cels: vec![("1".into(), cel(1)), ("2".into(), cel(2))],
+            },
+            AnimationLayer {
+                name: "B".into(),
+                keys: vec![key("1")],
+                cels: (1..=3u8).map(|v| (v.to_string(), cel(10 + v))).collect(),
+            },
+        ];
+        let mut doc = Document::from_animation(2, 1, 0, 0, &layers, (2, 1))
+            .unwrap()
+            .document;
+        let rect = crate::image::Rect {
+            x: 1,
+            y: 0,
+            width: 1,
+            height: 1,
+        };
+        let red = [200, 0, 0, 255];
+        // 列1（シートにも置いてある番号）：A の 1 へ描ける。
+        let c1 = doc.sequence_view_column(0, number(1)).unwrap();
+        doc.number_for_drawing(c1, 0).unwrap();
+        doc.write_drawing_patch_with_content(c1, 0, rect, &red, true)
+            .unwrap();
+        // 列3：A には 3 が無いので、描くと A の 3 を作る（シートには置かない）。
+        let c3 = doc.sequence_view_column(0, number(3)).unwrap();
+        doc.number_for_drawing(c3, 0).unwrap();
+        doc.write_drawing_patch_with_content(c3, 0, rect, &red, true)
+            .unwrap();
+        // 同じ列は同じコマで、A の 3 も重なる。
+        assert_eq!(doc.sequence_view_column(0, number(3)).unwrap(), c3);
+        assert!(doc.clear_sequence_views().unwrap());
+        assert_eq!(doc.frame_order().len(), 1);
+        assert!(!doc.has_pending_positions());
+        let a = &doc.tracks[&doc.track_order()[0]].cells;
+        assert_eq!(&a[&number(1)].image.rgba()[4..], &red);
+        assert_eq!(&a[&number(3)].image.rgba()[4..], &red);
+        // シートの 1 も同じ絵。
+        assert_eq!(&doc.position_cell(0, 0).unwrap().image.rgba()[4..], &red);
+    }
+
+    #[test]
     fn stepping_visits_every_number_in_order() {
         let doc = document();
         let step = |current, s, wrap| {

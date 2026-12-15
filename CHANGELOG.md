@@ -4,6 +4,13 @@ PaintMaskAnimator の主な変更点を記録します。
 
 ## [未リリース]
 
+## [0.9.4] - 2026-12-15
+
+- 0.9.3 で、連番の表示で列を選ぶと描けなくなっていたのを直した。列のコマでは、選んだ
+  レイヤーのその番号の絵へ描く。選んだレイヤーにその番号の絵が無ければ、描くとその番号の絵を
+  作って連番に保管する（シートには置かない。前はシートの末尾にコマが増えることがあった）。
+- キャンバスを右ボタンでドラッグして色を拾うとき、ブラシで線も引かれていたのを直した。
+
 ## [0.9.3] - 2026-12-15
 
 - 兼用カットに対応した。カットフォルダーにタイムシートが複数あるとき、最初の 1 枚だけでなく
@@ -1404,6 +1411,7 @@ PaintMaskAnimator の主な変更点を記録します。
 - プロジェクトの保存・読込、画像処理、減色、オートセーブ、クラッシュ復元、アプリ内更新機能を追加。
 - Windows と macOS 向けの配布パッケージ、CI、自動テストを整備。
 
+[0.9.4]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.9.4
 [0.9.3]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.9.3
 [0.9.2]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.9.2
 [0.9.1]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.9.1

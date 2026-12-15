@@ -327,7 +327,8 @@ function usePointerEvents() {
   const pressure = (e) => (e.pointerType === "pen" ? e.pressure : 1);
   const tilt = (e) => [(e.tiltX || 0) / 90, (e.tiltY || 0) / 90];
   canvas.addEventListener("pointerdown", (e) => {
-    if (e.button === 1) return;
+    // 中ボタンは画面を動かす、右ボタンはスポイト（canvas_tools.js）。線は始めない。
+    if (e.button === 1 || e.button === 2) return;
     canvas.setPointerCapture(e.pointerId);
     feed("down", device(e), e.clientX, e.clientY, pressure(e), ...tilt(e));
   });
@@ -337,7 +338,10 @@ function usePointerEvents() {
     const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     for (const c of events) feed("move", device(c), c.clientX, c.clientY, pressure(c), ...tilt(c));
   });
-  const end = (e) => feed("up", device(e), e.clientX, e.clientY, 0, 0, 0);
+  const end = (e) => {
+    if (e.button === 1 || e.button === 2) return;
+    feed("up", device(e), e.clientX, e.clientY, 0, 0, 0);
+  };
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointercancel", end);
 }
