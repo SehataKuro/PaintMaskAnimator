@@ -643,7 +643,13 @@ impl Session {
             return Ok(false);
         }
         // 【変形：transform.rs】変形の途中は、変形の形（Qt の「変形操作」）を戻す・進める。
+        // 形をもう戻せないときの取り消しは、変形そのものをやめる（文書の前の作業は戻さない）。
         if let Some(done) = crate::transform::step_history(self, back) {
+            let done = if back && !done {
+                crate::transform::cancel(self)?
+            } else {
+                done
+            };
             self.touch_pixels();
             return Ok(done);
         }

@@ -519,6 +519,13 @@ export async function initShell({ invoke, listen, hooks, startup }) {
       case "a_undo":
       case "a_redo":
         if (source === "menu" && editInPlace(id)) return;
+        // 作業の途中（曲線の2段目・図形のドラッグ）なら、まずその作業だけを取り消す
+        // （canvas_tools.js が引き受ける）。変形の途中は Rust が変形の形から戻す。
+        if (id === "a_undo") {
+          const pending = new CustomEvent("pma-undo-pending", { cancelable: true });
+          window.dispatchEvent(pending);
+          if (pending.defaultPrevented) return;
+        }
         return invoke(id === "a_undo" ? "undo" : "redo").catch((e) => status(String(e)));
       case "a_cut":
       case "a_copy":
