@@ -161,7 +161,7 @@
   "ファイルを読めませんでした：{e}": "Could not read the file: {e}",
   "フォルダーの中の色の表示を切り替えます。": "Shows or hides the colours in the folder.",
   "フォルダーへ色をドラッグして格納できます。ダブルクリックで名前を変更します。": "Drag colours onto the folder to store them. Double-click to rename it.",
-  "フォルダー名にはいつも、セルのファイル名には読み込んだときから変わったセルだけ、タイムシートの名前にはタイミングが変わったときだけ付けます。": "Always added to the folder name; added to a cel file name only when that cel changed since loading, and to the timesheet name only when the timing changed.",
+  "カットのフォルダー名には直したセルがあるかタイミングが変わったときだけ、セルのファイル名には読み込んだときから変わったセルだけ、タイムシートの名前にはタイミングが変わったときだけ付けます。": "Added to the cut folder name only when a cel was fixed or the timing changed; added to a cel file name only when that cel changed since loading, and to the timesheet name only when the timing changed.",
   "フラグなしの UTF-8 名": "UTF-8 name without the flag",
   "フレームを削除できませんでした。": "Could not delete the frame.",
   "フレームを挿入できませんでした。": "Could not insert a frame.",
@@ -334,6 +334,7 @@
   "明るくする": "Lightening",
   "暗くする": "Darkening",
   "書き出し": "Export",
+  "読み込み": "Import",
   "書き出しの構成に問題があります": "There is a problem with the export layout.",
   "書き出しの色": "Export colour",
   "書き出す画像に sRGB のカラープロファイルを埋め込む": "Embed an sRGB colour profile in exported images",
@@ -587,5 +588,15 @@
   "タイムシート「{path}」を読み込めないため飛ばしました：{error}": "Skipped the time sheet “{path}” because it could not be read: {error}",
   "タイムライン{number}": "Timeline {number}",
   "タイムライン：兼用カットのタイムシートを切り替えます。絵は共有します。": "Timeline: switch between the time sheets of a shared cut. The drawings are shared.",
-  "左端の＞でサムネイルを開閉、目のアイコンで表示／非表示を切替（上下になぞると一括）、ダブルクリックでレイヤー名を変更。": "Click the > on the left to show/hide thumbnails and the eye icon to show/hide the layer (drag up or down to switch several at once); double-click to rename the layer."
+  "左端の＞でサムネイルを開閉、目のアイコンで表示／非表示を切替（上下になぞると一括）、ダブルクリックでレイヤー名を変更。": "Click the > on the left to show/hide thumbnails and the eye icon to show/hide the layer (drag up or down to switch several at once); double-click to rename the layer.",
+  "下書き（変換せず）": "Draft (unconverted)",
+  "下書き（変換せず）：絵をそのまま下書きレイヤーへ読み込みます。": "Draft (unconverted): imports the pictures as they are into a draft layer.",
+  "中割りを追加": "Add in-betweens",
+  "選んでいる絵の表示コマを等分し、分け目に中割りの○を入れます。枚数を選べます。": "Divides the selected drawing's exposure evenly and puts in-between ○ cells at the divisions. You can choose how many.",
+  "この絵は{span}コマなので、中割りは{limit}枚まで入れられます。": "This drawing is held for {span} frames, so up to {limit} in-betweens can be added.",
+  "中割りを{count}枚入れました（○に描くと番号が付きます）。": "Added {count} in-between(s) (drawing on a ○ gives it a number).",
+  "連番として読み込む（同じ名前の番号違い {count}枚）": "Import as a sequence ({count} numbered files with the same name)",
+  "選んだ画像と同じ名前で番号だけ違う画像をまとめて、1つのレイヤーへ読み込みます。": "Imports the images that share the selected image's name and differ only in number into one layer.",
+  "原画として読み込む": "Import as key drawings",
+  "レイヤー名を「原画」にし、すべてのコマに原画の印を付けます。": "Names the layer “Key Drawings” and marks every cell as a key drawing."
 }

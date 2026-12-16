@@ -170,21 +170,26 @@ impl Builder<'_> {
         }
     }
 
-    /// 項目の並び（"-" は区切り、"recent" は最近使ったファイルの小メニュー、"export" は
-    /// ファイル › 書き出しの小メニュー）。
+    /// 項目の並び（"-" は区切り、"recent" は最近使ったファイルの小メニュー、"import"・
+    /// "export" はファイル › 読み込み・書き出しの小メニュー）。
     fn submenu(&self, title: &str, ids: &[&str]) -> Node {
         let items = ids
             .iter()
             .map(|id| match *id {
                 "-" => Node::Separator,
                 "recent" => self.recent(),
+                "import" => self.submenu("読み込み", &["a_import_images", "-", "a_import_clip"]),
                 "export" => self.submenu(
                     "書き出し",
                     &[
-                        "a_save",
+                        "a_export_cut_folder",
+                        "a_export_mp4",
                         "a_export_png_seq",
-                        "a_export_shadow",
                         "a_export_psd",
+                        "a_export_shadow",
+                        "-",
+                        "a_save",
+                        "a_copy_frame",
                     ],
                 ),
                 id => self.action(id),
@@ -318,19 +323,11 @@ impl Builder<'_> {
                 "a_open_project",
                 "recent",
                 "a_open_cut_folder",
-                "a_import_images",
-                "a_import_genga",
-                "a_import_folder",
-                "a_import_images_raw",
-                "a_import_clip",
                 "-",
                 "a_save_project",
                 "a_save_project_as",
                 "-",
-                "a_export_cut_folder",
-                "a_export_mp4",
-                "a_copy_frame",
-                "-",
+                "import",
                 "export",
             ],
         );
@@ -589,7 +586,7 @@ mod tests {
         // 組み立てに使う ID がすべて一覧にある（無ければ組み立てで止まる）。
         for id in [
             "a_new",
-            "a_import_genga",
+            "a_import_images",
             "a_export_mp4",
             "a_color_chart",
             "a_tl_copy_time_remap",

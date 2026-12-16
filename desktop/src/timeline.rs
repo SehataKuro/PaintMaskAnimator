@@ -812,6 +812,13 @@ pub enum Edit {
         column: usize,
         count: usize,
     },
+    /// 選んだコマの絵の表示コマ（保持）を `count + 1` 等分し、分け目に中割りの○を入れる
+    /// （ツールバーの「中割りを追加」。原画の印は要らない）。
+    AddInbetween {
+        layer: usize,
+        column: usize,
+        count: usize,
+    },
     NewNumberHere {
         layer: usize,
         column: usize,
@@ -919,6 +926,7 @@ impl Edit {
                 | Edit::PasteClip { .. }
                 | Edit::NewCell { .. }
                 | Edit::Inbetween { .. }
+                | Edit::AddInbetween { .. }
                 | Edit::NewNumberHere { .. }
                 | Edit::SplitClip { .. }
                 | Edit::MergeClip { .. }
@@ -1241,6 +1249,35 @@ impl TimelineUi {
                 *doc = edited;
                 Ok(said(i18n::tf(
                     "原画のあいだに中割りを{count}枚入れました（○に描くと番号が付きます）。",
+                    &[("count", &columns.len())],
+                )))
+            }
+            Edit::AddInbetween {
+                layer,
+                column,
+                count,
+            } => {
+                let Some((false, start, span)) = doc.timeline_block_at(column, layer) else {
+                    return Err(i18n::t("絵のあるセルを選んでください。"));
+                };
+                if count < 1 || span < count + 1 {
+                    return Err(i18n::tf(
+                        "この絵は{span}コマなので、中割りは{limit}枚まで入れられます。",
+                        &[("span", &span), ("limit", &span.saturating_sub(1))],
+                    ));
+                }
+                let columns: std::collections::BTreeSet<_> = (1..=count)
+                    .map(|k| start + (k * span) / (count + 1))
+                    .collect();
+                let mut edited = doc.clone();
+                for &blank in &columns {
+                    edited
+                        .create_blank_key(blank, layer)
+                        .map_err(failed("中割りを入れられませんでした。"))?;
+                }
+                *doc = edited;
+                Ok(said(i18n::tf(
+                    "中割りを{count}枚入れました（○に描くと番号が付きます）。",
                     &[("count", &columns.len())],
                 )))
             }
@@ -2662,6 +2699,43 @@ mod tests {
         assert_eq!(s.timeline_view().rows[0].spans[1].kind, "blank");
         assert_eq!(s.timeline_view().rows[0].spans[1].start, 2);
         assert_eq!(s.history().undo.len(), 3);
+    }
+
+    #[test]
+    fn add_inbetween_splits_the_hold_without_genga() {
+        let mut s = state(&["1 1 1 2 2 2"]);
+        let message = s
+            .timeline_apply(Edit::AddInbetween {
+                layer: 0,
+                column: 1,
+                count: 1,
+            })
+            .unwrap()
+            .unwrap();
+        assert!(message.contains("1枚"));
+        let spans = &s.timeline_view().rows[0].spans;
+        assert_eq!(spans[1].kind, "blank");
+        assert_eq!(spans[1].start, 1);
+        // 3コマの絵には2枚まで。
+        assert!(s
+            .timeline_apply(Edit::AddInbetween {
+                layer: 0,
+                column: 3,
+                count: 3,
+            })
+            .is_err());
+        s.timeline_apply(Edit::AddInbetween {
+            layer: 0,
+            column: 3,
+            count: 2,
+        })
+        .unwrap();
+        let starts: Vec<_> = s.timeline_view().rows[0]
+            .spans
+            .iter()
+            .map(|span| (span.kind, span.start))
+            .collect();
+        assert_eq!(starts[3..], [("blank", 4), ("blank", 5)]);
     }
 
     #[test]

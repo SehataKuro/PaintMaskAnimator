@@ -29,7 +29,7 @@ export const PATHS = {
   "prev_key": "<path d=\"M6 5.5v13\"/><path d=\"m17 6-6.5 6 6.5 6Z\" fill=\"currentColor\"/>",
   "next_key": "<path d=\"M18 5.5v13\"/><path d=\"m7 6 6.5 6L7 18Z\" fill=\"currentColor\"/>",
   "frame_blank": "<rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\" stroke-dasharray=\"3 2.6\"/><path d=\"M12 9v6M9 12h6\"/>",
-  "frame_extend": "<rect x=\"3.5\" y=\"6\" width=\"9\" height=\"12\" rx=\"2\"/><path d=\"M15.5 12h5M18 9.5v5\"/>",
+  "frame_inbetween": "<rect x=\"2.5\" y=\"6\" width=\"6\" height=\"12\" rx=\"1.5\"/><rect x=\"15.5\" y=\"6\" width=\"6\" height=\"12\" rx=\"1.5\"/><circle cx=\"12\" cy=\"12\" r=\"2.2\"/>",
   "trash": "<path d=\"M4.5 6.5h15\"/><path d=\"M9.5 6.5V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 5v1.5\"/><path d=\"M6.5 6.5 7.3 19a1.6 1.6 0 0 0 1.6 1.5h6.2a1.6 1.6 0 0 0 1.6-1.5l.8-12.5\"/>",
   "sort_numbers": "<path d=\"M7 5v14\"/><path d=\"m4 16 3 3 3-3\"/><path d=\"M12.5 6.5h7.5M12.5 12h5.5M12.5 17.5h3.5\"/>",
   "remap": "<rect x=\"5\" y=\"4.5\" width=\"14\" height=\"16\" rx=\"2\"/><path d=\"M9 3.5h6v2.5H9Z\"/><path d=\"M8.5 11h7M8.5 14.5h4.5\"/>",

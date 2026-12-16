@@ -953,7 +953,7 @@ async function cutFolderDialog(doc) {
   // リテイク記号（#120）。空なら付けない。覚えない。
   const imported = settings.imported ?? null;
   const retakeInput = el("input", { type: "text", value: "", placeholder: tr("空欄なら付けない") });
-  retakeInput.title = tr("フォルダー名にはいつも、セルのファイル名には読み込んだときから変わったセルだけ、タイムシートの名前にはタイミングが変わったときだけ付けます。");
+  retakeInput.title = tr("カットのフォルダー名には直したセルがあるかタイミングが変わったときだけ、セルのファイル名には読み込んだときから変わったセルだけ、タイムシートの名前にはタイミングが変わったときだけ付けます。");
   valueEdits.retake = retakeInput;
   // 名前の規則にリテイクの部品が無いと、記号はどこにも付かない（組み込みのプリセットなど。#184）。
   const retakeNote = el("div", { class: "cf-note", style: { gridColumn: "1 / -1", display: "none" } },

@@ -27,7 +27,7 @@ use pma_core::import::image::{
     self as import_image, convert_with, detect_opaque_border_background, Conversion, ReadError,
 };
 use pma_core::import::sequence::{
-    is_image_path, reference_frame_indices, sort_natural, REFERENCE_FRAME_COUNT,
+    numbered_siblings, reference_frame_indices, sort_natural, REFERENCE_FRAME_COUNT,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -133,11 +133,11 @@ fn read_straight(path: &str) -> Result<Straight, String> {
 // ファイルを選ぶ
 // ---------------------------------------------------------------------------
 
-/// 選んだファイル（フォルダーは中の画像を自然順に並べたもの）。
+/// 選んだファイル。
 #[derive(Serialize)]
 pub struct Picked {
     pub paths: Vec<String>,
-    /// フォルダーの名前（「画像フォルダーを読み込む」のレイヤー名）。
+    /// レイヤー名にする名前（フォルダー・連番の名前の頭）。
     pub name: Option<String>,
 }
 
@@ -164,7 +164,7 @@ pub fn import_is_dir(path: String) -> bool {
     std::path::Path::new(&path).is_dir()
 }
 
-/// ファイルを選ぶ窓。`kind`：images（画像・複数）・folder（画像フォルダー）・clip・
+/// ファイルを選ぶ窓。`kind`：images（画像・複数）・clip・
 /// line_art_folder（線画カットフォルダー）。選ばなければ None。
 #[tauri::command]
 pub async fn import_pick(
@@ -179,30 +179,6 @@ pub async fn import_pick(
                 paths: files.into_iter().filter_map(path_string).collect(),
                 name: None,
             }),
-        "folder" => {
-            let Some(folder) = app
-                .dialog()
-                .file()
-                .set_title(&title)
-                .blocking_pick_folder()
-                .and_then(|p| p.into_path().ok())
-            else {
-                return Ok(None);
-            };
-            let mut paths: Vec<String> = std::fs::read_dir(&folder)
-                .map_err(crate::i18n::err)?
-                .filter_map(|e| e.ok())
-                .map(|e| e.path())
-                .filter(|p| p.is_file())
-                .map(|p| p.display().to_string())
-                .filter(|p| is_image_path(p))
-                .collect();
-            sort_natural(&mut paths);
-            Some(Picked {
-                paths,
-                name: folder.file_name().map(|n| n.to_string_lossy().into_owned()),
-            })
-        }
         "line_art_folder" => app
             .dialog()
             .file()
@@ -228,6 +204,40 @@ pub async fn import_pick(
         other => return Err(format!("読み込みの種類が不明です：{other}")),
     };
     Ok(picked)
+}
+
+/// 1枚の画像と同じ名前で番号だけ違う画像（「連番として読み込む」）。2枚以上あるときだけ
+/// 返す。`name` は名前の頭（空ならフォルダーの名前）で、レイヤー名に使う。
+#[tauri::command]
+pub fn import_numbered_siblings(path: String) -> Option<Picked> {
+    let file = Path::new(&path);
+    let folder = file.parent()?;
+    let name = file.file_name()?.to_string_lossy().into_owned();
+    let names: Vec<String> = std::fs::read_dir(folder)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_file())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    let (found, label) = numbered_siblings(&name, &names)?;
+    if found.len() < 2 {
+        return None;
+    }
+    let label = if label.is_empty() {
+        folder
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    } else {
+        label
+    };
+    Some(Picked {
+        paths: found
+            .iter()
+            .map(|n| folder.join(n).display().to_string())
+            .collect(),
+        name: Some(label),
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -268,6 +278,12 @@ fn material(app: &AppHandle) -> String {
         })
         .filter(|v| v == "digital" || v == "analog")
         .unwrap_or_else(|| "digital".into())
+}
+
+/// 前回選んだ素材の種類（digital / analog）。
+#[tauri::command]
+pub fn import_material(app: AppHandle) -> String {
+    material(&app)
 }
 
 /// 素材の種類を覚える（`set_import_material_kind`）。

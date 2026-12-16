@@ -582,6 +582,8 @@ fn main() {
             // 読み込み（imports.rs）。
             imports::import_pick,
             imports::import_set_material,
+            imports::import_material,
+            imports::import_numbered_siblings,
             imports::import_inspect,
             imports::import_reduce_preview,
             imports::import_cancel,

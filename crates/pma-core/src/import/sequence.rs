@@ -77,6 +77,41 @@ pub fn is_image_path(path: &str) -> bool {
         .any(|s| suffix.strip_prefix('.') == Some(s))
 }
 
+/// ファイル名を（名前の頭, 末尾の数字, 拡張子）に分ける。末尾が数字でなければ None。
+fn split_numbered(name: &str) -> Option<(&str, &str, String)> {
+    let (stem, suffix) = match name.rfind('.') {
+        Some(dot) if dot > 0 => (&name[..dot], name[dot + 1..].to_lowercase()),
+        _ => (name, String::new()),
+    };
+    let head = stem.trim_end_matches(|c: char| c.is_ascii_digit());
+    if head.len() == stem.len() {
+        return None;
+    }
+    Some((head, &stem[head.len()..], suffix))
+}
+
+/// 1枚の画像 `name` と同じ名前の頭・拡張子で、末尾の番号だけが違うファイルを
+/// `names`（同じフォルダーのファイル名）から集め、自然順に並べる（`name` も含む）。
+/// あわせて、レイヤー名にする名前の頭（末尾の `_`・`-`・`.`・空白を除く）を返す。
+/// 末尾が番号でない名前なら None。
+pub fn numbered_siblings(name: &str, names: &[String]) -> Option<(Vec<String>, String)> {
+    let (head, _, suffix) = split_numbered(name)?;
+    let mut found: Vec<String> = names
+        .iter()
+        .filter(|other| is_image_path(other))
+        .filter(|other| split_numbered(other).is_some_and(|(h, _, s)| h == head && s == suffix))
+        .cloned()
+        .collect();
+    if !found.iter().any(|other| other == name) {
+        found.push(name.to_string());
+    }
+    sort_natural(&mut found);
+    let label = head
+        .trim_end_matches(|c: char| matches!(c, '_' | '-' | '.') || c.is_whitespace())
+        .to_string();
+    Some((found, label))
+}
+
 /// `total` 枚の連番から代表フレームの位置を選ぶ（1枚目を除く、`reference_frame_indices`）。
 pub fn reference_frame_indices(total: usize, count: usize) -> Vec<usize> {
     if total <= 1 || count == 0 {
@@ -131,5 +166,30 @@ mod tests {
         assert_eq!(reference_frame_indices(1, 4), Vec::<usize>::new());
         assert_eq!(reference_frame_indices(2, 4), vec![1]);
         assert_eq!(reference_frame_indices(10, 4), vec![2, 4, 7, 9]);
+    }
+
+    #[test]
+    fn numbered_siblings_collect_the_same_head() {
+        let names: Vec<String> = [
+            "A_0010.png",
+            "A_0002.png",
+            "A_0001.PNG",
+            "A_0001.jpg",
+            "AB_0001.png",
+            "A_memo.png",
+            "A_0003.txt",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let (found, label) = numbered_siblings("A_0002.png", &names).unwrap();
+        assert_eq!(found, ["A_0001.PNG", "A_0002.png", "A_0010.png"]);
+        assert_eq!(label, "A");
+        assert_eq!(numbered_siblings("A_memo.png", &names), None);
+        // 名前が番号だけでも集める（名前の頭は空）。
+        let names = vec!["001.png".to_string(), "002.png".to_string()];
+        let (found, label) = numbered_siblings("001.png", &names).unwrap();
+        assert_eq!(found.len(), 2);
+        assert_eq!(label, "");
     }
 }

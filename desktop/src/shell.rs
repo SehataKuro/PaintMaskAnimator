@@ -349,7 +349,6 @@ const MENU_ACTIONS: &[&str] = &[
     "a_tl_next_key",
     "a_open_cut_folder",
     "a_import_images",
-    "a_import_folder",
     "a_save",
     "a_export_png_seq",
     "a_copy_frame",
