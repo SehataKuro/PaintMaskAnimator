@@ -276,7 +276,8 @@ pub struct Values {
     pub cell: Option<String>,
     /// セル番号。
     pub number: Option<i64>,
-    /// リテイク記号（#120）。フォルダー名にはいつも付ける。
+    /// リテイク記号（#120）。カットのフォルダー名には、直したセルがあるかタイミングが
+    /// 変わったときだけ付ける。
     pub retake: Option<String>,
     /// タイムシートの名前にもリテイク記号を付ける（タイミングが変わったとき）。
     pub retake_sheet: bool,
@@ -733,7 +734,21 @@ pub fn plan_export(layout: &CutFolderLayout, values: &Values, cels: &[CelSource]
         }
     }
 
-    let folder_name = render(&layout.folder, &base);
+    // 変わったセルのある列（セルのフォルダーの名前にもリテイク記号を付ける）。
+    let retaken: std::collections::HashSet<&str> = cels
+        .iter()
+        .filter(|cel| cel.retake)
+        .map(|cel| cel.cell.as_str())
+        .collect();
+    // カットのフォルダー名のリテイク記号は、直したセルがあるかタイミングが変わったときだけ。
+    let folder_values = Values {
+        retake: base
+            .retake
+            .clone()
+            .filter(|_| !retaken.is_empty() || values.retake_sheet),
+        ..base.clone()
+    };
+    let folder_name = render(&layout.folder, &folder_values);
     if invalid_name_reason(&folder_name).is_some() || folder_name.contains('/') {
         problems.push(Problem::BadName(folder_name.clone(), NamePlace::Folder));
     }
@@ -746,12 +761,6 @@ pub fn plan_export(layout: &CutFolderLayout, values: &Values, cels: &[CelSource]
     let mut files: Vec<(String, CelSource)> = Vec::new();
     let mut folders: Vec<String> = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    // 変わったセルのある列（セルのフォルダーの名前にもリテイク記号を付ける）。
-    let retaken: std::collections::HashSet<&str> = cels
-        .iter()
-        .filter(|cel| cel.retake)
-        .map(|cel| cel.cell.as_str())
-        .collect();
     for cel in cels {
         // リテイク記号は変わったセルのある列だけ（#120）。フォルダーとファイル名の両方に、
         // 列の全部の絵で同じに付ける（同じフォルダーで連番が分かれないように）。

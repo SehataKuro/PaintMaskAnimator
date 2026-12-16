@@ -121,9 +121,6 @@ pub const ACTIONS: &[Action] = &[
     a("a_import_images", "画像を読み込む…", &[])
         .tab(FileEdit, "画像を読み込む")
         .wired(),
-    a("a_import_folder", "画像フォルダーを読み込む…", &[])
-        .tab(FileEdit, "画像フォルダーを読み込む")
-        .wired(),
     a("a_save_project", "上書き保存", &["Ctrl+S"])
         .tab(FileEdit, "上書き保存")
         .wired(),
@@ -241,13 +238,6 @@ pub const ACTIONS: &[Action] = &[
         .tab(FileEdit, "見本との違いチェック")
         .wired(),
     // ---- メニューだけの操作（ショートカット設定には出ない） ----
-    a("a_import_genga", "原画を読み込む…", &[]).wired(),
-    a(
-        "a_import_images_raw",
-        "変換せず読み込む（下書きレイヤー）…",
-        &[],
-    )
-    .wired(),
     a("a_import_clip", "CLIP STUDIOアニメーションを読み込む…", &[]).wired(),
     a("a_export_psd", "PSDを書き出す…", &[]).wired(),
     a("a_binarize_layer", "2値化…", &[]).wired(), // 【Group B】

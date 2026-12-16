@@ -184,7 +184,7 @@ export function createTimelinePanel({ invoke }) {
   });
   const opacityValue = el("span", { class: "tl-label tl-opacity-value" }, "100%");
   const addBlank = button("", ["空フレームを追加", "現在の位置に空フレーム（○）を作ります。"], () => createBlankAtCurrent(), "", "frame_blank");
-  const addExposure = button("", ["コマを伸ばす", "現在のキーフレーム／空フレームを1コマ伸ばします。"], () => extendCurrent(), "", "frame_extend");
+  const addInbetween = button("", ["中割りを追加", "選んでいる絵の表示コマを等分し、分け目に中割りの○を入れます。枚数を選べます。"], () => addInbetweenCurrent(), "", "frame_inbetween");
   const del = button("", "コマを削除（Shift+E）", () => edit({ op: "delete_frame" }), "", "trash");
   // 【タイムリマップの貼り付け：time_remap.js】メニューと同じ操作を出す。
   const remap = button("", ["リマップを貼り付け", "AEまたはToeiDigitalTimeSheetのコピー情報をタイムシートへ貼り付けます。"], () =>
@@ -211,7 +211,7 @@ export function createTimelinePanel({ invoke }) {
   const fpsLabel = el("span", { class: "tl-label" }, "fps");
   toolbar.append(
     timelinePick, timelineSep, modeTabs, sep(), opacityLabel, opacity, opacityValue, sep(),
-    addBlank, addExposure, del, remap, sep(), normalize, badge,
+    addBlank, addInbetween, del, remap, sep(), normalize, badge,
     el("span", { class: "tl-stretch" }),
     first, prev, prevKey, play, nextKey, next, last, counter,
     el("span", { class: "tl-stretch" }),
@@ -368,7 +368,7 @@ export function createTimelinePanel({ invoke }) {
     modeSheet.classList.toggle("active", view?.mode === "sheet");
     modeSequence.classList.toggle("active", view?.mode === "sequence");
     syncTimelines();
-    addExposure.style.display = sheet() ? "" : "none";
+    addInbetween.style.display = sheet() ? "" : "none";
     normalize.disabled = !sheet();
     badge.textContent = view?.normalize_pending ? String(view.normalize_pending) : "";
     badge.style.display = sheet() && view?.normalize_pending ? "" : "none";
@@ -1524,7 +1524,7 @@ export function createTimelinePanel({ invoke }) {
       "-",
       { label: `${allDraft ? "✓ " : ""}${tr("下書きレイヤー")}`, action: () => edit({ op: "toggle_draft", layers }) },
     ];
-    if (sheet()) items.push("-", { label: "番号の正規化", action: () => normalizeDialog(layers) });
+    if (sheet()) items.push("-", { label: "番号の正規化", action: () => normalizeDialog() });
     showMenu(x, y, items);
   }
 
@@ -1684,19 +1684,19 @@ export function createTimelinePanel({ invoke }) {
     ]);
   }
 
-  async function normalizeDialog(layers = null) {
+  /// 番号の振り直しが要るレイヤーはすべて選んだ状態で開く（レイヤーの選択は見ない）。
+  async function normalizeDialog() {
     if (!sheet()) return;
     const preview = await invoke("timeline_normalize_preview");
     if (!preview.some((p) => p.changes.length)) {
       showStatus(tr("番号はすでにタイムラインの順番どおりです。"));
       return;
     }
-    const chosen = new Set(layers ?? [view.active_layer]);
     const list = el("div", { class: "tl-normalize-list" });
     const boxes = [];
     for (const p of preview) {
       const check = el("input", { type: "checkbox" });
-      check.checked = chosen.has(p.layer) && p.changes.length > 0;
+      check.checked = p.changes.length > 0;
       check.disabled = !p.changes.length;
       boxes.push([p.layer, check]);
       const detail = p.changes.length ? p.changes.map(([a, b]) => `${a}→${b}`).join("　") : tr("変更なし");
@@ -1722,9 +1722,15 @@ export function createTimelinePanel({ invoke }) {
     const t = currentTarget();
     if (t) edit({ op: "create_blank", ...t });
   }
-  function extendCurrent() {
+  /// ツールバーの「中割りを追加」：選んでいる絵の表示コマに中割りの○を入れる（原画の印は要らない）。
+  function addInbetweenCurrent() {
     const t = currentTarget();
-    if (t && sheet()) edit({ op: "extend_exposure", ...t });
+    if (!t || !sheet()) return;
+    const input = el("input", { type: "number", min: "1", max: "99", value: "1" });
+    dialog(tr("中割りを追加"), el("label", { class: "tl-dialog-field" }, tr("中割りの枚数："), input), [
+      ["キャンセル"],
+      ["OK", () => edit({ op: "add_inbetween", ...t, count: Math.max(1, Math.min(99, Number(input.value) || 1)) }), true],
+    ]);
   }
   opacity.addEventListener("input", () => {
     opacityValue.textContent = `${opacity.value}%`;

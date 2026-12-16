@@ -93,18 +93,43 @@ async function runJob(title, label, start) {
 // 素材の種類（ask_import_material）とデジタル TP の検査（inspect_digital_import）
 // ---------------------------------------------------------------------------
 
-async function askMaterial(previous) {
-  const text = `${tr("読み込む素材の種類を選んでください。")}\n\n${tr(
+/// 素材の種類を尋ねる。{kind, genga, sequence}・null（キャンセル）。kind は "digital"・"analog"・
+/// "draft"（`allowDraft` のときだけ。変換せず下書きレイヤーへ）。`offerGenga` なら「原画として
+/// 読み込む」、`sequence`（{count, name}）があれば「連番として読み込む」のチェックも出す。
+async function askMaterial(previous, { allowDraft = false, offerGenga = false, sequence = null } = {}) {
+  let text = `${tr("読み込む素材の種類を選んでください。")}\n\n${tr(
     "デジタル（TP）：ペイントソフトで作った2値の絵。全コマを検査し、アンチエイリアスがあったときだけ、いまある色のまま取り除きます。\nアナログ（スキャン）：紙をスキャンした絵。トーンカーブと色数を決めて2値化します。",
   )}`;
+  if (allowDraft) text += `\n${tr("下書き（変換せず）：絵をそのまま下書きレイヤーへ読み込みます。")}`;
+  const checks = [];
+  const check = (labelText, title, checked) => {
+    const input = el("input", { type: "checkbox" });
+    input.checked = checked;
+    checks.push(el("div", { style: { marginTop: "6px" } }, el("label", { class: "sh-check", title }, input, labelText)));
+    return input;
+  };
+  const sequenceCheck = sequence
+    ? check(
+        tr("連番として読み込む（同じ名前の番号違い {count}枚）", { count: sequence.count }),
+        tr("選んだ画像と同じ名前で番号だけ違う画像をまとめて、1つのレイヤーへ読み込みます。"),
+        true,
+      )
+    : null;
+  const gengaCheck = offerGenga
+    ? check(tr("原画として読み込む"), tr("レイヤー名を「原画」にし、すべてのコマに原画の印を付けます。"), false)
+    : null;
+  const body = el("div", {}, el("div", { class: "sh-message" }, text), ...(checks.length ? [el("div", { style: { marginTop: "10px" } }, ...checks)] : []));
   const buttons = [
     { label: tr("デジタル（TP）"), value: "digital", primary: previous !== "analog" },
     { label: tr("アナログ（スキャン）"), value: "analog", primary: previous === "analog" },
+    ...(allowDraft ? [{ label: tr("下書き（変換せず）"), value: "draft" }] : []),
     { label: tr("キャンセル"), value: null, escape: true },
   ];
-  const kind = await openDialog({ title: tr("画像の読み込み"), body: el("div", { class: "sh-message" }, text), buttons });
-  if (kind) await invoke("import_set_material", { kind });
-  return kind;
+  const kind = await openDialog({ title: tr("画像の読み込み"), body, buttons });
+  if (!kind) return null;
+  // 下書きは一度きりの選び方なので、次の既定（デジタル／アナログ）には残さない。
+  if (kind !== "draft") await invoke("import_set_material", { kind });
+  return { kind, genga: !!gengaCheck?.checked, sequence: !!sequenceCheck?.checked };
 }
 
 /// 全コマのアンチエイリアスを数え、取り除くか尋ねる。
@@ -629,22 +654,29 @@ async function reduceDialog(inspect, frames, { allowWithoutReduction = true, sco
   return choice;
 }
 
-/// 2値化の準備（prepare_color_reduction）。{conversion, form?, antialias_frames?}・null（キャンセル）・{error}。
-async function prepareReduction(paths) {
+/// 素材の種類に合わせた変換の準備（prepare_color_reduction の後半）。
+/// {conversion, form?, antialias_frames?}・null（キャンセル）・{error}。
+async function reductionFor(kind, paths) {
+  if (kind === "draft") return { conversion: "draft" };
   let inspect;
   try {
     inspect = await invoke("import_inspect", { paths });
   } catch (e) {
     return { error: String(e) };
   }
-  const material = await askMaterial(inspect.material);
-  if (!material) return null;
-  if (material === "digital") return inspectDigital(inspect.paths);
+  if (kind === "digital") return inspectDigital(inspect.paths);
   if (!inspect.needs_reduction) return { conversion: "plain" };
   const choice = await reduceDialog(inspect, inspect.frames);
   if (!choice) return null;
   if (choice === "plain") return { conversion: "plain" };
   return { conversion: "reduce", form: choice.form };
+}
+
+/// 2値化の準備（prepare_color_reduction）。{conversion, form?, antialias_frames?}・null（キャンセル）・{error}。
+async function prepareReduction(paths) {
+  const material = await askMaterial(await invoke("import_material"));
+  if (!material) return null;
+  return reductionFor(material.kind, paths);
 }
 
 // ---------------------------------------------------------------------------
@@ -688,12 +720,23 @@ async function offerInitial(layers) {
 // メニューの項目
 // ---------------------------------------------------------------------------
 
-/// import_dropped_image・import_dropped_images（genga・layer_name つき）。
-async function importPaths(paths, { layerName = null, genga = false, sequence = false } = {}) {
-  // キャンバスへ落とした画像は、1枚でも import_dropped_images（連番画像読み込み）。
-  const single = !sequence && paths.length === 1 && !layerName && !genga;
+/// 画像を読み込む（メニュー・キャンバスへ落とす）。素材の種類の窓で、下書き（変換せず）・
+/// 原画として読み込む・連番として読み込む（1枚だけ選んだとき、同じ名前の番号違いをまとめる）
+/// を選べる。
+async function importPaths(paths) {
+  const sequence = paths.length === 1 ? await invoke("import_numbered_siblings", { path: paths[0] }).catch(() => null) : null;
+  const material = await askMaterial(await invoke("import_material"), {
+    allowDraft: true,
+    offerGenga: true,
+    sequence: sequence ? { count: sequence.paths.length, name: sequence.name } : null,
+  });
+  if (!material) return;
+  const { kind, genga } = material;
+  if (material.sequence && sequence) paths = sequence.paths;
+  const layerName = genga ? tr("原画") : material.sequence && sequence?.name ? sequence.name : null;
+  const single = paths.length === 1 && !genga;
   const title = single ? tr("画像読み込み") : tr("連番画像読み込み");
-  const reduction = await prepareReduction(paths);
+  const reduction = await reductionFor(kind, paths);
   if (!reduction) return;
   if (reduction.error) {
     const text = single
@@ -721,33 +764,6 @@ async function importPaths(paths, { layerName = null, genga = false, sequence = 
 async function importImages() {
   const picked = await invoke("import_pick", { kind: "images", title: tr("画像を読み込む") });
   if (picked?.paths?.length) await importPaths(picked.paths);
-}
-
-async function importGenga() {
-  const picked = await invoke("import_pick", { kind: "images", title: tr("原画を読み込む") });
-  if (picked?.paths?.length) await importPaths(picked.paths, { layerName: tr("原画"), genga: true });
-}
-
-async function importFolder() {
-  const title = tr("画像フォルダーを読み込む");
-  const picked = await invoke("import_pick", { kind: "folder", title });
-  if (!picked) return;
-  if (!picked.paths.length) {
-    await message(title, tr("選択したフォルダーに対応画像がありません。\n\n対応形式：PNG、JPEG、TGA"));
-    return;
-  }
-  await importPaths(picked.paths, { layerName: picked.name });
-}
-
-async function importRaw() {
-  const title = tr("変換せず読み込む");
-  const picked = await invoke("import_pick", { kind: "images", title: tr("変換せず読み込む（下書きレイヤー）") });
-  if (!picked?.paths?.length) return;
-  await runJob(title, tr("画像を読み込んでいます"), () =>
-    invoke("import_images", {
-      request: { paths: picked.paths, conversion: "draft", title, single: false },
-    }),
-  );
 }
 
 /// InitialStateController.import_line_art_dialog。
@@ -954,7 +970,7 @@ export async function handleDrop(paths, onCanvas) {
     const remap = first([".xdts", ".xtds", ".tdts"]);
     if (remap) return openDroppedRemap(remap);
     const images = paths.filter((p) => [".jpg", ".jpeg", ".png", ".tga"].includes(suffix(p)));
-    if (images.length) return importPaths(images, { sequence: true });
+    if (images.length) return importPaths(images);
     return;
   }
   const remap = first([".xdts", ".xtds"]);
@@ -971,9 +987,6 @@ const ACTIONS = {
   a_import_clip_initial_state: importClipInitialState,
   a_import_images: importImages,
   a_import_initial_state: importInitialState,
-  a_import_genga: importGenga,
-  a_import_folder: importFolder,
-  a_import_images_raw: importRaw,
 };
 
 /// 読み込みの画面を組み込む。`save` は先に保存する関数（CLIP の置き換えの確かめ）。

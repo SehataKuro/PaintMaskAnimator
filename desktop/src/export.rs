@@ -1109,7 +1109,7 @@ mod tests {
         let source = crate::cut_source::load(&project.metadata).unwrap();
         assert_eq!(source.destination(), Some(parent.display().to_string()));
 
-        // 何も変えていなければ、印はフォルダー名だけ。
+        // 何も変えていなければ、どこにも印を付けない（フォルダー名も元のまま）。
         let (cels, _, sheet_changed) = marked_cels(&project.document, &project.metadata).unwrap();
         assert!(cels.iter().all(|c| !c.retake));
         assert!(!sheet_changed);
@@ -1120,16 +1120,25 @@ mod tests {
         };
         let again = plan_export(&source.layout, &input.values(sheet_changed), &cels);
         assert!(again.ok(), "{:?}", again.problems);
-        assert_eq!(again.folder_name, format!("{name}_r1"));
+        assert_eq!(again.folder_name, name);
         let old: Vec<String> = plan.files.iter().map(|(p, _)| p.clone()).collect();
         let new: Vec<String> = again.files.iter().map(|(p, _)| p.clone()).collect();
         assert_eq!(old, new);
         assert_eq!(again.timesheet_path, plan.timesheet_path);
 
-        // 1枚の絵とタイミングが変わったことにすると、そのセルとタイムシートにも付く。
+        // 1枚の絵だけ直したことにすると、カットのフォルダー名に付く（タイムシートには付かない）。
         let mut changed = source.clone();
         let key = (cels[0].cell.clone(), cels[0].number);
         *changed.cels.get_mut(&key).unwrap() ^= 1;
+        let mut metadata = project.metadata.clone();
+        metadata.set(crate::cut_source::KEY, changed.to_json());
+        let (cel_only, _, sheet_changed) = marked_cels(&project.document, &metadata).unwrap();
+        assert!(!sheet_changed);
+        let fixed = plan_export(&source.layout, &input.values(sheet_changed), &cel_only);
+        assert_eq!(fixed.folder_name, format!("{name}_r1"));
+        assert_eq!(fixed.timesheet_path, plan.timesheet_path);
+
+        // タイミングも変わったことにすると、タイムシートにも付く。
         changed.timing ^= 1;
         let mut metadata = project.metadata.clone();
         metadata.set(crate::cut_source::KEY, changed.to_json());
@@ -1148,6 +1157,17 @@ mod tests {
             assert!(!file.contains("_r1."), "{path}");
         }
         assert!(marked.timesheet_path.as_deref().unwrap().contains("_r1"));
+        assert_eq!(marked.folder_name, format!("{name}_r1"));
+
+        // タイミングだけ変わったときも、カットのフォルダー名に付く。
+        let mut timing_only = source.clone();
+        timing_only.timing ^= 1;
+        let mut metadata = project.metadata.clone();
+        metadata.set(crate::cut_source::KEY, timing_only.to_json());
+        let (cels, _, sheet_changed) = marked_cels(&project.document, &metadata).unwrap();
+        assert!(cels.iter().all(|c| !c.retake) && sheet_changed);
+        let timed = plan_export(&source.layout, &input.values(sheet_changed), &cels);
+        assert_eq!(timed.folder_name, format!("{name}_r1"));
         let _ = std::fs::remove_dir_all(&parent);
     }
 
