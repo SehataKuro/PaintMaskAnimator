@@ -6,14 +6,14 @@
 //! Qt と同じ画素に描くのが [`draw_onion`] と外周の [`draw_onion_outline`]。
 //! [`draw_onions`] は変形のない場合だけを文書の大きさで描く。
 
-use crate::display::{tint_onion_of, Rgb};
+use crate::display::{tint_onion_pixel, Rgb};
 use crate::document::model::Document;
 use crate::Error;
 
 use super::cosmetic::draw_rect_outline;
 use super::layers::{display_pixels, full_rect, Sources};
 use super::painter::{draw_image, Device, RectF, Transform};
-use super::pixel::{premultiply, PremulImage};
+use super::pixel::{premultiply, unpremultiply, PremulImage};
 use super::scale::draw_scaled;
 use super::{active_layer, composite_with, Background, DisplayOptions};
 
@@ -397,18 +397,19 @@ fn tinted_with(
             image
         }
     };
-    let straight = image.to_straight_bytes();
-    let tinted = tint_onion_of(
-        &straight,
-        color,
-        color_enabled,
-        selected.map(<[Rgb]>::to_vec),
-    );
+    // ストレートへ戻して色を付け、乗算済みへ戻す（tint_onion_of と同じ計算を1回の
+    // なめで、並べて行う）。
+    let selected: Option<rustc_hash::FxHashSet<Rgb>> =
+        selected.map(|values| values.iter().copied().collect());
     let (width, height) = (image.width(), image.height());
     let mut pixels = image.into_pixels();
-    for (out, pixel) in pixels.chunks_exact_mut(4).zip(tinted.chunks_exact(4)) {
-        out.copy_from_slice(&premultiply([pixel[0], pixel[1], pixel[2], pixel[3]]));
-    }
+    crate::par::for_each_chunk_mut(&mut pixels, 4 * 16384, |chunk| {
+        for pixel in chunk.chunks_exact_mut(4) {
+            let mut straight = unpremultiply([pixel[0], pixel[1], pixel[2], pixel[3]]);
+            tint_onion_pixel(&mut straight, color, color_enabled, selected.as_ref());
+            pixel.copy_from_slice(&premultiply(straight));
+        }
+    });
     PremulImage::from_premultiplied(width, height, pixels)
 }
 

@@ -94,10 +94,20 @@ let penSelftest = false;
 const strokeTimes = [];
 
 // Rust から届いた「範囲＋画素」をテクスチャに書く。
-function applyRect(buffer) {
-  const head = new DataView(buffer, 0, 16);
+// キャンバスの絵が、Rust が最後に送った表示（read_canvas_since の番号）のままか。
+// ほかの経路で範囲を書いたら分からなくなるので、次の読み直しは全体を読む。
+let canvasToken = null;
+
+/// 先頭 16 バイトの範囲と RGBA（`offset` から）をキャンバスへ書く。
+function writePacked(buffer, offset = 0) {
+  const head = new DataView(buffer, offset, 16);
   const [x, y, w, h] = [0, 4, 8, 12].map((o) => head.getUint32(o, true));
-  if (w && h) viewer.writeRect(x, y, w, h, new Uint8Array(buffer, 16));
+  if (w && h) viewer.writeRect(x, y, w, h, new Uint8Array(buffer, offset + 16));
+}
+
+function applyRect(buffer) {
+  canvasToken = null;
+  writePacked(buffer);
 }
 
 async function call(job) {
@@ -457,9 +467,14 @@ async function reloadCanvas(fit) {
   summary = await invoke("summary");
   if (summary.width !== viewer.width || summary.height !== viewer.height) {
     viewer.setImageSize(summary.width, summary.height);
+    canvasToken = null;
     fit = true;
   }
-  applyRect(await invoke("read_canvas"));
+  // 前に読んだ表示から変わった範囲だけ読む（再生で保持のコマは何も送らない）。
+  const buffer = await invoke("read_canvas_since", { since: canvasToken });
+  canvasToken = null;
+  writePacked(buffer, 8);
+  canvasToken = Number(new DataView(buffer, 0, 8).getBigUint64(0, true));
   if (fit) viewer.fit();
   showSummary();
   reloadTimes.push(performance.now() - t0);
@@ -602,7 +617,7 @@ function zoomCenter(factor) {
 // 再生の自己確認：再生して、キャンバスが何 fps で今のコマを表示できたかを測る。
 // 1) 再生（Rust の時計の fps どおりに進む）で、キャンバスに出せたコマの速さ。
 // 2) 最速：コマを変えて全体を読み込むのを続けたときの速さ（再生の上限の目安）。
-async function runPlaybackSelftest(count) {
+async function runPlaybackSelftest(count, onion = false) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await wait(500);
   const view = await invoke("timeline_view");
@@ -611,6 +626,7 @@ async function runPlaybackSelftest(count) {
     await invoke("quit", { code: 1 });
     return;
   }
+  if (onion) await invoke("timeline_set_options", { onion: true });
   const shown = [];
   onCanvasShown = (frame) => shown.push({ t: performance.now(), frame });
   reloadTimes.length = 0;
@@ -644,6 +660,7 @@ async function runPlaybackSelftest(count) {
   const ok = shown.length >= count && rate(steady) >= fps * 0.9;
   await invoke("report", {
     line: `再生の自己確認：${ok ? "成功" : "失敗"}（${summary.width}×${summary.height}、${n} コマ、${fps}fps）\n` +
+      `  オニオンスキン：${onion ? "あり" : "なし"}\n` +
       `  再生：${shown.length} コマを表示、全体 ${rate(shown).toFixed(1)}fps、後半 ${rate(steady).toFixed(1)}fps、飛ばしたコマ ${skipped}\n` +
       `  読み直し1回：中央値 ${median(playTimes).toFixed(2)}ms、最大 ${Math.max(0, ...playTimes).toFixed(2)}ms\n` +
       `  最速（コマを変えて全体を読む）：${max.toFixed(1)}fps`,
@@ -688,7 +705,7 @@ async function main() {
   if (info.native_pen) await useNativePen();
   else usePointerEvents();
   if (info.pen_selftest) await runPenSelftest();
-  if (info.playback_selftest) await runPlaybackSelftest(info.playback_selftest);
+  if (info.playback_selftest) await runPlaybackSelftest(info.playback_selftest, info.playback_onion);
   if (info.colors_selftest != null) {
     // 色のパネルの自己確認（color_selftest.js）。普段は読み込まない。
     const { runColorsSelftest } = await import("./color_selftest.js");

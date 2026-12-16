@@ -36,7 +36,11 @@ pub struct OnionUi {
     /// 「キャンバスを中央位置へ」の中央％（`onion_center_percent`）。
     pub center_percent: f64,
     interaction: Option<OnionInteraction>,
-    cache: Option<(CacheKey, Option<PremulImage>)>,
+    /// コマごとの、重ねるオニオンの控え（新しいものが後ろ）。再生で同じコマへ戻ったときに使う。
+    layers: Vec<(CacheKey, Option<PremulImage>)>,
+    /// 前後のコマに色を付けた絵の控え（新しいものが後ろ）。となりのコマへ移ったとき、
+    /// 重なる前後のコマを作り直さない。
+    tints: Vec<(TintKey, PremulImage)>,
 }
 
 impl Default for OnionUi {
@@ -45,7 +49,8 @@ impl Default for OnionUi {
             settings: OnionSettings::default(),
             center_percent: 50.0,
             interaction: None,
-            cache: None,
+            layers: Vec::new(),
+            tints: Vec::new(),
         }
     }
 }
@@ -57,6 +62,43 @@ struct CacheKey {
     revision: (u64, u64),
     settings: OnionSettings,
     size: (usize, usize),
+}
+
+/// 色を付けた1コマの絵の鍵（`tinted_onion_image` の引数と、絵の版）。
+#[derive(Clone, Debug, PartialEq)]
+struct TintKey {
+    frame: usize,
+    layer: usize,
+    revision: (u64, u64),
+    color: (u8, u8, u8),
+    color_enabled: bool,
+    selected: Option<Vec<(u8, u8, u8)>>,
+    all_layers: bool,
+    target: (usize, usize),
+}
+
+/// 控えに使う大きさの目安（オニオンの層と色を付けた絵、それぞれ）。
+const CACHE_BYTES: usize = 256 << 20;
+
+/// `bytes` の大きさの絵をいくつ控えるか（少なくとも前後 12 コマずつと今のコマ）。
+fn cache_capacity(bytes: usize) -> usize {
+    (CACHE_BYTES / bytes.max(1)).max(25)
+}
+
+/// 控えに足す。版が今と違うものは捨て、多すぎれば古いものから捨てる。
+fn remember<K, V>(
+    list: &mut Vec<(K, V)>,
+    key: K,
+    value: V,
+    capacity: usize,
+    current: impl Fn(&K) -> bool,
+) {
+    list.retain(|(k, _)| current(k));
+    list.push((key, value));
+    if list.len() > capacity {
+        let excess = list.len() - capacity;
+        list.drain(..excess);
+    }
 }
 
 /// 前または後ろの設定（画面とのやり取りの形）。
@@ -330,67 +372,120 @@ fn onion_layer(s: &mut Session, stale_ok: bool) -> Result<Option<PremulImage>, S
         settings: settings.clone(),
         size: doc.size(),
     };
-    if let Some((cached, image)) = &s.tools.onion.cache {
-        let same = *cached == key
+    let cached = s.tools.onion.layers.iter().rev().find(|(cached, _)| {
+        *cached == key
             || (stale_ok
                 && CacheKey {
                     revision: key.revision,
-                    ..cached.clone()
-                } == key);
-        if same {
-            return Ok(image.clone());
-        }
+                    ..(*cached).clone()
+                } == key)
+    });
+    if let Some((_, image)) = cached {
+        return Ok(image.clone());
     }
     let err = |e: pma_core::Error| crate::i18n::err(e);
     let options = DisplayOptions::default();
     let (w, h) = doc.size();
+    let bytes = w * h * 4;
     let draws = onion_draws(doc, frame, &options, &settings).map_err(err)?;
+    let selected = settings
+        .selected_colors_only
+        .then_some(settings.selected_colors.as_slice());
+    let tint_key = |frame: usize, direction: i32| {
+        let side = settings.side(direction);
+        TintKey {
+            frame,
+            layer,
+            revision: key.revision,
+            color: side.color,
+            color_enabled: side.color_enabled,
+            selected: selected.map(<[_]>::to_vec),
+            all_layers: settings.all_layers,
+            target: onion_target_size((w, h), (w, h), side, settings.tu_tb_scale),
+        }
+    };
+    // 控えに無い前後のコマの絵を、まとめて（並べて）作る。
+    let missing: Vec<TintKey> = draws
+        .iter()
+        .map(|draw| tint_key(draw.frame, draw.direction))
+        .filter(|k| !s.tools.onion.tints.iter().any(|(t, _)| t == k))
+        .collect();
+    let made = pma_core::par::try_map(&missing, |k| {
+        tinted_onion_image(
+            doc,
+            k.frame,
+            &options,
+            k.color,
+            k.color_enabled,
+            k.selected.as_deref(),
+            k.all_layers,
+            Some(k.target),
+        )
+    })
+    .map_err(err)?;
+    let capacity = cache_capacity(bytes);
+    for (k, image) in missing.into_iter().zip(made) {
+        let revision = key.revision;
+        remember(&mut s.tools.onion.tints, k, image, capacity, |t| {
+            t.revision == revision
+        });
+    }
     let mut image = PremulImage::transparent(w, h).map_err(err)?;
     let mut drew = false;
-    {
-        let mut device = Device::new(&mut image);
-        let base = Transform::identity();
-        let work = RectF::new(0.0, 0.0, w as f64, h as f64);
-        let selected = settings
-            .selected_colors_only
-            .then_some(settings.selected_colors.as_slice());
-        // Qt の paintEvent：前の範囲（遠い絵から）と外周、次に後ろの範囲と外周。
-        for direction in [-1, 1] {
-            let side = settings.side(direction);
-            for draw in draws.iter().filter(|d| d.direction == direction) {
-                let target = onion_target_size((w, h), (w, h), side, settings.tu_tb_scale);
-                let onion = tinted_onion_image(
-                    doc,
-                    draw.frame,
-                    &options,
-                    side.color,
-                    side.color_enabled,
-                    selected,
-                    settings.all_layers,
-                    Some(target),
-                )
-                .map_err(err)?;
-                draw_onion(&mut device, &base, work, side, 1.0, &onion, draw.opacity);
-                drew = true;
+    let base = Transform::identity();
+    let work = RectF::new(0.0, 0.0, w as f64, h as f64);
+    // Qt の paintEvent：前の範囲（遠い絵から）と外周、次に後ろの範囲と外周。
+    for direction in [-1, 1] {
+        let side = settings.side(direction);
+        for draw in draws.iter().filter(|d| d.direction == direction) {
+            let k = tint_key(draw.frame, direction);
+            let Some((_, onion)) = s.tools.onion.tints.iter().find(|(t, _)| *t == k) else {
+                continue;
+            };
+            if is_plain(side, (w, h), onion) {
+                // ずらし・回転・拡大が無ければ、変形せずにそのまま重ねる（同じ画素になる）。
+                image.draw(onion, 0, 0, draw.opacity);
+            } else {
+                let mut device = Device::new(&mut image);
+                draw_onion(&mut device, &base, work, side, 1.0, onion, draw.opacity);
             }
-            let frames = onion_frame_indices(
-                doc,
-                frame,
-                layer,
-                settings.all_layers,
-                direction,
-                side.count,
-            )
-            .map_err(err)?;
-            if !frames.is_empty() {
-                draw_onion_outline(&mut device, &base, work, work, side, 1.0);
-                drew = true;
-            }
+            drew = true;
+        }
+        let frames = onion_frame_indices(
+            doc,
+            frame,
+            layer,
+            settings.all_layers,
+            direction,
+            side.count,
+        )
+        .map_err(err)?;
+        if !frames.is_empty() {
+            let mut device = Device::new(&mut image);
+            draw_onion_outline(&mut device, &base, work, work, side, 1.0);
+            drew = true;
         }
     }
     let out = drew.then_some(image);
-    s.tools.onion.cache = Some((key, out.clone()));
+    let revision = key.revision;
+    remember(
+        &mut s.tools.onion.layers,
+        key,
+        out.clone(),
+        cache_capacity(bytes),
+        |k| k.revision == revision,
+    );
     Ok(out)
+}
+
+/// 変形の無いオニオン（ずらし・回転・拡大なしで、キャンバスと同じ大きさ）か。
+fn is_plain(side: &OnionSide, size: (usize, usize), onion: &PremulImage) -> bool {
+    let (shift_x, shift_y, rotation, scale) = side.transform();
+    shift_x == 0.0
+        && shift_y == 0.0
+        && rotation.rem_euclid(360.0) == 0.0
+        && scale == 1.0
+        && (onion.width(), onion.height()) == size
 }
 
 /// 表示の画像（今のコマの合成）にオニオンを重ねる。`rect` があればその範囲だけ
@@ -414,23 +509,32 @@ pub fn apply(s: &mut Session, rect: Option<Rect>) -> Result<(), String> {
     });
     let mut pixels = s.display.copy_rgba_rect(rect).map_err(crate::i18n::err)?;
     let src = layer.pixels();
-    for row in 0..rect.height {
-        for column in 0..rect.width {
-            let at = ((rect.y + row) * w + rect.x + column) * 4;
-            let o = &src[at..at + 4];
-            let a = u32::from(o[3]);
-            if a == 0 {
-                continue;
-            }
-            let d = &mut pixels[(row * rect.width + column) * 4..][..4];
-            // 表示は不透明（白の下地）。乗算済みの色を SourceOver で重ねる。
-            for c in 0..3 {
-                let v = u32::from(o[c]) + (u32::from(d[c]) * (255 - a) + 127) / 255;
-                d[c] = v.min(255) as u8;
-            }
-            d[3] = 255;
+    let stride = rect.width * 4;
+    // 行の束ごとに並べて重ねる。
+    let rows_per_part = rect.height.div_ceil(pma_core::par::width().max(1)).max(1);
+    std::thread::scope(|scope| {
+        for (part, chunk) in pixels.chunks_mut(rows_per_part * stride.max(1)).enumerate() {
+            scope.spawn(move || {
+                for (offset, line) in chunk.chunks_exact_mut(stride.max(1)).enumerate() {
+                    let row = part * rows_per_part + offset;
+                    let at = ((rect.y + row) * w + rect.x) * 4;
+                    let source = &src[at..at + stride];
+                    for (d, o) in line.chunks_exact_mut(4).zip(source.chunks_exact(4)) {
+                        let a = u32::from(o[3]);
+                        if a == 0 {
+                            continue;
+                        }
+                        // 表示は不透明（白の下地）。乗算済みの色を SourceOver で重ねる。
+                        for c in 0..3 {
+                            let v = u32::from(o[c]) + (u32::from(d[c]) * (255 - a) + 127) / 255;
+                            d[c] = v.min(255) as u8;
+                        }
+                        d[3] = 255;
+                    }
+                }
+            });
         }
-    }
+    });
     s.display
         .write_rgba(rect, &pixels)
         .map_err(crate::i18n::err)
@@ -823,6 +927,47 @@ mod tests {
         s.open_document(crate::timeline::sample_document(12, (64, 48)).unwrap())
             .unwrap();
         s
+    }
+
+    #[test]
+    fn neighbours_are_reused_when_stepping_and_plain_draw_matches() {
+        let mut s = sample();
+        set(
+            &mut s,
+            &serde_json::json!({"previous": {"count": 2}, "next": {"count": 2}}),
+        )
+        .unwrap();
+        s.timeline.onion = true;
+        s.set_frame(5).unwrap();
+        let made = s.tools.onion.tints.len();
+        assert!(made > 0);
+        // となりへ移っても、重なる前後のコマは作り直さない（増えるのは前と後ろの新しい1枚ずつまで）。
+        s.set_frame(6).unwrap();
+        assert!(s.tools.onion.tints.len() <= made + 2);
+        // 戻ると、重ねたオニオンも控えから出す。
+        let layers = s.tools.onion.layers.len();
+        s.set_frame(5).unwrap();
+        assert_eq!(s.tools.onion.layers.len(), layers);
+        // 変形の無いときの近道は、変形して描くのと同じ画素になる。
+        let doc = &s.project.as_ref().unwrap().document;
+        let (w, h) = doc.size();
+        let (_, onion) = &s.tools.onion.tints[0];
+        let side = s.tools.onion.settings.side(-1);
+        assert!(is_plain(side, (w, h), onion));
+        let mut plain = PremulImage::transparent(w, h).unwrap();
+        plain.draw(onion, 0, 0, 0.4);
+        let mut drawn = PremulImage::transparent(w, h).unwrap();
+        let work = RectF::new(0.0, 0.0, w as f64, h as f64);
+        draw_onion(
+            &mut Device::new(&mut drawn),
+            &Transform::identity(),
+            work,
+            side,
+            1.0,
+            onion,
+            0.4,
+        );
+        assert_eq!(plain.pixels(), drawn.pixels());
     }
 
     #[test]

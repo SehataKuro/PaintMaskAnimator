@@ -1103,6 +1103,54 @@ pub fn union(a: Option<Rect>, b: Rect) -> Rect {
 
 /// 範囲と画素を、画面へ渡す1つのバイト列にする：先頭に x・y・幅・高さ（u32、リトル
 /// エンディアン）、続けてストレート RGBA の画素。
+/// `previous` から `now` へ変わった画素を囲む範囲（同じなら None、大きさが違えば全体）。
+pub fn changed_rect(previous: &RgbaImage, now: &RgbaImage) -> Option<Rect> {
+    let (w, h) = (now.width(), now.height());
+    let full = Rect {
+        x: 0,
+        y: 0,
+        width: w,
+        height: h,
+    };
+    if (previous.width(), previous.height()) != (w, h) {
+        return (w > 0 && h > 0).then_some(full);
+    }
+    let stride = w * 4;
+    let (a, b) = (previous.rgba(), now.rgba());
+    let row = |y: usize| (&a[y * stride..][..stride], &b[y * stride..][..stride]);
+    let top = (0..h).find(|&y| {
+        let (p, n) = row(y);
+        p != n
+    })?;
+    let bottom = (top..h)
+        .rev()
+        .find(|&y| {
+            let (p, n) = row(y);
+            p != n
+        })
+        .unwrap_or(top);
+    let (mut left, mut right) = (w, 0);
+    for y in top..=bottom {
+        let (p, n) = row(y);
+        if p == n {
+            continue;
+        }
+        let differs = |x: &usize| p[x * 4..x * 4 + 4] != n[x * 4..x * 4 + 4];
+        if let Some(x) = (0..left).find(differs) {
+            left = x;
+        }
+        if let Some(x) = (right..w).rev().find(differs) {
+            right = right.max(x);
+        }
+    }
+    Some(Rect {
+        x: left,
+        y: top,
+        width: right + 1 - left,
+        height: bottom + 1 - top,
+    })
+}
+
 pub fn pack_rect(image: &RgbaImage, rect: Option<Rect>) -> Vec<u8> {
     let Some(rect) = rect else { return vec![0; 16] };
     let pixels = image.copy_rgba_rect(rect).unwrap_or_default();
@@ -1122,6 +1170,29 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../fixtures/projects")
             .join(name)
+    }
+
+    #[test]
+    fn changed_rect_bounds_the_changed_pixels() {
+        let blank = RgbaImage::from_rgba(5, 4, &[0; 5 * 4 * 4]).unwrap();
+        assert_eq!(changed_rect(&blank, &blank), None);
+        let mut bytes = vec![0; 5 * 4 * 4];
+        for (x, y) in [(1, 1), (3, 2)] {
+            bytes[(y * 5 + x) * 4 + 3] = 255;
+        }
+        let drawn = RgbaImage::from_rgba(5, 4, &bytes).unwrap();
+        assert_eq!(
+            changed_rect(&blank, &drawn),
+            Some(Rect {
+                x: 1,
+                y: 1,
+                width: 3,
+                height: 2
+            })
+        );
+        // 大きさが違えば全体。
+        let small = RgbaImage::from_rgba(2, 2, &[0; 16]).unwrap();
+        assert_eq!(changed_rect(&small, &drawn).map(|r| r.width), Some(5));
     }
 
     fn tool() -> StrokeTool {
