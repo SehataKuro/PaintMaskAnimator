@@ -1748,6 +1748,19 @@ impl Session {
         Ok(tick)
     }
 
+    /// 再生でこれから出すコマ（今のコマの次から `count` コマ、範囲の先頭へ戻る）。
+    pub fn playback_upcoming(&self, count: usize) -> Vec<usize> {
+        let Some(doc) = self.document() else {
+            return Vec::new();
+        };
+        let bounds = self.timeline.playback_bounds(doc.frame_order().len());
+        let (current, _) = current_index(doc);
+        let span = bounds.1.saturating_sub(bounds.0).max(1);
+        (1..=count.min(span))
+            .map(|step| timeline_panel::playback_advance(current, step, bounds))
+            .collect()
+    }
+
     pub fn timeline_playhead(&self) -> Playhead {
         self.timeline.playhead(self.document())
     }
@@ -2208,6 +2221,51 @@ fn playback_loop(app: tauri::AppHandle, generation: u64) {
     // 止めたときの現在コマを一度知らせる。
     let playhead = state.lock().unwrap().timeline_playhead();
     let _ = app.emit("document-changed", playback_change(Some(playhead)));
+}
+
+/// 先読みの係を始める（起動のときに1回）。今のコマの次からのコマの表示とオニオンを1コマずつ
+/// ロックの外で作って控える（初めて見るコマで合成が間に合わずに再生のコマが飛ばないように）。
+/// 止まっているときは再生を始めてすぐの分だけ。線を描いているあいだは休む。
+/// 止まっているときに先読みするコマ数。
+const IDLE_PREFETCH_FRAMES: usize = 12;
+
+pub fn start_prefetch(app: tauri::AppHandle) {
+    std::thread::spawn(move || prefetch_loop(app));
+}
+
+fn prefetch_loop(app: tauri::AppHandle) {
+    use tauri::Manager;
+    let state = app.state::<Shared>();
+    loop {
+        let (plan, playing) = {
+            let mut s = state.lock().unwrap();
+            let playing = s.timeline.playing;
+            let plan = if s.wants_prefetch() {
+                // 止まっているときは、再生を始めてすぐの分（約 0.5 秒）だけ。
+                let ahead = if playing {
+                    s.prefetch_lookahead()
+                } else {
+                    s.prefetch_lookahead().min(IDLE_PREFETCH_FRAMES)
+                };
+                let frames = s.playback_upcoming(ahead);
+                s.prefetch_plan(&frames)
+            } else {
+                None
+            };
+            (plan, playing)
+        };
+        match plan {
+            Some(plan) => {
+                let done = plan.run();
+                state.lock().unwrap().prefetch_store(done);
+                if !playing {
+                    // 止まっているあいだは、ほかの操作に譲りながら少しずつ作る。
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+            None => std::thread::sleep(Duration::from_millis(if playing { 20 } else { 100 })),
+        }
+    }
 }
 
 fn playback_change(playhead: Option<Playhead>) -> Changed {

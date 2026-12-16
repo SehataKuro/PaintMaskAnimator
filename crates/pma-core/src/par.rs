@@ -71,6 +71,23 @@ where
     map(items, f).into_iter().collect()
 }
 
+/// `data` を `chunk` 個ずつに分け、それぞれへ `f` をかける（区切りの位置は並列でも同じ）。
+pub fn for_each_chunk_mut<T, F>(data: &mut [T], chunk: usize, f: F)
+where
+    T: Send,
+    F: Fn(&mut [T]) + Sync + Send,
+{
+    let chunk = chunk.max(1);
+    #[cfg(feature = "parallel")]
+    {
+        data.par_chunks_mut(chunk).for_each(f);
+    }
+    #[cfg(not(feature = "parallel"))]
+    {
+        data.chunks_mut(chunk).for_each(f);
+    }
+}
+
 /// `0..total` を [`width`] 個ずつの区切りにする（進み具合・中止を確かめる単位）。
 pub fn batches(total: usize) -> impl Iterator<Item = Range<usize>> {
     let step = width();
