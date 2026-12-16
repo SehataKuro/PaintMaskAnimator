@@ -62,6 +62,12 @@ pub struct ViewState {
     /// 主線プレーン・彩色プレーンを片方でも隠したレイヤー（列の ID）。画面だけで、作品には
     /// 保存しない。
     pub planes: BTreeMap<TrackId, Planes>,
+    /// ソロのレイヤー（列の ID。After Effects のソロ）。1枚でもあれば、ほかのレイヤーを
+    /// 画面に出さない。画面だけで、作品には保存しない。
+    pub solo: std::collections::BTreeSet<TrackId>,
+    /// レイヤーのラベルの色（After Effects のラベル。1 から [`LABEL_COUNT`]、無ければ載せない）。
+    /// 作品の metadata の `layer_labels`（レイヤーの並びの順の配列）に保存する。
+    pub labels: BTreeMap<TrackId, u8>,
     /// 主線の色（使用色の「実線」。colors.rs の sync が合わせる）。
     pub line_colors: Vec<Rgb>,
 }
@@ -79,6 +85,8 @@ impl Default for ViewState {
             shrink_mode: ShrinkMode::Nearest,
             smooth: false,
             planes: BTreeMap::new(),
+            solo: std::collections::BTreeSet::new(),
+            labels: BTreeMap::new(),
             line_colors: Vec::new(),
         }
     }
@@ -131,16 +139,48 @@ impl ViewState {
         }
     }
 
-    /// 編集画面のキャンバスの表示設定（[`Self::display_options`] に主線・彩色プレーンの表示を
-    /// 足す）。書き出し・コピー・画像の保存には使わない。
-    pub fn canvas_options(&self, colors: &DisplayOptions) -> DisplayOptions {
+    /// 編集画面のキャンバスの表示設定（[`Self::display_options`] に主線・彩色プレーンの表示と
+    /// ソロを足す）。書き出し・コピー・画像の保存には使わない。
+    pub fn canvas_options(&self, colors: &DisplayOptions, document: &Document) -> DisplayOptions {
+        let mut layers: Vec<(TrackId, Planes)> =
+            self.planes.iter().map(|(id, p)| (*id, *p)).collect();
+        // ソロでないレイヤーは、両方のプレーンを隠したのと同じ（何も見せない）。
+        for track in self.soloed_out(document) {
+            let hidden = Planes {
+                line: false,
+                paint: false,
+            };
+            match layers.iter_mut().find(|(id, _)| *id == track) {
+                Some(slot) => slot.1 = hidden,
+                None => layers.push((track, hidden)),
+            }
+        }
         DisplayOptions {
             planes: PlaneOptions {
                 line_colors: self.line_colors.clone(),
-                layers: self.planes.iter().map(|(id, p)| (*id, *p)).collect(),
+                layers,
             },
             ..self.display_options(colors)
         }
+    }
+
+    /// ソロのために画面に出さないレイヤー（列の ID）。ソロが無ければ空。
+    pub fn soloed_out(&self, document: &Document) -> Vec<TrackId> {
+        let order = document.track_order();
+        // 消したレイヤーのソロは数えない（残りが全部隠れないように）。
+        if !order.iter().any(|t| self.solo.contains(t)) {
+            return Vec::new();
+        }
+        order
+            .iter()
+            .copied()
+            .filter(|t| !self.solo.contains(t))
+            .collect()
+    }
+
+    /// レイヤー（列）がソロか。
+    pub fn is_solo(&self, track: TrackId) -> bool {
+        self.solo.contains(&track)
     }
 
     /// レイヤー（列）のプレーンの表示。
@@ -214,7 +254,7 @@ pub fn compose_display(
     settings: &crate::tools::Settings,
     rect: Option<Rect>,
 ) -> Result<PremulImage, pma_core::Error> {
-    let options = view.canvas_options(colors);
+    let options = view.canvas_options(colors, document);
     let rgb = settings.background_color;
     let background = if view.checker(rgb) || view.preview.adjusts_pixels() {
         view.background(rgb)
@@ -470,6 +510,131 @@ pub fn set_planes(s: &mut Session, layers: &[usize], plane: &str, on: bool) -> R
     }
 }
 
+/// 何枚かのレイヤーのソロを、まとめて入れる（`on`）か外す。`only` なら、ほかのソロを外して
+/// このレイヤーだけをソロにする（Alt を押しながら）。タイムラインでなぞったときも1回だけ合成する。
+pub fn set_solo(s: &mut Session, layers: &[usize], on: bool, only: bool) -> Result<(), String> {
+    let tracks = layers
+        .iter()
+        .map(|&layer| track_at(s, layer))
+        .collect::<Result<Vec<_>, _>>()?;
+    let before = s.view.solo.clone();
+    if only {
+        s.view.solo.clear();
+    }
+    for track in tracks {
+        if on {
+            s.view.solo.insert(track);
+        } else {
+            s.view.solo.remove(&track);
+        }
+    }
+    if s.view.solo != before {
+        s.redisplay()
+    } else {
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub fn view_set_solo(
+    app: tauri::AppHandle,
+    session: State<Shared>,
+    layers: Vec<usize>,
+    on: bool,
+    only: Option<bool>,
+) -> Result<(), String> {
+    let info = {
+        let mut s = session.lock().unwrap();
+        set_solo(&mut s, &layers, on, only.unwrap_or(false))?;
+        info(&s)
+    };
+    notify(&app, &info);
+    Ok(())
+}
+
+/// ラベルの色の数（画面の色は ui/timeline.js の LABEL_COLORS）。
+pub const LABEL_COUNT: u8 = 8;
+
+/// 何枚かのレイヤーのラベルの色を変える（0 は無し）。画面の見え方は変えない。
+/// 変わったら true（作品に保存するので、保存していない変更になる）。
+pub fn set_label(s: &mut Session, layers: &[usize], label: u8) -> Result<bool, String> {
+    if label > LABEL_COUNT {
+        return Err(format!("label: {label}"));
+    }
+    let tracks = layers
+        .iter()
+        .map(|&layer| track_at(s, layer))
+        .collect::<Result<Vec<_>, _>>()?;
+    let before = s.view.labels.clone();
+    for track in tracks {
+        if label == 0 {
+            s.view.labels.remove(&track);
+        } else {
+            s.view.labels.insert(track, label);
+        }
+    }
+    Ok(s.view.labels != before)
+}
+
+/// 作品を開いたとき：metadata の `layer_labels` を読む。
+pub fn load_labels(s: &mut Session) {
+    s.view.labels.clear();
+    let Some(p) = s.project.as_ref() else {
+        return;
+    };
+    let Some(pma_core::project::json::Json::Array(list)) = p.metadata.get("layer_labels") else {
+        return;
+    };
+    let order = p.document.track_order();
+    for (track, value) in order.iter().zip(list) {
+        if let pma_core::project::json::Json::Int(text) = value {
+            if let Ok(label @ 1..=LABEL_COUNT) = text.parse::<u8>() {
+                s.view.labels.insert(*track, label);
+            }
+        }
+    }
+}
+
+/// 保存の前：ラベルをレイヤーの並びの順の配列で metadata へ書く（無ければ鍵を消す）。
+pub fn store_labels(s: &mut Session) {
+    use pma_core::project::json::Json;
+    let labels = &s.view.labels;
+    let Some(p) = s.project.as_mut() else {
+        return;
+    };
+    let list: Vec<Json> = p
+        .document
+        .track_order()
+        .iter()
+        .map(|t| Json::Int(labels.get(t).copied().unwrap_or(0).to_string()))
+        .collect();
+    if list.iter().all(|v| matches!(v, Json::Int(t) if t == "0")) {
+        p.metadata.remove("layer_labels");
+    } else {
+        p.metadata.set("layer_labels", Json::Array(list));
+    }
+}
+
+#[tauri::command]
+pub fn view_set_label(
+    app: tauri::AppHandle,
+    session: State<Shared>,
+    shell: State<ShellShared>,
+    layers: Vec<usize>,
+    label: u8,
+) -> Result<(), String> {
+    let info = {
+        let mut s = session.lock().unwrap();
+        if set_label(&mut s, &layers, label)? {
+            // ラベルは作品に保存するので、保存していない変更にする（メモと同じ）。
+            shell.lock().unwrap().mark_meta_changed();
+        }
+        info(&s)
+    };
+    notify(&app, &info);
+    Ok(())
+}
+
 fn track_at(s: &Session, layer: usize) -> Result<TrackId, String> {
     let doc = s
         .project
@@ -560,7 +725,7 @@ pub fn shrunk(s: &mut Session, width: usize, height: usize) -> Result<RgbaImage,
         Some(p) if !onion => {
             let doc = &p.document;
             let (frame, _) = current_index(doc);
-            let options = s.view.canvas_options(&s.colors.display);
+            let options = s.view.canvas_options(&s.colors.display, doc);
             let bg = s.view.background(background);
             let view = s.view.view_options();
             let target = DisplayTarget {
@@ -796,6 +961,101 @@ mod tests {
         assert_eq!(s.display.rgba(), &before[..]);
         assert!(s.view.planes.is_empty());
         assert!(toggle_plane(&mut s, layer, "x").is_err());
+    }
+
+    #[test]
+    fn solo_shows_only_the_soloed_layers_on_the_canvas() {
+        let mut s = Session::empty(8, 8);
+        s.open_document(crate::timeline::sample_document(12, (64, 48)).unwrap())
+            .unwrap();
+        let doc = &s.project.as_ref().unwrap().document;
+        let (frame, layer) = current_index(doc);
+        let count = doc.track_order().len();
+        assert!(count >= 2);
+        let other = (layer + 1) % count;
+        // 今のレイヤーだけを見せた合成（ほかの列を作品の目で隠したもの）と同じになる。
+        let mut only = doc.clone();
+        let hide: Vec<usize> = (0..count).filter(|&l| l != layer).collect();
+        only.set_track_properties(
+            &hide,
+            &[pma_core::document::commands::TrackProperty::Visible(false)],
+            false,
+        )
+        .unwrap();
+        let expected = compose_display(
+            &only,
+            frame,
+            &s.colors.display,
+            &mut s.view.clone(),
+            &s.tools.settings,
+            None,
+        )
+        .unwrap();
+        s.redisplay().unwrap();
+        let before = s.display.rgba().to_vec();
+        set_solo(&mut s, &[layer], true, false).unwrap();
+        assert_eq!(s.display.rgba(), &expected.to_straight_bytes()[..]);
+        let rows = s.timeline_view().rows;
+        for row in &rows {
+            assert_eq!(row.solo, row.layer == layer);
+            assert_eq!(row.soloed_out, row.layer != layer);
+        }
+        // 書き出しの設定には入らない。
+        assert!(s.colors.display.planes.layers.is_empty());
+        // Alt：ほかのソロを外して、そのレイヤーだけ。
+        set_solo(&mut s, &[other], true, true).unwrap();
+        assert_eq!(s.view.solo.len(), 1);
+        assert!(s.view.is_solo(doc_track(&s, other)));
+        // 外すと元の見え方。
+        set_solo(&mut s, &[other], false, false).unwrap();
+        assert!(s.view.solo.is_empty());
+        assert_eq!(s.display.rgba(), &before[..]);
+    }
+
+    #[test]
+    fn labels_follow_the_layers_and_round_trip_through_metadata() {
+        let mut s = Session::empty(8, 8);
+        s.open_document(crate::timeline::sample_document(12, (64, 48)).unwrap())
+            .unwrap();
+        assert!(set_label(&mut s, &[0, 2], 3).unwrap());
+        // 同じ色をもう1回付けても、変わっていない。
+        assert!(!set_label(&mut s, &[0], 3).unwrap());
+        assert!(set_label(&mut s, &[0], LABEL_COUNT + 1).is_err());
+        let rows = s.timeline_view().rows;
+        let label = |rows: &[crate::timeline::RowView], layer| {
+            rows.iter().find(|r| r.layer == layer).unwrap().label
+        };
+        assert_eq!(
+            (label(&rows, 0), label(&rows, 1), label(&rows, 2)),
+            (3, 0, 3)
+        );
+        store_labels(&mut s);
+        let saved = s
+            .project
+            .as_ref()
+            .unwrap()
+            .metadata
+            .get("layer_labels")
+            .cloned();
+        assert!(saved.is_some());
+        // 読み直すと同じ。
+        s.view.labels.clear();
+        load_labels(&mut s);
+        let rows = s.timeline_view().rows;
+        assert_eq!(
+            (label(&rows, 0), label(&rows, 1), label(&rows, 2)),
+            (3, 0, 3)
+        );
+        // 全部外すと鍵ごと消える。
+        set_label(&mut s, &[0, 2], 0).unwrap();
+        store_labels(&mut s);
+        assert!(s
+            .project
+            .as_ref()
+            .unwrap()
+            .metadata
+            .get("layer_labels")
+            .is_none());
     }
 
     fn doc_track(s: &Session, layer: usize) -> TrackId {

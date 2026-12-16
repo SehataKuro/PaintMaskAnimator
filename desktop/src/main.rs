@@ -111,6 +111,8 @@ struct Startup {
     colors_selftest: Option<u64>,
     /// キーの持ち主の自己確認（PMA_TOOLS_SELFTEST。ui/tools_selftest.js）。
     tools_selftest: bool,
+    /// タイムラインのソロのボタンの自己確認（PMA_SOLO_SELFTEST。ui/solo_selftest.js）。
+    solo_selftest: bool,
     /// 起動のときに開く .pman（コマンドラインの最初の引数）。
     open: Option<String>,
 }
@@ -128,6 +130,7 @@ fn startup() -> Startup {
             .ok()
             .and_then(|v| v.parse().ok()),
         tools_selftest: std::env::var_os("PMA_TOOLS_SELFTEST").is_some(),
+        solo_selftest: std::env::var_os("PMA_SOLO_SELFTEST").is_some(),
         open: std::env::args().nth(1),
     }
 }
@@ -493,6 +496,8 @@ fn main() {
             view::view_set,
             view::view_toggle_plane,
             view::view_set_planes,
+            view::view_set_solo,
+            view::view_set_label,
             view::view_shrunk,
             view::view_save_snapshot,
             view::view_copy_canvas,

@@ -719,6 +719,11 @@ async function main() {
   }
   // キーの持ち主の自己確認（tools_selftest.js）。
   if (info.tools_selftest) await runToolsSelftest({ shell, canvas, viewer }); // 【オニオン】右ドラッグの確認に canvas・viewer
+  if (info.solo_selftest) {
+    // タイムラインのソロのボタンの自己確認（solo_selftest.js）。普段は読み込まない。
+    const { runSoloSelftest } = await import("./solo_selftest.js");
+    await runSoloSelftest();
+  }
 }
 
 installErrorReporting();

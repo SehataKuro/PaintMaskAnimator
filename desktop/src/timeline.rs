@@ -176,6 +176,12 @@ pub struct RowView {
     pub line_plane: bool,
     /// 彩色プレーンを見せる。
     pub paint_plane: bool,
+    /// ソロ（画面だけの設定。Session::timeline_view が入れる）。
+    pub solo: bool,
+    /// ほかのレイヤーのソロのために、画面に出していない。
+    pub soloed_out: bool,
+    /// ラベルの色（0 は無し。Session::timeline_view が入れる）。
+    pub label: u8,
     pub spans: Vec<SpanView>,
     pub gaps: Vec<GapView>,
     /// 「連番の番号を呼び出す」に並べる番号。
@@ -438,6 +444,9 @@ impl TimelineUi {
                     draft: settings.is_draft,
                     line_plane: true,
                     paint_plane: true,
+                    solo: false,
+                    soloed_out: false,
+                    label: 0,
                     spans,
                     gaps,
                     numbers: doc
@@ -1589,11 +1598,15 @@ impl Session {
     pub fn timeline_view(&self) -> TimelineView {
         let mut view = self.timeline.view(self.document(), self.history_state());
         if let Some(doc) = self.document() {
+            let out = self.view.soloed_out(doc);
             for row in &mut view.rows {
                 if let Some(&track) = doc.track_order().get(row.layer) {
                     let planes = self.view.planes_of(track);
                     row.line_plane = planes.line;
                     row.paint_plane = planes.paint;
+                    row.solo = self.view.is_solo(track);
+                    row.soloed_out = out.contains(&track);
+                    row.label = self.view.labels.get(&track).copied().unwrap_or(0);
                 }
             }
         }

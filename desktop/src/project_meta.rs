@@ -102,12 +102,16 @@ pub fn load_into_timeline(session: &mut Session) {
     }
     // 【オニオン：onion.rs】display のオニオンの鍵。
     crate::onion::load(session);
+    // 【キャンバスの見え方：view.rs】レイヤーのラベルの色。
+    crate::view::load_labels(session);
 }
 
 /// 保存の前：タイムラインの状態と版を付帯情報へ書き戻す。
 pub fn store_from_session(session: &mut Session) {
     // 【オニオン：onion.rs】display のオニオンの鍵。
     crate::onion::store(session);
+    // 【キャンバスの見え方：view.rs】レイヤーのラベルの色。
+    crate::view::store_labels(session);
     let (fps, start, end, mode) = (
         session.timeline.fps,
         session.timeline.range_start,
