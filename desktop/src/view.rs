@@ -62,6 +62,9 @@ pub struct ViewState {
     /// 主線プレーン・彩色プレーンを片方でも隠したレイヤー（列の ID）。画面だけで、作品には
     /// 保存しない。
     pub planes: BTreeMap<TrackId, Planes>,
+    /// ソロのレイヤー（列の ID。After Effects のソロ）。1枚でもあれば、ほかのレイヤーを
+    /// 画面に出さない。画面だけで、作品には保存しない。
+    pub solo: std::collections::BTreeSet<TrackId>,
     /// 主線の色（使用色の「実線」。colors.rs の sync が合わせる）。
     pub line_colors: Vec<Rgb>,
 }
@@ -79,6 +82,7 @@ impl Default for ViewState {
             shrink_mode: ShrinkMode::Nearest,
             smooth: false,
             planes: BTreeMap::new(),
+            solo: std::collections::BTreeSet::new(),
             line_colors: Vec::new(),
         }
     }
@@ -131,16 +135,48 @@ impl ViewState {
         }
     }
 
-    /// 編集画面のキャンバスの表示設定（[`Self::display_options`] に主線・彩色プレーンの表示を
-    /// 足す）。書き出し・コピー・画像の保存には使わない。
-    pub fn canvas_options(&self, colors: &DisplayOptions) -> DisplayOptions {
+    /// 編集画面のキャンバスの表示設定（[`Self::display_options`] に主線・彩色プレーンの表示と
+    /// ソロを足す）。書き出し・コピー・画像の保存には使わない。
+    pub fn canvas_options(&self, colors: &DisplayOptions, document: &Document) -> DisplayOptions {
+        let mut layers: Vec<(TrackId, Planes)> =
+            self.planes.iter().map(|(id, p)| (*id, *p)).collect();
+        // ソロでないレイヤーは、両方のプレーンを隠したのと同じ（何も見せない）。
+        for track in self.soloed_out(document) {
+            let hidden = Planes {
+                line: false,
+                paint: false,
+            };
+            match layers.iter_mut().find(|(id, _)| *id == track) {
+                Some(slot) => slot.1 = hidden,
+                None => layers.push((track, hidden)),
+            }
+        }
         DisplayOptions {
             planes: PlaneOptions {
                 line_colors: self.line_colors.clone(),
-                layers: self.planes.iter().map(|(id, p)| (*id, *p)).collect(),
+                layers,
             },
             ..self.display_options(colors)
         }
+    }
+
+    /// ソロのために画面に出さないレイヤー（列の ID）。ソロが無ければ空。
+    pub fn soloed_out(&self, document: &Document) -> Vec<TrackId> {
+        let order = document.track_order();
+        // 消したレイヤーのソロは数えない（残りが全部隠れないように）。
+        if !order.iter().any(|t| self.solo.contains(t)) {
+            return Vec::new();
+        }
+        order
+            .iter()
+            .copied()
+            .filter(|t| !self.solo.contains(t))
+            .collect()
+    }
+
+    /// レイヤー（列）がソロか。
+    pub fn is_solo(&self, track: TrackId) -> bool {
+        self.solo.contains(&track)
     }
 
     /// レイヤー（列）のプレーンの表示。
@@ -214,7 +250,7 @@ pub fn compose_display(
     settings: &crate::tools::Settings,
     rect: Option<Rect>,
 ) -> Result<PremulImage, pma_core::Error> {
-    let options = view.canvas_options(colors);
+    let options = view.canvas_options(colors, document);
     let rgb = settings.background_color;
     let background = if view.checker(rgb) || view.preview.adjusts_pixels() {
         view.background(rgb)
@@ -470,6 +506,48 @@ pub fn set_planes(s: &mut Session, layers: &[usize], plane: &str, on: bool) -> R
     }
 }
 
+/// 何枚かのレイヤーのソロを、まとめて入れる（`on`）か外す。`only` なら、ほかのソロを外して
+/// このレイヤーだけをソロにする（Alt を押しながら）。タイムラインでなぞったときも1回だけ合成する。
+pub fn set_solo(s: &mut Session, layers: &[usize], on: bool, only: bool) -> Result<(), String> {
+    let tracks = layers
+        .iter()
+        .map(|&layer| track_at(s, layer))
+        .collect::<Result<Vec<_>, _>>()?;
+    let before = s.view.solo.clone();
+    if only {
+        s.view.solo.clear();
+    }
+    for track in tracks {
+        if on {
+            s.view.solo.insert(track);
+        } else {
+            s.view.solo.remove(&track);
+        }
+    }
+    if s.view.solo != before {
+        s.redisplay()
+    } else {
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub fn view_set_solo(
+    app: tauri::AppHandle,
+    session: State<Shared>,
+    layers: Vec<usize>,
+    on: bool,
+    only: Option<bool>,
+) -> Result<(), String> {
+    let info = {
+        let mut s = session.lock().unwrap();
+        set_solo(&mut s, &layers, on, only.unwrap_or(false))?;
+        info(&s)
+    };
+    notify(&app, &info);
+    Ok(())
+}
+
 fn track_at(s: &Session, layer: usize) -> Result<TrackId, String> {
     let doc = s
         .project
@@ -560,7 +638,7 @@ pub fn shrunk(s: &mut Session, width: usize, height: usize) -> Result<RgbaImage,
         Some(p) if !onion => {
             let doc = &p.document;
             let (frame, _) = current_index(doc);
-            let options = s.view.canvas_options(&s.colors.display);
+            let options = s.view.canvas_options(&s.colors.display, doc);
             let bg = s.view.background(background);
             let view = s.view.view_options();
             let target = DisplayTarget {
@@ -796,6 +874,55 @@ mod tests {
         assert_eq!(s.display.rgba(), &before[..]);
         assert!(s.view.planes.is_empty());
         assert!(toggle_plane(&mut s, layer, "x").is_err());
+    }
+
+    #[test]
+    fn solo_shows_only_the_soloed_layers_on_the_canvas() {
+        let mut s = Session::empty(8, 8);
+        s.open_document(crate::timeline::sample_document(12, (64, 48)).unwrap())
+            .unwrap();
+        let doc = &s.project.as_ref().unwrap().document;
+        let (frame, layer) = current_index(doc);
+        let count = doc.track_order().len();
+        assert!(count >= 2);
+        let other = (layer + 1) % count;
+        // 今のレイヤーだけを見せた合成（ほかの列を作品の目で隠したもの）と同じになる。
+        let mut only = doc.clone();
+        let hide: Vec<usize> = (0..count).filter(|&l| l != layer).collect();
+        only.set_track_properties(
+            &hide,
+            &[pma_core::document::commands::TrackProperty::Visible(false)],
+            false,
+        )
+        .unwrap();
+        let expected = compose_display(
+            &only,
+            frame,
+            &s.colors.display,
+            &mut s.view.clone(),
+            &s.tools.settings,
+            None,
+        )
+        .unwrap();
+        s.redisplay().unwrap();
+        let before = s.display.rgba().to_vec();
+        set_solo(&mut s, &[layer], true, false).unwrap();
+        assert_eq!(s.display.rgba(), &expected.to_straight_bytes()[..]);
+        let rows = s.timeline_view().rows;
+        for row in &rows {
+            assert_eq!(row.solo, row.layer == layer);
+            assert_eq!(row.soloed_out, row.layer != layer);
+        }
+        // 書き出しの設定には入らない。
+        assert!(s.colors.display.planes.layers.is_empty());
+        // Alt：ほかのソロを外して、そのレイヤーだけ。
+        set_solo(&mut s, &[other], true, true).unwrap();
+        assert_eq!(s.view.solo.len(), 1);
+        assert!(s.view.is_solo(doc_track(&s, other)));
+        // 外すと元の見え方。
+        set_solo(&mut s, &[other], false, false).unwrap();
+        assert!(s.view.solo.is_empty());
+        assert_eq!(s.display.rgba(), &before[..]);
     }
 
     fn doc_track(s: &Session, layer: usize) -> TrackId {

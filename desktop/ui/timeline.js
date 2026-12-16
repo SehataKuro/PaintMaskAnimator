@@ -918,8 +918,21 @@ export function createTimelinePanel({ invoke }) {
           ctx.stroke();
         }
       }
+      // ソロ（After Effects のソロ。画面だけ）。ソロは塗った丸、ソロでないときは輪だけ。
+      {
+        const box = soloBox();
+        const r = 5;
+        const cx = (box.x0 + box.x1) / 2;
+        ctx.beginPath();
+        ctx.arc(cx, mid, r, 0, Math.PI * 2);
+        ctx.fillStyle = layer.solo ? C.accent : "transparent";
+        ctx.fill();
+        ctx.strokeStyle = layer.solo ? C.accent : C.muted;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
       // 名前と下書きのバッジ。
-      let right = planeBoxes()[0].x0 - 4;
+      let right = soloBox().x0 - 4;
       if (layer.draft) {
         ctx.font = `600 10px ${FONT}`;
         const label = `✎ ${tr("下書き")}`;
@@ -937,7 +950,8 @@ export function createTimelinePanel({ invoke }) {
         right -= bw + 4;
       }
       ctx.font = `${layer.draft ? "italic " : ""}13px ${FONT}`;
-      ctx.fillStyle = layer.visible ? C.text : C.muted;
+      // 隠れている（目を閉じた・ほかのソロで出していない）レイヤーの名前は薄く。
+      ctx.fillStyle = layer.visible && !layer.soloed_out ? C.text : C.muted;
       ctx.textAlign = "left";
       ctx.fillText(elide(layer.name, right - MARKER_WIDTH), MARKER_WIDTH, mid + 0.5);
       ctx.fillStyle = C.border;
@@ -949,6 +963,17 @@ export function createTimelinePanel({ invoke }) {
       ctx.fillRect(0, y - 1, LAYER_WIDTH, 2);
     }
   }
+
+  // 「主」の左のソロのボタンの位置。
+  function soloBox() {
+    const size = 16;
+    const x1 = planeBoxes()[0].x0 - 3;
+    return { x0: x1 - size, x1 };
+  }
+  const onSolo = (h) => {
+    const box = soloBox();
+    return h.x >= box.x0 && h.x <= box.x1;
+  };
 
   // 行の右端の「主」「彩」（主線プレーン・彩色プレーン）の位置。
   function planeBoxes() {
@@ -1242,7 +1267,7 @@ export function createTimelinePanel({ invoke }) {
   scroll.addEventListener("dblclick", (e) => {
     const h = hit(e.clientX, e.clientY);
     // 「主」「彩」のボタンは何度押しても名前の変更にしない（押すたびに切り替えるだけ）。
-    const onPlane = planeBoxes().some((b) => h.x >= b.x0 - 2 && h.x <= b.x1 + 2);
+    const onPlane = planeBoxes().some((b) => h.x >= b.x0 - 2 && h.x <= b.x1 + 2) || onSolo(h);
     if (h.area === "layers" && h.x > MARKER_WIDTH && h.row >= 0 && !onPlane) {
       startRename(h.row);
     } else if (h.area === "cells" && h.row >= 0) {
@@ -1262,7 +1287,9 @@ export function createTimelinePanel({ invoke }) {
     }
     scroll.style.cursor = cursor;
     const plane = h.area === "layers" && h.row >= 0 ? planeBoxes().find((b) => h.x >= b.x0 && h.x <= b.x1) : null;
-    const tip = plane
+    const tip = h.area === "layers" && h.row >= 0 && onSolo(h)
+      ? tr("ソロ：ソロにしたレイヤーだけを画面に出します（画面だけ。書き出しには影響しません）。上下になぞると一括、Alt を押しながらでこのレイヤーだけをソロに。")
+      : plane
       ? tr("{name}の表示を切り替えます（画面だけ。書き出しは重ねた1枚のまま。上下になぞると一括）。主線は使用色で「実線として登録」した色、彩色はそれ以外の色で、主線の下は両側の塗りで埋めて見せます。", { name: plane.tip })
       : h.area === "cells" ? tooltip(h) : h.area === "layers" ? tr("左端の＞でサムネイルを開閉、目のアイコンで表示／非表示を切替（上下になぞると一括）、ダブルクリックでレイヤー名を変更。") : "";
     if (scroll.title !== tip) scroll.title = tip;
@@ -1345,6 +1372,19 @@ export function createTimelinePanel({ invoke }) {
       sweepBegin(h.row, "visible");
       return;
     }
+    if (onSolo(h) && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+      if (e.altKey) {
+        // このレイヤーだけをソロに（もうそれだけがソロなら外す）。
+        const row = view.rows[h.row];
+        const only = !(row.solo && view.rows.filter((r) => r.solo).length === 1);
+        invoke("view_set_solo", { layers: [layer], on: only, only })
+          .then(() => call("timeline_view"))
+          .catch((err) => showStatus(String(err), true));
+        return;
+      }
+      sweepBegin(h.row, "solo");
+      return;
+    }
     const box = planeBoxes().find((b) => h.x >= b.x0 && h.x <= b.x1);
     if (box && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
       sweepBegin(h.row, box.plane);
@@ -1366,10 +1406,11 @@ export function createTimelinePanel({ invoke }) {
   // 押した行で値を決め（見えていれば隠す、隠れていれば見せる）、上下になぞった行をすべてその値に
   // する。戻っても反転しない。見た目はすぐ変え、Rust へは前の 1 回が返ってから、溜まった行を
   // まとめて送る（1 行ごとに合成し直すと重い。使用色のなぞりと同じ。#197）。
-  const SWEEP_FIELD = { visible: "visible", line: "line_plane", paint: "paint_plane" };
+  const SWEEP_FIELD = { visible: "visible", line: "line_plane", paint: "paint_plane", solo: "solo" };
   const sweepShown = new Map(); // `${what}:${layer}` → まだ Rust へ送り終えていない値
   let sweepQueue = Promise.resolve();
-  const shownOf = (row, what) => (what === "visible" ? row.visible : row[SWEEP_FIELD[what]] !== false);
+  const shownOf = (row, what) =>
+    what === "visible" ? row.visible : what === "solo" ? !!row.solo : row[SWEEP_FIELD[what]] !== false;
   /// 届いた表示に、まだ送り終えていない分を重ねる（送る前の値へ一瞬戻って見えないように）。
   function overlaySweep(v) {
     if (!sweepShown.size || !v?.rows) return;
@@ -1424,6 +1465,9 @@ export function createTimelinePanel({ invoke }) {
           const result = await invoke("timeline_edit", { edit: { op: "set_visible_layers", layers, visible: d.state } });
           if (result.message) showStatus(result.message, result.error);
           next = [result.view, !result.error];
+        } else if (d.what === "solo") {
+          await invoke("view_set_solo", { layers, on: d.state });
+          next = [await invoke("timeline_view"), false];
         } else {
           await invoke("view_set_planes", { layers, plane: d.what, on: d.state });
           next = [await invoke("timeline_view"), false];
