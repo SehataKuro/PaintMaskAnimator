@@ -415,6 +415,7 @@ fn setup_shell(app: &tauri::App, sample: bool) -> Result<(), Box<dyn std::error:
     app.manage(autosave::Autosave::new(dir.join("autosave.pmap")));
     app.manage(timesheet_paper::PaperCache::default());
     app.manage(SentCanvas::default());
+    timeline::start_prefetch(app.handle().clone());
     let handle = app.handle().clone();
     autosave::start(app.handle().clone(), move || {
         let shell = handle.state::<shell::ShellShared>();

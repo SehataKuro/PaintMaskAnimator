@@ -241,3 +241,82 @@ fn tinted_onion_colors_by_luminance() {
     .unwrap();
     assert_eq!(small.pixels(), &[0; 8]);
 }
+
+#[test]
+fn banded_tinted_onion_matches_the_whole_image() {
+    // 半透明や色の混ざった絵を2枚重ねる（帯の数より高い絵）。
+    let (w, h) = (37, 41);
+    let image = |seed: usize| {
+        let bytes: Vec<u8> = (0..w * h)
+            .flat_map(|i| {
+                let v = i * 7 + seed * 13;
+                [
+                    (v % 251) as u8,
+                    (v * 3 % 253) as u8,
+                    (v * 5 % 255) as u8,
+                    (v * 11 % 256) as u8,
+                ]
+            })
+            .collect();
+        RgbaImage::from_rgba(w, h, &bytes).unwrap()
+    };
+    let cell = |image: usize| json!({"image": image, "initial_image": null, "cell_name": null});
+    let value = json!({
+        "width": w, "height": h, "current_frame": 0, "active_layer": 1,
+        "tracks": [
+            {"settings": settings("A", 1.0), "hints": [], "cells": [[1, cell(0)]]},
+            {"settings": settings("B", 0.6), "hints": [], "cells": [[1, cell(1)]]},
+        ],
+        "frames": [{"duration": 1, "positions": [position(Some(1)), position(Some(1))]}],
+    });
+    let doc = Document::from_graph(&value, &[image(1), image(2)]).unwrap();
+    let sources = layers::Sources::new(&doc).unwrap();
+    let options = DisplayOptions::default();
+    let selected = [(7u8, 21u8, 35u8)];
+    for (color_enabled, selected, all_layers) in [
+        (true, None, true),
+        (false, None, false),
+        (true, Some(&selected[..]), true),
+    ] {
+        let args = (
+            &doc,
+            &sources,
+            0,
+            &options,
+            (200, 40, 90),
+            color_enabled,
+            selected,
+            all_layers,
+        );
+        let banded = onion::tinted_banded(
+            args.0,
+            args.1,
+            args.2,
+            args.3,
+            args.4,
+            args.5,
+            args.6,
+            args.7,
+            Some((w, h)),
+        )
+        .unwrap()
+        .expect("帯に分けて作れる");
+        let whole = onion::tinted_whole(
+            args.0,
+            args.1,
+            args.2,
+            args.3,
+            args.4,
+            args.5,
+            args.6,
+            args.7,
+            Some((w, h)),
+        )
+        .unwrap();
+        assert_eq!(
+            banded.pixels(),
+            whole.pixels(),
+            "{color_enabled} {all_layers}"
+        );
+    }
+}

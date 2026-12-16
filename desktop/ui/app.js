@@ -626,7 +626,13 @@ async function runPlaybackSelftest(count, onion = false) {
     await invoke("quit", { code: 1 });
     return;
   }
-  if (onion) await invoke("timeline_set_options", { onion: true });
+  // オニオンを付けてから少し待つ（止まっているあいだの先読みの分。ふだんはオニオンを付けて
+  // しばらくしてから再生する）。
+  const onionWait = 1000;
+  if (onion) {
+    await invoke("timeline_set_options", { onion: true });
+    await wait(onionWait);
+  }
   const shown = [];
   onCanvasShown = (frame) => shown.push({ t: performance.now(), frame });
   reloadTimes.length = 0;
@@ -660,7 +666,7 @@ async function runPlaybackSelftest(count, onion = false) {
   const ok = shown.length >= count && rate(steady) >= fps * 0.9;
   await invoke("report", {
     line: `再生の自己確認：${ok ? "成功" : "失敗"}（${summary.width}×${summary.height}、${n} コマ、${fps}fps）\n` +
-      `  オニオンスキン：${onion ? "あり" : "なし"}\n` +
+      `  オニオンスキン：${onion ? `あり（付けて ${onionWait}ms 後に再生）` : "なし"}\n` +
       `  再生：${shown.length} コマを表示、全体 ${rate(shown).toFixed(1)}fps、後半 ${rate(steady).toFixed(1)}fps、飛ばしたコマ ${skipped}\n` +
       `  読み直し1回：中央値 ${median(playTimes).toFixed(2)}ms、最大 ${Math.max(0, ...playTimes).toFixed(2)}ms\n` +
       `  最速（コマを変えて全体を読む）：${max.toFixed(1)}fps`,

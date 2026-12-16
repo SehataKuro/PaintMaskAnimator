@@ -349,6 +349,127 @@ fn tinted_with(
     all_layers: bool,
     target_size: Option<(usize, usize)>,
 ) -> Result<PremulImage, Error> {
+    if let Some(image) = tinted_banded(
+        document,
+        sources,
+        frame,
+        options,
+        color,
+        color_enabled,
+        selected,
+        all_layers,
+        target_size,
+    )? {
+        return Ok(image);
+    }
+    tinted_whole(
+        document,
+        sources,
+        frame,
+        options,
+        color,
+        color_enabled,
+        selected,
+        all_layers,
+        target_size,
+    )
+}
+
+/// [`tinted_whole`] を横の帯に分けて並べて作る。重ねる・色を付けるのはどれも画素ごとの
+/// 計算なので、同じ画素になる。画面用の大きさが文書と同じで、どの絵も文書と同じ大きさの
+/// ときだけ（ほかは None を返し、`tinted_whole` で作る）。
+#[allow(clippy::too_many_arguments)]
+pub(super) fn tinted_banded(
+    document: &Document,
+    sources: &Sources,
+    frame: usize,
+    options: &DisplayOptions,
+    color: Rgb,
+    color_enabled: bool,
+    selected: Option<&[Rgb]>,
+    all_layers: bool,
+    target_size: Option<(usize, usize)>,
+) -> Result<Option<PremulImage>, Error> {
+    let (width, height) = document.size();
+    if target_size != Some((width, height)) || width == 0 || height == 0 {
+        return Ok(None);
+    }
+    let active = active_layer(document, options);
+    let mut layers = Vec::new();
+    for layer in 0..sources.layer_count() {
+        if !all_layers && layer != active {
+            continue;
+        }
+        let Some(source) = sources.layer(document, frame, layer) else {
+            continue;
+        };
+        let opacity = source.settings.opacity;
+        if !source.settings.visible || opacity <= 0.0 {
+            continue;
+        }
+        if let Some(image) = source.image {
+            if (image.width(), image.height()) != (width, height) {
+                return Ok(None);
+            }
+            layers.push((source, image, opacity.clamp(0.0, 1.0)));
+        }
+    }
+    let selected: Option<rustc_hash::FxHashSet<Rgb>> =
+        selected.map(|values| values.iter().copied().collect());
+    let bands = (crate::par::width() * 4).clamp(1, height);
+    let rows = height.div_ceil(bands);
+    let parts = crate::par::map_range(0..height.div_ceil(rows), |band| {
+        let top = band * rows;
+        let count = rows.min(height - top);
+        let rect = crate::image::Rect {
+            x: 0,
+            y: top,
+            width,
+            height: count,
+        };
+        let mut part = PremulImage::transparent(width, count)?;
+        for (source, image, opacity) in &layers {
+            let pixels = display_pixels(source, image, rect, source.layer == active, options)?;
+            part.draw(&pixels, 0, 0, *opacity);
+        }
+        let mut pixels = part.into_pixels();
+        tint_premultiplied(&mut pixels, color, color_enabled, selected.as_ref());
+        Ok::<_, Error>(pixels)
+    });
+    let mut pixels = Vec::with_capacity(width * height * 4);
+    for part in parts {
+        pixels.extend_from_slice(&part?);
+    }
+    PremulImage::from_premultiplied(width, height, pixels).map(Some)
+}
+
+/// 乗算済みの画素をストレートへ戻して色を付け、乗算済みへ戻す（`tint_onion_of` と同じ計算）。
+fn tint_premultiplied(
+    pixels: &mut [u8],
+    color: Rgb,
+    color_enabled: bool,
+    selected: Option<&rustc_hash::FxHashSet<Rgb>>,
+) {
+    for pixel in pixels.chunks_exact_mut(4) {
+        let mut straight = unpremultiply([pixel[0], pixel[1], pixel[2], pixel[3]]);
+        tint_onion_pixel(&mut straight, color, color_enabled, selected);
+        pixel.copy_from_slice(&premultiply(straight));
+    }
+}
+
+/// 色を付けたオニオンを1枚の絵のまま作る（`_tinted_onion_image`）。
+#[allow(clippy::too_many_arguments)]
+pub(super) fn tinted_whole(
+    document: &Document,
+    sources: &Sources,
+    frame: usize,
+    options: &DisplayOptions,
+    color: Rgb,
+    color_enabled: bool,
+    selected: Option<&[Rgb]>,
+    all_layers: bool,
+    target_size: Option<(usize, usize)>,
+) -> Result<PremulImage, Error> {
     let active = active_layer(document, options);
     let (width, height) = document.size();
     let image = match target_size {
@@ -404,11 +525,7 @@ fn tinted_with(
     let (width, height) = (image.width(), image.height());
     let mut pixels = image.into_pixels();
     crate::par::for_each_chunk_mut(&mut pixels, 4 * 16384, |chunk| {
-        for pixel in chunk.chunks_exact_mut(4) {
-            let mut straight = unpremultiply([pixel[0], pixel[1], pixel[2], pixel[3]]);
-            tint_onion_pixel(&mut straight, color, color_enabled, selected.as_ref());
-            pixel.copy_from_slice(&premultiply(straight));
-        }
+        tint_premultiplied(chunk, color, color_enabled, selected.as_ref());
     });
     PremulImage::from_premultiplied(width, height, pixels)
 }

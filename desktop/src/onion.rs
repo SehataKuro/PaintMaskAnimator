@@ -20,6 +20,7 @@ use pma_core::compose::onion::{
 };
 use pma_core::compose::painter::{Device, RectF, Transform};
 use pma_core::compose::{DisplayOptions, PremulImage};
+use pma_core::document::model::Document;
 use pma_core::image::Rect;
 use pma_core::project::json::Json;
 use pma_core::tools::onion::{
@@ -66,7 +67,7 @@ struct CacheKey {
 
 /// 色を付けた1コマの絵の鍵（`tinted_onion_image` の引数と、絵の版）。
 #[derive(Clone, Debug, PartialEq)]
-struct TintKey {
+pub struct TintKey {
     frame: usize,
     layer: usize,
     revision: (u64, u64),
@@ -357,14 +358,7 @@ fn onion_layer(s: &mut Session, stale_ok: bool) -> Result<Option<PremulImage>, S
     };
     let doc = &p.document;
     let (frame, layer) = current_index(doc);
-    let mut settings = s.tools.onion.settings.clone();
-    settings.selected_colors = s
-        .tools
-        .paint
-        .used_selection
-        .iter()
-        .map(|c| (c[0], c[1], c[2]))
-        .collect();
+    let settings = effective_settings(s);
     let key = CacheKey {
         frame,
         layer,
@@ -388,21 +382,8 @@ fn onion_layer(s: &mut Session, stale_ok: bool) -> Result<Option<PremulImage>, S
     let (w, h) = doc.size();
     let bytes = w * h * 4;
     let draws = onion_draws(doc, frame, &options, &settings).map_err(err)?;
-    let selected = settings
-        .selected_colors_only
-        .then_some(settings.selected_colors.as_slice());
     let tint_key = |frame: usize, direction: i32| {
-        let side = settings.side(direction);
-        TintKey {
-            frame,
-            layer,
-            revision: key.revision,
-            color: side.color,
-            color_enabled: side.color_enabled,
-            selected: selected.map(<[_]>::to_vec),
-            all_layers: settings.all_layers,
-            target: onion_target_size((w, h), (w, h), side, settings.tu_tb_scale),
-        }
+        tint_key(&settings, layer, key.revision, (w, h), frame, direction)
     };
     // 控えに無い前後のコマの絵を、まとめて（並べて）作る。
     let missing: Vec<TintKey> = draws
@@ -410,26 +391,13 @@ fn onion_layer(s: &mut Session, stale_ok: bool) -> Result<Option<PremulImage>, S
         .map(|draw| tint_key(draw.frame, draw.direction))
         .filter(|k| !s.tools.onion.tints.iter().any(|(t, _)| t == k))
         .collect();
-    let made = pma_core::par::try_map(&missing, |k| {
-        tinted_onion_image(
-            doc,
-            k.frame,
-            &options,
-            k.color,
-            k.color_enabled,
-            k.selected.as_deref(),
-            k.all_layers,
-            Some(k.target),
-        )
-    })
-    .map_err(err)?;
-    let capacity = cache_capacity(bytes);
-    for (k, image) in missing.into_iter().zip(made) {
-        let revision = key.revision;
-        remember(&mut s.tools.onion.tints, k, image, capacity, |t| {
-            t.revision == revision
-        });
-    }
+    let made = pma_core::par::try_map(&missing, |k| make_tint(doc, k)).map_err(err)?;
+    store_tints(
+        &mut s.tools.onion,
+        cache_capacity(bytes),
+        key.revision,
+        missing.into_iter().zip(made).collect(),
+    );
     let mut image = PremulImage::transparent(w, h).map_err(err)?;
     let mut drew = false;
     let base = Transform::identity();
@@ -476,6 +444,158 @@ fn onion_layer(s: &mut Session, stale_ok: bool) -> Result<Option<PremulImage>, S
         |k| k.revision == revision,
     );
     Ok(out)
+}
+
+/// 選んだ使用色を入れたオニオンの設定。
+fn effective_settings(s: &Session) -> OnionSettings {
+    let mut settings = s.tools.onion.settings.clone();
+    settings.selected_colors = s
+        .tools
+        .paint
+        .used_selection
+        .iter()
+        .map(|c| (c[0], c[1], c[2]))
+        .collect();
+    settings
+}
+
+/// コマ `frame` を `direction` 側のオニオンとして色を付けた絵の鍵。
+fn tint_key(
+    settings: &OnionSettings,
+    layer: usize,
+    revision: (u64, u64),
+    size: (usize, usize),
+    frame: usize,
+    direction: i32,
+) -> TintKey {
+    let side = settings.side(direction);
+    TintKey {
+        frame,
+        layer,
+        revision,
+        color: side.color,
+        color_enabled: side.color_enabled,
+        selected: settings
+            .selected_colors_only
+            .then(|| settings.selected_colors.clone()),
+        all_layers: settings.all_layers,
+        target: onion_target_size(size, size, side, settings.tu_tb_scale),
+    }
+}
+
+fn make_tint(doc: &Document, k: &TintKey) -> Result<PremulImage, pma_core::Error> {
+    tinted_onion_image(
+        doc,
+        k.frame,
+        &DisplayOptions::default(),
+        k.color,
+        k.color_enabled,
+        k.selected.as_deref(),
+        k.all_layers,
+        Some(k.target),
+    )
+}
+
+/// 色を付けた絵を控えへ入れる（版が `revision` でないものは捨てる）。
+fn store_tints(
+    ui: &mut OnionUi,
+    capacity: usize,
+    revision: (u64, u64),
+    items: Vec<(TintKey, PremulImage)>,
+) {
+    for (k, image) in items {
+        if ui.tints.iter().any(|(t, _)| *t == k) {
+            continue;
+        }
+        remember(&mut ui.tints, k, image, capacity, |t| {
+            t.revision == revision
+        });
+    }
+}
+
+/// 先読みで、色を付けた前後の絵を作るための材料（ロックの外で作る）。
+pub struct Prefetch {
+    settings: OnionSettings,
+    layer: usize,
+    revision: (u64, u64),
+    have: Vec<TintKey>,
+}
+
+/// 色を付けた絵を何コマ先まで控えておけるか（控えの半分まで）。
+pub fn lookahead(size: (usize, usize)) -> usize {
+    cache_capacity(size.0 * size.1 * 4) / 2
+}
+
+/// 先読みの材料。オニオンを出していなければ None。
+pub fn prefetch_plan(s: &Session) -> Option<Prefetch> {
+    if !s.timeline.onion {
+        return None;
+    }
+    let doc = &s.project.as_ref()?.document;
+    let (_, layer) = current_index(doc);
+    Some(Prefetch {
+        settings: effective_settings(s),
+        layer,
+        revision: s.content_revision(),
+        have: s.tools.onion.tints.iter().map(|(k, _)| k.clone()).collect(),
+    })
+}
+
+/// コマ `frame` を出すときに要る、まだ無い色付きの絵の鍵。
+pub fn prefetch_missing(doc: &Document, frame: usize, p: &Prefetch) -> Vec<TintKey> {
+    let Ok(draws) = onion_draws(doc, frame, &DisplayOptions::default(), &p.settings) else {
+        return Vec::new();
+    };
+    draws
+        .iter()
+        .map(|d| {
+            tint_key(
+                &p.settings,
+                p.layer,
+                p.revision,
+                doc.size(),
+                d.frame,
+                d.direction,
+            )
+        })
+        .filter(|k| !p.have.contains(k))
+        .collect()
+}
+
+/// 先読みした色付きの絵（ロックの外で作ったもの）。
+pub struct Prefetched {
+    revision: (u64, u64),
+    items: Vec<(TintKey, PremulImage)>,
+}
+
+/// `keys` の絵を作る（ロックの外で）。
+pub fn prefetch_run(doc: &Document, p: &Prefetch, keys: Vec<TintKey>) -> Prefetched {
+    let made = pma_core::par::map(&keys, |k| make_tint(doc, k).ok());
+    Prefetched {
+        revision: p.revision,
+        items: keys
+            .into_iter()
+            .zip(made)
+            .filter_map(|(k, image)| Some((k, image?)))
+            .collect(),
+    }
+}
+
+/// 先読みした絵を控えへ入れる。
+pub fn prefetch_store(s: &mut Session, done: Prefetched) {
+    // 作っているあいだに絵が変わったら、作ったものは古いので捨てる。
+    if s.content_revision() != done.revision {
+        return;
+    }
+    let Some((w, h)) = s.project.as_ref().map(|p| p.document.size()) else {
+        return;
+    };
+    store_tints(
+        &mut s.tools.onion,
+        cache_capacity(w * h * 4),
+        done.revision,
+        done.items,
+    );
 }
 
 /// 変形の無いオニオン（ずらし・回転・拡大なしで、キャンバスと同じ大きさ）か。
@@ -968,6 +1088,48 @@ mod tests {
             0.4,
         );
         assert_eq!(plain.pixels(), drawn.pixels());
+    }
+
+    #[test]
+    fn prefetch_prepares_the_upcoming_frames() {
+        let mut s = sample();
+        set(
+            &mut s,
+            &serde_json::json!({"previous": {"count": 2}, "next": {"count": 2}}),
+        )
+        .unwrap();
+        s.timeline.onion = true;
+        s.timeline_start_playback().unwrap();
+        let mut jobs = 0;
+        loop {
+            let frames = s.playback_upcoming(s.prefetch_lookahead());
+            let Some(plan) = s.prefetch_plan(&frames) else {
+                break;
+            };
+            let done = plan.run();
+            s.prefetch_store(done);
+            jobs += 1;
+            assert!(jobs < 100, "先読みが終わらない");
+        }
+        assert!(jobs > 0);
+        // 先読みしたコマへ移っても、合成も色付きの絵も作り直さない。
+        let tints = s.tools.onion.tints.len();
+        let frames = s.playback_upcoming(12);
+        let composed = s.cached_frames();
+        for frame in frames {
+            s.set_frame(frame).unwrap();
+        }
+        assert_eq!(s.tools.onion.tints.len(), tints);
+        assert_eq!(s.cached_frames(), composed);
+        // 絵が変わったら、作ったものは古いので入れない。
+        s.timeline_stop_playback();
+        s.timeline_start_playback().unwrap();
+        s.tools.onion.tints.clear();
+        let frames = s.playback_upcoming(s.prefetch_lookahead());
+        let plan = s.prefetch_plan(&frames).unwrap();
+        s.touch_pixels();
+        s.prefetch_store(plan.run());
+        assert!(s.tools.onion.tints.is_empty());
     }
 
     #[test]
