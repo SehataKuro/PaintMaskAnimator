@@ -149,6 +149,8 @@ struct FrameCache {
     /// 各レイヤーの絵の世代（絵が無ければ None）の並びで引く。
     by_key: HashMap<Vec<Option<u64>>, RgbaImage>,
     bytes: usize,
+    /// 捨てるたびに増える番号（先読みで作ったものが古くないかを確かめる）。
+    epoch: u64,
 }
 
 /// 控えの上限（1920×1080 で 64 枚ほど）。超えたら控えを捨てて数え直す。
@@ -156,9 +158,10 @@ const CACHE_BYTES: usize = 512 * 1024 * 1024;
 
 impl FrameCache {
     fn clear(&mut self) {
-        if !self.by_frame.is_empty() || !self.by_key.is_empty() {
-            *self = Self::default();
-        }
+        *self = Self {
+            epoch: self.epoch + 1,
+            ..Self::default()
+        };
     }
 
     fn insert(&mut self, frame: usize, key: Vec<Option<u64>>, image: RgbaImage) {
@@ -696,33 +699,16 @@ impl Session {
         // 同じ絵の重なり（保持のコマなど）は、合成し直さない。
         // 【キャンバスの見え方：view.rs】初期状態を見せるときは初期画像も見るので、重なりで引かない。
         let shared = !self.view.show_initial_state;
-        let key: Vec<Option<u64>> = compose::frame_layers(doc, frame)
-            .map_err(crate::i18n::err)?
-            .iter()
-            .map(|layer| {
-                layer
-                    .as_ref()
-                    .and_then(|l| l.image)
-                    .map(RgbaImage::generation)
-            })
-            .collect();
+        let key = frame_key(doc, frame)?;
         let image = match self.cache.by_key.get(&key).filter(|_| shared) {
             Some(image) => image.clone(),
-            None => {
-                // 使用色パネル（colors.rs）の表示の絞り込み・置換プレビューと背景の表示色。
-                // 【キャンバスの見え方：view.rs】シルエット・表示プレビュー・初期状態・市松模様。
-                let image = crate::view::compose_display(
-                    doc,
-                    frame,
-                    &self.colors.display,
-                    &mut self.view,
-                    &self.tools.settings,
-                    None,
-                )
-                .map_err(crate::i18n::err)?;
-                let (w, h) = (image.width(), image.height());
-                RgbaImage::from_rgba(w, h, &image.to_straight_bytes()).map_err(crate::i18n::err)?
-            }
+            None => compose_frame(
+                doc,
+                frame,
+                &self.colors.display,
+                &mut self.view,
+                &self.tools.settings,
+            )?,
         };
         self.cache.insert(frame, key, image.clone());
         self.display = image;
@@ -1107,6 +1093,206 @@ pub fn union(a: Option<Rect>, b: Rect) -> Rect {
 
 /// 範囲と画素を、画面へ渡す1つのバイト列にする：先頭に x・y・幅・高さ（u32、リトル
 /// エンディアン）、続けてストレート RGBA の画素。
+/// `previous` から `now` へ変わった画素を囲む範囲（同じなら None、大きさが違えば全体）。
+pub fn changed_rect(previous: &RgbaImage, now: &RgbaImage) -> Option<Rect> {
+    let (w, h) = (now.width(), now.height());
+    let full = Rect {
+        x: 0,
+        y: 0,
+        width: w,
+        height: h,
+    };
+    if (previous.width(), previous.height()) != (w, h) {
+        return (w > 0 && h > 0).then_some(full);
+    }
+    let stride = w * 4;
+    let (a, b) = (previous.rgba(), now.rgba());
+    let row = |y: usize| (&a[y * stride..][..stride], &b[y * stride..][..stride]);
+    let top = (0..h).find(|&y| {
+        let (p, n) = row(y);
+        p != n
+    })?;
+    let bottom = (top..h)
+        .rev()
+        .find(|&y| {
+            let (p, n) = row(y);
+            p != n
+        })
+        .unwrap_or(top);
+    let (mut left, mut right) = (w, 0);
+    for y in top..=bottom {
+        let (p, n) = row(y);
+        if p == n {
+            continue;
+        }
+        let differs = |x: &usize| p[x * 4..x * 4 + 4] != n[x * 4..x * 4 + 4];
+        if let Some(x) = (0..left).find(differs) {
+            left = x;
+        }
+        if let Some(x) = (right..w).rev().find(differs) {
+            right = right.max(x);
+        }
+    }
+    Some(Rect {
+        x: left,
+        y: top,
+        width: right + 1 - left,
+        height: bottom + 1 - top,
+    })
+}
+
+/// コマ `frame` の各レイヤーの絵の世代（絵が無ければ None）。同じ絵の重なりを見分ける鍵。
+fn frame_key(doc: &Document, frame: usize) -> Result<Vec<Option<u64>>, String> {
+    Ok(compose::frame_layers(doc, frame)
+        .map_err(crate::i18n::err)?
+        .iter()
+        .map(|layer| {
+            layer
+                .as_ref()
+                .and_then(|l| l.image)
+                .map(RgbaImage::generation)
+        })
+        .collect())
+}
+
+/// コマ `frame` の表示を合成する。
+/// 使用色パネル（colors.rs）の表示の絞り込み・置換プレビューと背景の表示色。
+/// 【キャンバスの見え方：view.rs】シルエット・表示プレビュー・初期状態・市松模様。
+fn compose_frame(
+    doc: &Document,
+    frame: usize,
+    colors: &pma_core::compose::DisplayOptions,
+    view: &mut crate::view::ViewState,
+    settings: &crate::tools::Settings,
+) -> Result<RgbaImage, String> {
+    let image = crate::view::compose_display(doc, frame, colors, view, settings, None)
+        .map_err(crate::i18n::err)?;
+    let (w, h) = (image.width(), image.height());
+    RgbaImage::from_rgba(w, h, &image.to_straight_bytes()).map_err(crate::i18n::err)
+}
+
+/// 再生中の先読み：これから出すコマの表示と、オニオンの色付きの絵を先に作っておく。
+/// 材料（作品の写し）をロックの中で取り、ロックの外で作り、ロックの中で控えへ入れる。
+pub struct Prefetch {
+    epoch: u64,
+    revision: (u64, u64),
+    document: Document,
+    colors: pma_core::compose::DisplayOptions,
+    view: crate::view::ViewState,
+    settings: crate::tools::Settings,
+    /// 合成するコマと、その鍵。
+    compose: Option<(usize, Vec<Option<u64>>)>,
+    onion: Option<(crate::onion::Prefetch, Vec<crate::onion::TintKey>)>,
+}
+
+/// 先読みで作ったもの。
+pub struct Prefetched {
+    epoch: u64,
+    revision: (u64, u64),
+    composed: Option<(usize, Vec<Option<u64>>, RgbaImage)>,
+    onion: Option<crate::onion::Prefetched>,
+}
+
+impl Prefetch {
+    /// ロックの外で作る。
+    pub fn run(mut self) -> Prefetched {
+        let composed = self.compose.take().and_then(|(frame, key)| {
+            let image = compose_frame(
+                &self.document,
+                frame,
+                &self.colors,
+                &mut self.view,
+                &self.settings,
+            )
+            .ok()?;
+            Some((frame, key, image))
+        });
+        let onion = self
+            .onion
+            .take()
+            .map(|(plan, keys)| crate::onion::prefetch_run(&self.document, &plan, keys));
+        Prefetched {
+            epoch: self.epoch,
+            revision: self.revision,
+            composed,
+            onion,
+        }
+    }
+}
+
+impl Session {
+    /// 先読みをするか：作品を開いていて、線を描いていないとき。
+    pub fn wants_prefetch(&self) -> bool {
+        self.project.is_some() && self.active.is_none()
+    }
+
+    /// 先読みで何コマ先まで控えておけるか（表示とオニオンの控えの半分まで）。
+    pub fn prefetch_lookahead(&self) -> usize {
+        let Some((w, h)) = self.project.as_ref().map(|p| p.document.size()) else {
+            return 0;
+        };
+        let bytes = (w * h * 4).max(1);
+        let mut frames = CACHE_BYTES / bytes / 2;
+        if self.timeline.onion {
+            frames = frames.min(crate::onion::lookahead((w, h)));
+        }
+        frames.max(1)
+    }
+
+    /// `frames`（出す順）のうち、まだ用意の無い最初のコマの先読みの材料。
+    /// 全部そろっていれば None。同じ絵の重なりで足りるコマは、ここで控えへ入れる。
+    pub fn prefetch_plan(&mut self, frames: &[usize]) -> Option<Prefetch> {
+        let doc = &self.project.as_ref()?.document;
+        let shared = !self.view.show_initial_state;
+        let mut onion = crate::onion::prefetch_plan(self);
+        for &frame in frames {
+            let mut compose = None;
+            if !self.cache.by_frame.contains_key(&frame) {
+                let key = frame_key(doc, frame).ok()?;
+                match self.cache.by_key.get(&key).filter(|_| shared) {
+                    Some(image) => {
+                        let image = image.clone();
+                        self.cache.by_frame.insert(frame, image);
+                    }
+                    None => compose = Some((frame, key)),
+                }
+            }
+            let missing = onion
+                .as_ref()
+                .map(|plan| crate::onion::prefetch_missing(doc, frame, plan))
+                .filter(|keys| !keys.is_empty());
+            if compose.is_some() || missing.is_some() {
+                return Some(Prefetch {
+                    epoch: self.cache.epoch,
+                    revision: self.content_revision(),
+                    document: doc.clone(),
+                    colors: self.colors.display.clone(),
+                    view: self.view.clone(),
+                    settings: self.tools.settings.clone(),
+                    compose,
+                    onion: missing.and_then(|keys| Some((onion.take()?, keys))),
+                });
+            }
+        }
+        None
+    }
+
+    /// 先読みで作ったものを控えへ入れる（作っているあいだに絵や表示の設定が変わっていたら捨てる）。
+    pub fn prefetch_store(&mut self, done: Prefetched) {
+        if done.revision != self.content_revision() {
+            return;
+        }
+        if let Some((frame, key, image)) = done.composed {
+            if done.epoch == self.cache.epoch && !self.cache.by_frame.contains_key(&frame) {
+                self.cache.insert(frame, key, image);
+            }
+        }
+        if let Some(onion) = done.onion {
+            crate::onion::prefetch_store(self, onion);
+        }
+    }
+}
+
 pub fn pack_rect(image: &RgbaImage, rect: Option<Rect>) -> Vec<u8> {
     let Some(rect) = rect else { return vec![0; 16] };
     let pixels = image.copy_rgba_rect(rect).unwrap_or_default();
@@ -1126,6 +1312,29 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../fixtures/projects")
             .join(name)
+    }
+
+    #[test]
+    fn changed_rect_bounds_the_changed_pixels() {
+        let blank = RgbaImage::from_rgba(5, 4, &[0; 5 * 4 * 4]).unwrap();
+        assert_eq!(changed_rect(&blank, &blank), None);
+        let mut bytes = vec![0; 5 * 4 * 4];
+        for (x, y) in [(1, 1), (3, 2)] {
+            bytes[(y * 5 + x) * 4 + 3] = 255;
+        }
+        let drawn = RgbaImage::from_rgba(5, 4, &bytes).unwrap();
+        assert_eq!(
+            changed_rect(&blank, &drawn),
+            Some(Rect {
+                x: 1,
+                y: 1,
+                width: 3,
+                height: 2
+            })
+        );
+        // 大きさが違えば全体。
+        let small = RgbaImage::from_rgba(2, 2, &[0; 16]).unwrap();
+        assert_eq!(changed_rect(&small, &drawn).map(|r| r.width), Some(5));
     }
 
     fn tool() -> StrokeTool {
