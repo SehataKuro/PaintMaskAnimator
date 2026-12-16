@@ -351,6 +351,10 @@ impl Session {
         self.tools.transform = None;
         // 塗り（paint_ops.rs）：なぞり塗り・串刺し塗りの途中と一覧は作品ごと。
         self.tools.paint.reset();
+        // 【キャンバスの見え方：view.rs】ソロ・ラベルは作品ごと（ラベルは開いたあと
+        // project_meta の load_into_timeline が作品から読む）。
+        self.view.solo.clear();
+        self.view.labels.clear();
         // 【キャンバスの見え方：view.rs】シルエット表示は作品ごと（Qt の
         // display.silhouette_non_background。無ければ切る。#182）。
         self.view.silhouette = matches!(

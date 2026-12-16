@@ -180,6 +180,8 @@ pub struct RowView {
     pub solo: bool,
     /// ほかのレイヤーのソロのために、画面に出していない。
     pub soloed_out: bool,
+    /// ラベルの色（0 は無し。Session::timeline_view が入れる）。
+    pub label: u8,
     pub spans: Vec<SpanView>,
     pub gaps: Vec<GapView>,
     /// 「連番の番号を呼び出す」に並べる番号。
@@ -444,6 +446,7 @@ impl TimelineUi {
                     paint_plane: true,
                     solo: false,
                     soloed_out: false,
+                    label: 0,
                     spans,
                     gaps,
                     numbers: doc
@@ -1603,6 +1606,7 @@ impl Session {
                     row.paint_plane = planes.paint;
                     row.solo = self.view.is_solo(track);
                     row.soloed_out = out.contains(&track);
+                    row.label = self.view.labels.get(&track).copied().unwrap_or(0);
                 }
             }
         }

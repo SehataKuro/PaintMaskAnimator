@@ -599,5 +599,17 @@
   "選んだ画像と同じ名前で番号だけ違う画像をまとめて、1つのレイヤーへ読み込みます。": "Imports the images that share the selected image's name and differ only in number into one layer.",
   "原画として読み込む": "Import as key drawings",
   "レイヤー名を「原画」にし、すべてのコマに原画の印を付けます。": "Names the layer “Key Drawings” and marks every cell as a key drawing.",
-  "ソロ：ソロにしたレイヤーだけを画面に出します（画面だけ。書き出しには影響しません）。上下になぞると一括、Alt を押しながらでこのレイヤーだけをソロに。": "Solo: show only the soloed layers on the canvas (display only; export is not affected). Drag up or down to set several at once; Alt-click to solo just this layer."
+  "ソロ：ソロにしたレイヤーだけを画面に出します（画面だけ。書き出しには影響しません）。上下になぞると一括、Alt を押しながらでこのレイヤーだけをソロに。": "Solo: show only the soloed layers on the canvas (display only; export is not affected). Drag up or down to set several at once; Alt-click to solo just this layer.",
+  "レイヤー名": "Layer Name",
+  "表示": "Visibility",
+  "ソロ": "Solo",
+  "ラベル": "Label",
+  "列を初めの並びに戻す": "Reset Columns",
+  "黄": "Yellow",
+  "水色": "Aqua",
+  "ピンク": "Pink",
+  "紫": "Purple",
+  "表示：目のアイコンで表示／非表示を切替（上下になぞると一括）。": "Visibility: click the eye to show or hide the layer (drag up or down to set several at once).",
+  "ラベル：クリックでレイヤーの色を選びます（選んだレイヤーにまとめて付けます）。": "Label: click to pick a color for the layer (applies to all selected layers).",
+  "三角でサムネイルと主線・彩色プレーンを開閉、ダブルクリックでレイヤー名を変更。": "Click the triangle to show or hide thumbnails and the line/paint planes; double-click to rename the layer."
 }

@@ -457,6 +457,7 @@ fn main() {
             view::view_toggle_plane,
             view::view_set_planes,
             view::view_set_solo,
+            view::view_set_label,
             view::view_shrunk,
             view::view_save_snapshot,
             view::view_copy_canvas,

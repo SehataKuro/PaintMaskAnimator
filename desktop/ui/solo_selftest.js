@@ -23,10 +23,9 @@ export async function runSoloSelftest() {
   }
   // 行 i のソロのボタンの真ん中（画面の座標）。行は畳んだまま、表の拡大は 1。
   const rect = scroll.getBoundingClientRect();
-  const at = (row) => ({
-    x: rect.left + 134,
-    y: rect.top + 25 + 28 * row + 14 - scroll.scrollTop,
-  });
+  const rowMid = (row) => rect.top + 25 + 28 * row + 14 - scroll.scrollTop;
+  const atColumn = (id, row) => ({ x: rect.left + scroll._columnCenter(id), y: rowMid(row) });
+  const at = (row) => atColumn("solo", row);
   const send = (type, p, extra = {}) =>
     scroll.dispatchEvent(
       new PointerEvent(type, {
@@ -34,11 +33,12 @@ export async function runSoloSelftest() {
         pointerId: 1, pointerType: "mouse", bubbles: true, cancelable: true, ...extra,
       }),
     );
-  const click = async (row, extra = {}) => {
-    send("pointerdown", at(row), extra);
-    send("pointerup", at(row), extra);
+  const press = async (p, extra = {}) => {
+    send("pointerdown", p, extra);
+    send("pointerup", p, extra);
     await wait(400);
   };
+  const click = (row, extra = {}) => press(at(row), extra);
   const rows = async () => (await invoke("timeline_view")).rows;
   const soloOf = (list) => list.filter((r) => r.solo).map((r) => r.layer).join(",");
   const outOf = (list) => list.filter((r) => r.soloed_out).map((r) => r.layer).join(",");
@@ -108,8 +108,51 @@ export async function runSoloSelftest() {
   check("Alt でもう1回は外す", soloOf(now) === "");
   check("表示が元に戻る（最後）", same(plain, await display()));
 
+  // 6. ラベル：ラベルの列を押すと色のメニュー。3番目（水色）を選ぶ。
+  await press(atColumn("label", 1));
+  const items = [...document.querySelectorAll(".tl-menu .tl-menu-item")];
+  const swatches = document.querySelectorAll(".tl-menu .tl-menu-swatch").length;
+  items[3]?.click();
+  await wait(400);
+  now = await rows();
+  check("ラベルの色を付ける", swatches === 8 && now[1].label === 3, `色 ${swatches}、ラベル ${now[1].label}`);
+  const pixelAt = (p) => {
+    const c = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    return [...canvas.getContext("2d").getImageData(Math.round((p.x - c.left) * dpr), Math.round((p.y - c.top) * dpr), 1, 1).data].slice(0, 3);
+  };
+  const labelPixel = pixelAt(atColumn("label", 1));
+  check("ラベルの色が出る", labelPixel.join() === "95,179,201", labelPixel.join());
+
+  // 7. 開いた行の主線プレーンのスイッチ：三角で開き、スイッチを押すと切れる。
+  await press({ x: rect.left + scroll._columnCenter("name"), y: rowMid(0) });
+  const box = scroll._planeBox(0, "line");
+  const boxAt = { x: rect.left + box.x, y: rect.top + box.y };
+  await press(boxAt);
+  now = await rows();
+  check("開いた行で主線を切る", now[0].line_plane === false && now[0].paint_plane !== false, `主線 ${now[0].line_plane}、彩色 ${now[0].paint_plane}`);
+  const shot3 = canvas.toDataURL("image/png");
+  await press(boxAt);
+  now = await rows();
+  check("主線を戻す", now[0].line_plane !== false);
+  await press({ x: rect.left + scroll._columnCenter("name"), y: rowMid(0) });
+
+  // 8. 列の並べ替え（ラベルを先頭へ）と出し入れ（ソロを隠す）。
+  scroll._moveColumn("label", 0);
+  const moved = scroll._columns().join(",");
+  check("列を並べ替える", moved === "label,visible,solo,name", moved);
+  scroll._setColumns([{ id: "label", shown: true }, { id: "visible", shown: true }, { id: "solo", shown: false }, { id: "name", shown: true }]);
+  const hidden = scroll._columns().join(",");
+  check("列を隠す", hidden === "label,visible,name", hidden);
+  await wait(200);
+  const shot4 = canvas.toDataURL("image/png");
+  const heads = [...document.querySelectorAll(".tl-col-head")].map((h) => h.dataset.column).join(",");
+  check("見出しも合う", heads === hidden, heads);
+  scroll._setColumns([{ id: "visible", shown: true }, { id: "solo", shown: true }, { id: "label", shown: true }, { id: "name", shown: true }]);
+  await invoke("view_set_label", { layers: [now[1].layer], label: 0 });
+
   await invoke("report", {
-    line: `ソロの自己確認：${ok ? "成功" : "失敗"}\n${lines.join("\n")}\nSHOT1 ${shot1}\nSHOT2 ${shot2}`,
+    line: `ソロの自己確認：${ok ? "成功" : "失敗"}\n${lines.join("\n")}\nSHOT1 ${shot1}\nSHOT2 ${shot2}\nSHOT3 ${shot3}\nSHOT4 ${shot4}`,
   });
   await invoke("quit", { code: ok ? 0 : 1 });
 }
