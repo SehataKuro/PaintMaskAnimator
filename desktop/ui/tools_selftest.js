@@ -81,6 +81,51 @@ export async function runToolsSelftest({ shell, canvas, viewer }) {
   const transformOk = began && grabbed && moved && !toolStore.view.transform && !toolStore.view.selection
     && (await undoCount()) === undo1 + 1 && drawnLabel(await lastLabel());
 
+  // 作業の途中の取り消し：まずその作業だけをやめ、文書の作業は戻さない。
+  // 曲線の2段目（始点・終点を決めたあと）で取り消し → 曲線だけやめる。
+  const savedType = { tool: toolStore.settings.tool, line_type: toolStore.settings.line_type };
+  await toolStore.set({ tool: "line", line_type: "curve" });
+  await wait(200);
+  const cbox = canvas.getBoundingClientRect();
+  const leftPointer = (type, dx, buttons) => canvas.dispatchEvent(new PointerEvent(type, {
+    pointerId: 1, button: 0, buttons, clientX: cbox.left + cbox.width / 2 + dx, clientY: cbox.top + cbox.height / 2,
+    bubbles: true, cancelable: true, pointerType: "mouse",
+  }));
+  let curveCancelled = false;
+  let curveOk = false;
+  try {
+    leftPointer("pointerdown", -30, 1);
+    leftPointer("pointermove", 30, 1);
+    leftPointer("pointerup", 30, 0);
+    await wait(300);
+    const undoCurve = await undoCount();
+    const seeClaim = (e) => { curveCancelled = e.defaultPrevented; };
+    window.addEventListener("pma-undo-pending", seeClaim);
+    await shell.run("a_undo", "key", true);
+    window.removeEventListener("pma-undo-pending", seeClaim);
+    await wait(300);
+    curveOk = curveCancelled && (await undoCount()) === undoCurve;
+  } finally {
+    // 途中で失敗しても、ツールの設定は元に戻す（この端末の設定に残るので）。
+    await toolStore.set(savedType);
+  }
+  // 変形の途中：取り消しは変形の形を戻し、もう戻せなければ変形をやめる（文書は戻さない）。
+  await invoke("selection_edit", { args: { kind: "rect", points: [[w * 0.2, h * 0.3], [w * 0.8, h * 0.7]] } });
+  const undoT = await undoCount();
+  await shell.run("a_selection_transform", "menu", true);
+  await wait(300);
+  await move("begin", w * 0.5);
+  await move("move", w * 0.5 + 2);
+  await move("end", w * 0.5 + 2);
+  await wait(200);
+  await shell.run("a_undo", "key", true);
+  await wait(300);
+  const stillTransforming = !!toolStore.view.transform;
+  await shell.run("a_undo", "key", true);
+  await wait(300);
+  const undoTransformOk = stillTransforming && !toolStore.view.transform && (await undoCount()) === undoT;
+  await invoke("selection_edit", { args: { kind: "clear", points: [] } }).catch(() => {});
+
   // オニオン（onion.rs）：タイムラインの ON と設定の窓の値が Rust に届き、ずらしの
   // ドラッグ（設定の窓の「X・Yシフト」のあとのキャンバスのドラッグ）で値が動く。
   const onionBefore = await invoke("onion_state");
@@ -163,7 +208,7 @@ export async function runToolsSelftest({ shell, canvas, viewer }) {
     && viaKeyOnly === 0 && counts.a_selection_clear === 1 && !afterD
     && unclaimed.length === 0 && !toast.includes(tr("この機能はまだ移していません：{name}").split("{")[0])
     && (counts["tool:dust"] ?? 0) === 0
-    && lineOk && transformOk && counts.a_transform_commit === 1 && onionOk && onionRightOk && remapOk && tweenOk;
+    && lineOk && transformOk && counts.a_transform_commit === 1 && onionOk && onionRightOk && remapOk && tweenOk && curveOk && undoTransformOk;
   await invoke("report", {
     line: `ツールのキーの自己確認：${ok ? "成功" : "失敗"}\n` +
       `  P：ツール ${before.tool} → ${afterP}、tool:brush ${counts["tool:brush"] ?? 0} 回\n` +
@@ -171,6 +216,7 @@ export async function runToolsSelftest({ shell, canvas, viewer }) {
       `  直線：${lineOk ? "成功" : "失敗"}（見た目 ${previewRect.join(",")}、確定 ${writtenRect.join(",")}）\n` +
       `  変形：${transformOk ? "成功" : "失敗"}（始めた ${began}、つかんだ ${grabbed}、動いた ${moved}、確定 ${counts.a_transform_commit ?? 0} 回）\n` +
       `  オニオン：${onionOk ? "成功" : "失敗"}（表示 ${shown}、前のずらし ${shifted.previous.shift_x},${shifted.previous.shift_y}）\n` +
+      `  作業中の取り消し：曲線 ${curveOk ? "成功" : "失敗"}（引き受け ${curveCancelled}）、変形 ${undoTransformOk ? "成功" : "失敗"}（1回目で変形が続く ${stillTransforming}）\n` +
       `  オニオンの右ドラッグ：${onionRightOk ? "成功" : "失敗"}（回転 ${rightRotation.toFixed(2)}°）\n` +
       `  タイムリマップ：${remapOk ? "成功" : "失敗"}（引き受け ${remapClaimed}、行 ${remapRows}、確かめ「${confirmText.split("\n")[0]}」、反映 ${remapApplied}）\n` +
       `  トゥイーン：${tweenOk ? "成功" : "失敗"}（${tweenNote}）\n` +

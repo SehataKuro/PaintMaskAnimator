@@ -1029,6 +1029,29 @@ mod tests {
     }
 
     #[test]
+    fn undo_during_transform_steps_back_then_cancels_without_touching_the_document() {
+        let mut s = big();
+        square(&mut s);
+        let undo_before = s.history().undo.len();
+        let before = s.display.rgba().to_vec();
+        begin(&mut s, "free").unwrap();
+        drag(&mut s, "begin", 25.0, 25.0, 1.0);
+        drag(&mut s, "move", 30.4, 25.0, 1.0);
+        drag(&mut s, "end", 30.4, 25.0, 1.0);
+        // 1回目：変形の形を1つ戻す（変形は続く）。
+        assert!(s.undo().unwrap());
+        assert_eq!(s.tools.transform.as_ref().unwrap().view().history, 0);
+        // 2回目：もう戻せないので変形をやめる。絵は変形の前に戻り、文書の履歴はそのまま。
+        assert!(s.undo().unwrap());
+        assert!(s.tools.transform.is_none());
+        assert_eq!(s.display.rgba(), &before[..]);
+        assert_eq!(s.history().undo.len(), undo_before);
+        // 3回目からは、ふつうに文書の作業を戻す。
+        assert!(s.undo().unwrap());
+        assert_eq!(s.history().undo.len(), undo_before - 1);
+    }
+
+    #[test]
     fn move_commit_is_one_undo_with_drawing_label_and_clears_selection() {
         let mut s = big();
         square(&mut s);

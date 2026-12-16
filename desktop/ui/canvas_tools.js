@@ -854,6 +854,23 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
     updateHold();
   });
 
+  // 取り消しのキー：作業の途中（曲線の2段目・図形や選択をドラッグしている途中）なら、
+  // 文書を戻す前に、まずその作業だけをやめる（shell.js の a_undo が先に聞く）。
+  window.addEventListener("pma-undo-pending", (e) => {
+    if (curve) {
+      curve = null;
+      clearPreview();
+      e.preventDefault();
+      return;
+    }
+    if (active && ["line", "shape", "lasso", "lasso_fill", "rect"].includes(active.kind)) {
+      active = null;
+      clearPreview();
+      overlay.setPreview(null);
+      e.preventDefault();
+    }
+  });
+
   toolStore.subscribe((view) => {
     transformChanged(view);
     if (curve && effectiveTool() !== "line") {
