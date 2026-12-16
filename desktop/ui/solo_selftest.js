@@ -108,7 +108,8 @@ export async function runSoloSelftest() {
   check("Alt でもう1回は外す", soloOf(now) === "");
   check("表示が元に戻る（最後）", same(plain, await display()));
 
-  // 6. ラベル：ラベルの列を押すと色のメニュー。3番目（水色）を選ぶ。
+  // 6. ラベル：ラベルの列を押すと色のメニュー。3番目（水色）を選ぶ。保存していない変更になる。
+  const dirtyBefore = (await invoke("project_state")).dirty;
   await press(atColumn("label", 1));
   const items = [...document.querySelectorAll(".tl-menu .tl-menu-item")];
   const swatches = document.querySelectorAll(".tl-menu .tl-menu-swatch").length;
@@ -116,6 +117,8 @@ export async function runSoloSelftest() {
   await wait(400);
   now = await rows();
   check("ラベルの色を付ける", swatches === 8 && now[1].label === 3, `色 ${swatches}、ラベル ${now[1].label}`);
+  const dirtyAfter = (await invoke("project_state")).dirty;
+  check("保存していない変更になる", dirtyAfter, `前 ${dirtyBefore}、後 ${dirtyAfter}`);
   const pixelAt = (p) => {
     const c = canvas.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;

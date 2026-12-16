@@ -556,19 +556,24 @@ pub fn view_set_solo(
 pub const LABEL_COUNT: u8 = 8;
 
 /// 何枚かのレイヤーのラベルの色を変える（0 は無し）。画面の見え方は変えない。
-pub fn set_label(s: &mut Session, layers: &[usize], label: u8) -> Result<(), String> {
+/// 変わったら true（作品に保存するので、保存していない変更になる）。
+pub fn set_label(s: &mut Session, layers: &[usize], label: u8) -> Result<bool, String> {
     if label > LABEL_COUNT {
         return Err(format!("label: {label}"));
     }
-    for &layer in layers {
-        let track = track_at(s, layer)?;
+    let tracks = layers
+        .iter()
+        .map(|&layer| track_at(s, layer))
+        .collect::<Result<Vec<_>, _>>()?;
+    let before = s.view.labels.clone();
+    for track in tracks {
         if label == 0 {
             s.view.labels.remove(&track);
         } else {
             s.view.labels.insert(track, label);
         }
     }
-    Ok(())
+    Ok(s.view.labels != before)
 }
 
 /// 作品を開いたとき：metadata の `layer_labels` を読む。
@@ -614,12 +619,16 @@ pub fn store_labels(s: &mut Session) {
 pub fn view_set_label(
     app: tauri::AppHandle,
     session: State<Shared>,
+    shell: State<ShellShared>,
     layers: Vec<usize>,
     label: u8,
 ) -> Result<(), String> {
     let info = {
         let mut s = session.lock().unwrap();
-        set_label(&mut s, &layers, label)?;
+        if set_label(&mut s, &layers, label)? {
+            // ラベルは作品に保存するので、保存していない変更にする（メモと同じ）。
+            shell.lock().unwrap().mark_meta_changed();
+        }
         info(&s)
     };
     notify(&app, &info);
@@ -1008,7 +1017,9 @@ mod tests {
         let mut s = Session::empty(8, 8);
         s.open_document(crate::timeline::sample_document(12, (64, 48)).unwrap())
             .unwrap();
-        set_label(&mut s, &[0, 2], 3).unwrap();
+        assert!(set_label(&mut s, &[0, 2], 3).unwrap());
+        // 同じ色をもう1回付けても、変わっていない。
+        assert!(!set_label(&mut s, &[0], 3).unwrap());
         assert!(set_label(&mut s, &[0], LABEL_COUNT + 1).is_err());
         let rows = s.timeline_view().rows;
         let label = |rows: &[crate::timeline::RowView], layer| {
