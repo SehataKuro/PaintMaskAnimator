@@ -24,8 +24,41 @@ const BASE_ROW_HEIGHT = 28;
 const BAR_INSET = 3;
 const GRIP_WIDTH = 3;
 const HANDLE_HIT = 6;
-const CHEVRON_WIDTH = 18;
-const MARKER_WIDTH = 50;
+const TWIRL_WIDTH = 14;
+const SWITCH_SIZE = 14;
+// レイヤーの列の幅（名前の列は残り）。
+const COLUMN_WIDTH = { visible: 22, solo: 22, label: 20 };
+const COLUMN_NAMES = { visible: "表示", solo: "ソロ", label: "ラベル", name: "レイヤー名" };
+const DEFAULT_COLUMNS = ["visible", "solo", "label", "name"];
+const COLUMNS_KEY = "pma.timeline.columns";
+// ラベルの色（After Effects のラベルに近い色。Rust の view::LABEL_COUNT と同じ数）。
+const LABEL_COLORS = [
+  ["赤", "#c94b4b"], ["黄", "#d8c34a"], ["水色", "#5fb3c9"], ["ピンク", "#d983b5"],
+  ["紫", "#9a7ad1"], ["オレンジ", "#d98c3f"], ["緑", "#6aa84f"], ["青", "#4f74c9"],
+];
+const labelColor = (label) => LABEL_COLORS[label - 1]?.[1] ?? "transparent";
+
+/// 列の並びと出し入れ（アプリの設定。この端末の localStorage に持つ）。
+function loadColumns() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(COLUMNS_KEY) ?? "null");
+    if (Array.isArray(saved)) {
+      const known = saved.filter((c) => DEFAULT_COLUMNS.includes(c?.id));
+      const missing = DEFAULT_COLUMNS.filter((id) => !known.some((c) => c.id === id)).map((id) => ({ id, shown: true }));
+      return [...known.map((c) => ({ id: c.id, shown: c.id === "name" || c.shown !== false })), ...missing];
+    }
+  } catch {
+    // 壊れていたら初めの並び。
+  }
+  return DEFAULT_COLUMNS.map((id) => ({ id, shown: true }));
+}
+function saveColumns(columns) {
+  try {
+    localStorage.setItem(COLUMNS_KEY, JSON.stringify(columns));
+  } catch {
+    // 保存できなくても、この起動のあいだは使える。
+  }
+}
 
 // theme.py の色。テーマの変数（theme.css）から読み、テーマが変わったら読み直す（pma-theme）。
 // 読めないとき（テーマを付ける前）は dark の色。
@@ -125,7 +158,8 @@ export function createTimelinePanel({ invoke }) {
   let view = null;
   let zoom = 1;
   let timeZoom = 1; // Alt＋ホイールで変える、時間の方向（コマの幅）だけの倍率（#196）
-  const expanded = new Set(); // サムネイルを開いたレイヤー番号
+  const expanded = new Set(); // 開いた（サムネイルと主線・彩色の行を出した）レイヤー番号
+  let layerColumns = loadColumns();
   let layerSelection = new Set(); // レイヤー一覧で選んだレイヤー番号
   let drag = null;
   let hover = null;
@@ -222,7 +256,99 @@ export function createTimelinePanel({ invoke }) {
   const expandAll = button("", "すべてのレイヤーのサムネイルを開く／閉じる", () => toggleAllExpanded(), "tl-small", "chevron_right");
   const layerAdd = button("", "レイヤーを追加（Ctrl+Shift+N）", () => edit({ op: "add_layer" }), "tl-small", "plus");
   const layerDel = button("", "レイヤーを削除", () => deleteActiveLayer(), "tl-small", "minus");
-  corner.append(expandAll, el("span", { class: "tl-corner-label" }, tr("レイヤー")), el("span", { class: "tl-stretch" }), layerAdd, layerDel);
+  // 見出しは列ごと（目・ソロ・ラベル・名前）。ドラッグで並べ替え、右クリックで列を出し入れ。
+  const EYE_SVG = '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M1.5 8 Q8 1.5 14.5 8 Q8 14.5 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8" r="2.2" fill="currentColor"/></svg>';
+  function renderCorner() {
+    corner.replaceChildren();
+    for (const col of columnLayout()) {
+      const head = el("div", { class: `tl-col-head tl-col-${col.id}`, style: `left:${col.x0}px;width:${col.x1 - col.x0}px`, title: tr(COLUMN_NAMES[col.id]) });
+      head.dataset.column = col.id;
+      if (col.id === "visible") head.innerHTML = EYE_SVG;
+      else if (col.id === "solo") head.append(el("span", { class: "tl-col-solo" }));
+      else if (col.id === "label") head.append(el("span", { class: "tl-col-label" }));
+      else {
+        head.append(expandAll, el("span", { class: "tl-corner-label" }, tr("レイヤー名")), el("span", { class: "tl-stretch" }), layerAdd, layerDel);
+      }
+      corner.append(head);
+    }
+  }
+  renderCorner();
+  corner.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const toggle = (id) => () => {
+      layerColumns = layerColumns.map((c) => (c.id === id ? { ...c, shown: !c.shown } : c));
+      columnsChanged();
+    };
+    showMenu(e.clientX, e.clientY, [
+      ...layerColumns.filter((c) => c.id !== "name").map((c) => ({ label: `${c.shown ? "✓ " : ""}${tr(COLUMN_NAMES[c.id])}`, action: toggle(c.id) })),
+      "-",
+      { label: "列を初めの並びに戻す", action: () => {
+        layerColumns = DEFAULT_COLUMNS.map((id) => ({ id, shown: true }));
+        columnsChanged();
+      } },
+    ]);
+  });
+  // 見出しをドラッグして列を並べ替える（落とした所の左右で前後を決める）。
+  corner.addEventListener("pointerdown", (e) => {
+    const head = e.target.closest?.(".tl-col-head");
+    if (e.button !== 0 || !head || e.target.closest("button")) return;
+    const id = head.dataset.column;
+    const start = e.clientX;
+    let moved = false;
+    const marker = el("div", { class: "tl-col-marker" });
+    const move = (ev) => {
+      if (!moved && Math.abs(ev.clientX - start) < 4) return;
+      moved = true;
+      head.classList.add("dragging");
+      const target = columnDropIndex(ev.clientX - corner.getBoundingClientRect().left);
+      const layout = columnLayout();
+      const x = target < layout.length ? layout[target].x0 : layout[layout.length - 1].x1;
+      marker.style.left = `${x - 1}px`;
+      if (!marker.isConnected) corner.append(marker);
+    };
+    const up = (ev) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      marker.remove();
+      head.classList.remove("dragging");
+      if (!moved) return;
+      moveColumn(id, columnDropIndex(ev.clientX - corner.getBoundingClientRect().left));
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
+  // 見出しの x に落としたときの、出している列の中での差し込む位置。
+  function columnDropIndex(x) {
+    const layout = columnLayout();
+    let index = 0;
+    for (const col of layout) if (x > (col.x0 + col.x1) / 2) index++;
+    return index;
+  }
+  // 列 id を、出している列の index の前へ動かす（隠した列は今の場所の近くに残る）。
+  function moveColumn(id, index) {
+    const shownIds = columnLayout().map((c) => c.id);
+    const from = shownIds.indexOf(id);
+    if (from < 0 || index === from || index === from + 1) return;
+    const moving = layerColumns.find((c) => c.id === id);
+    const rest = layerColumns.filter((c) => c.id !== id);
+    const before = shownIds.filter((c) => c !== id)[index - (index > from ? 1 : 0)];
+    const at = before == null ? rest.length : rest.findIndex((c) => c.id === before);
+    rest.splice(at, 0, moving);
+    layerColumns = rest;
+    columnsChanged();
+  }
+  function columnsChanged() {
+    saveColumns(layerColumns);
+    renderCorner();
+    requestDraw();
+  }
+  // 自己確認（solo_selftest.js）から列を並べ替える・出し入れするため。
+  scroll._columns = () => columnLayout().map((c) => c.id);
+  scroll._moveColumn = moveColumn;
+  scroll._setColumns = (columns) => {
+    layerColumns = columns;
+    columnsChanged();
+  };
 
   empty.append(el("div", {}, tr("作品を開いていません（.pman を窓へ落とすと開きます）")));
 
@@ -866,6 +992,7 @@ export function createTimelinePanel({ invoke }) {
   }
 
   function drawLayers(w, h) {
+    const layout = columnLayout();
     for (const [row, y, height] of visibleRows(h)) {
       const layer = view.rows[row];
       const active = layer.layer === view.active_layer;
@@ -887,59 +1014,44 @@ export function createTimelinePanel({ invoke }) {
       }
       const band = Math.min(height, rowHeight());
       const mid = y + band / 2;
-      const isExpanded = expanded.has(layer.layer);
-      // ＞（サムネイルの開閉）
-      ctx.fillStyle = isExpanded ? C.text : C.muted;
-      ctx.font = `11px ${FONT}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(isExpanded ? "▾" : "▸", CHEVRON_WIDTH / 2 + 2, mid);
-      // 目（表示切替）
-      drawEye(CHEVRON_WIDTH + (MARKER_WIDTH - CHEVRON_WIDTH) / 2, mid, layer.visible);
-      // 主線プレーン・彩色プレーンの表示（画面だけ）。見せているものは濃く、隠したものは
-      // 薄く斜線で出す。
-      for (const box of planeBoxes()) {
-        const on = box.plane === "line" ? layer.line_plane !== false : layer.paint_plane !== false;
-        const bh = Math.min(band - 6, 16);
-        roundRect(box.x0, mid - bh / 2, box.x1 - box.x0, bh, 3);
-        ctx.fillStyle = on ? alpha(C.text, 30) : "transparent";
-        ctx.fill();
-        ctx.strokeStyle = on ? C.text : C.muted;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.font = `600 10px ${FONT}`;
-        ctx.fillStyle = on ? C.text : C.muted;
-        ctx.textAlign = "center";
-        ctx.fillText(box.label, (box.x0 + box.x1) / 2, mid + 0.5);
-        if (!on) {
+      for (const col of layout) {
+        const cx = (col.x0 + col.x1) / 2;
+        if (col.id === "visible") {
+          drawSwitch(cx, mid, layer.visible, (x, yy, on) => drawEye(x, yy, on));
+        } else if (col.id === "solo") {
+          drawSwitch(cx, mid, layer.solo, (x, yy) => {
+            ctx.beginPath();
+            ctx.arc(x, yy, 3.6, 0, Math.PI * 2);
+            ctx.fillStyle = C.text;
+            ctx.fill();
+          });
+        } else if (col.id === "label") {
+          const size = 11;
           ctx.beginPath();
-          ctx.moveTo(box.x0 + 2, mid + bh / 2 - 2);
-          ctx.lineTo(box.x1 - 2, mid - bh / 2 + 2);
+          ctx.rect(cx - size / 2, mid - size / 2, size, size);
+          if (layer.label) {
+            ctx.fillStyle = labelColor(layer.label);
+            ctx.fill();
+          }
+          ctx.strokeStyle = layer.label ? alpha("#000000", 60) : C.border;
+          ctx.lineWidth = 1;
           ctx.stroke();
+        } else if (col.id === "name") {
+          drawNameColumn(layer, col, y, band, mid);
         }
       }
-      // 名前と下書きのバッジ。
-      let right = planeBoxes()[0].x0 - 4;
-      if (layer.draft) {
-        ctx.font = `600 10px ${FONT}`;
-        const label = `✎ ${tr("下書き")}`;
-        const bw = ctx.measureText(label).width + 12;
-        const bh = Math.min(band - 6, 16);
-        roundRect(right - bw, mid - bh / 2, bw, bh, bh / 2);
-        ctx.fillStyle = alpha(C.warning, 46);
-        ctx.fill();
-        ctx.strokeStyle = C.warning;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.fillStyle = C.warning;
-        ctx.textAlign = "center";
-        ctx.fillText(label, right - bw / 2, mid + 0.5);
-        right -= bw + 4;
+      // 開いた行：主線プレーン・彩色プレーンの切り替え（画面だけ）。
+      if (expanded.has(layer.layer)) {
+        for (const sub of planeRows(y)) {
+          const on = sub.plane === "line" ? layer.line_plane !== false : layer.paint_plane !== false;
+          drawSwitch(sub.boxX, sub.mid, on, (x, yy) => drawPlaneIcon(x, yy, sub.plane));
+          ctx.font = `11px ${FONT}`;
+          ctx.fillStyle = on ? C.text : C.muted;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(tr(sub.label), sub.boxX + 12, sub.mid + 0.5);
+        }
       }
-      ctx.font = `${layer.draft ? "italic " : ""}13px ${FONT}`;
-      ctx.fillStyle = layer.visible ? C.text : C.muted;
-      ctx.textAlign = "left";
-      ctx.fillText(elide(layer.name, right - MARKER_WIDTH), MARKER_WIDTH, mid + 0.5);
       ctx.fillStyle = C.border;
       ctx.fillRect(0, y + height - 1, LAYER_WIDTH, 1);
     }
@@ -950,16 +1062,113 @@ export function createTimelinePanel({ invoke }) {
     }
   }
 
-  // 行の右端の「主」「彩」（主線プレーン・彩色プレーン）の位置。
-  function planeBoxes() {
-    const size = 18;
-    const paint = LAYER_WIDTH - 6 - size;
-    const line = paint - 3 - size;
+  // 名前の列：開閉の三角・名前・下書きのバッジ。
+  function drawNameColumn(layer, col, y, band, mid) {
+    const isExpanded = expanded.has(layer.layer);
+    ctx.fillStyle = isExpanded ? C.text : C.muted;
+    ctx.font = `11px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(isExpanded ? "▾" : "▸", col.x0 + TWIRL_WIDTH / 2, mid);
+    let right = col.x1 - 4;
+    if (layer.draft) {
+      ctx.font = `600 10px ${FONT}`;
+      const label = `✎ ${tr("下書き")}`;
+      const bw = ctx.measureText(label).width + 12;
+      const bh = Math.min(band - 6, 16);
+      roundRect(right - bw, mid - bh / 2, bw, bh, bh / 2);
+      ctx.fillStyle = alpha(C.warning, 46);
+      ctx.fill();
+      ctx.strokeStyle = C.warning;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = C.warning;
+      ctx.textAlign = "center";
+      ctx.fillText(label, right - bw / 2, mid + 0.5);
+      right -= bw + 4;
+    }
+    const left = col.x0 + TWIRL_WIDTH;
+    ctx.font = `${layer.draft ? "italic " : ""}13px ${FONT}`;
+    // 隠れている（目を閉じた・ほかのソロで出していない）レイヤーの名前は薄く。
+    ctx.fillStyle = layer.visible && !layer.soloed_out ? C.text : C.muted;
+    ctx.textAlign = "left";
+    ctx.fillText(elide(layer.name, right - left), left, mid + 0.5);
+  }
+
+  // After Effects のスイッチ：へこんだ小さな箱。入っているときだけ中にアイコンを描く。
+  function drawSwitch(cx, cy, on, icon) {
+    const size = SWITCH_SIZE;
+    roundRect(cx - size / 2, cy - size / 2, size, size, 2);
+    ctx.fillStyle = alpha("#000000", 34);
+    ctx.fill();
+    ctx.strokeStyle = C.border;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    if (on) icon(cx, cy, true);
+  }
+
+  // 主線（線）・彩色（塗った四角）のアイコン。
+  function drawPlaneIcon(cx, cy, plane) {
+    ctx.strokeStyle = C.text;
+    ctx.fillStyle = C.text;
+    ctx.lineWidth = 1.4;
+    if (plane === "line") {
+      ctx.beginPath();
+      ctx.moveTo(cx - 4, cy + 4);
+      ctx.lineTo(cx + 4, cy - 4);
+      ctx.stroke();
+    } else {
+      roundRect(cx - 4, cy - 4, 8, 8, 1.5);
+      ctx.globalAlpha = 0.75;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // ---- レイヤーの列（目・ソロ・ラベル・名前。見出しで並べ替え・右クリックで出し入れ） ----
+  // 出している列を左から並べた位置。名前の列は残りの幅を使う。
+  function columnLayout() {
+    const shown = layerColumns.filter((c) => c.shown || c.id === "name");
+    const fixed = shown.filter((c) => c.id !== "name").reduce((sum, c) => sum + COLUMN_WIDTH[c.id], 0);
+    let x = 4;
+    return shown.map((c) => {
+      const width = c.id === "name" ? Math.max(40, LAYER_WIDTH - 4 - fixed) : COLUMN_WIDTH[c.id];
+      const col = { id: c.id, x0: x, x1: x + width };
+      x += width;
+      return col;
+    });
+  }
+  const columnAt = (x) => columnLayout().find((c) => x >= c.x0 && x < c.x1) ?? null;
+  // 開いた行の、主線・彩色の小さな行（スイッチの箱の真ん中と、行の真ん中）。
+  function planeRows(y) {
+    const name = columnLayout().find((c) => c.id === "name");
+    const top = y + rowHeight();
+    const sub = (expandedHeight() - rowHeight() - 2) / 2;
+    const boxX = name.x0 + TWIRL_WIDTH + SWITCH_SIZE / 2;
     return [
-      { plane: "line", label: tr("主"), x0: line, x1: line + size, tip: tr("主線プレーン") },
-      { plane: "paint", label: tr("彩"), x0: paint, x1: paint + size, tip: tr("彩色プレーン") },
+      { plane: "line", label: "主線プレーン", mid: top + sub / 2, top, bottom: top + sub, boxX },
+      { plane: "paint", label: "彩色プレーン", mid: top + sub * 1.5, top: top + sub, bottom: top + sub * 2, boxX },
     ];
   }
+  // 押した所が開いた行の主線・彩色のスイッチなら、その種類。
+  function planeAt(h) {
+    if (h.row < 0 || !expanded.has(view.rows[h.row].layer)) return null;
+    for (const sub of planeRows(rowY(h.row))) {
+      if (h.y >= sub.top && h.y < sub.bottom && Math.abs(h.x - sub.boxX) <= SWITCH_SIZE / 2 + 3) return sub.plane;
+    }
+    return null;
+  }
+  // 行の上の帯（開いた行の下の部分でない）を押したか。
+  const inBand = (h) => h.row >= 0 && h.y < rowY(h.row) + rowHeight();
+  // 自己確認（solo_selftest.js）が押す位置を知るため。
+  scroll._columnCenter = (id) => {
+    const col = columnLayout().find((c) => c.id === id);
+    return col ? (id === "name" ? col.x0 + TWIRL_WIDTH / 2 : (col.x0 + col.x1) / 2) : null;
+  };
+  scroll._planeBox = (row, plane) => {
+    const sub = planeRows(rowY(row)).find((s) => s.plane === plane);
+    return { x: sub.boxX, y: sub.mid };
+  };
 
   function drawEye(cx, cy, open) {
     ctx.strokeStyle = open ? C.text : C.muted;
@@ -1241,9 +1450,9 @@ export function createTimelinePanel({ invoke }) {
 
   scroll.addEventListener("dblclick", (e) => {
     const h = hit(e.clientX, e.clientY);
-    // 「主」「彩」のボタンは何度押しても名前の変更にしない（押すたびに切り替えるだけ）。
-    const onPlane = planeBoxes().some((b) => h.x >= b.x0 - 2 && h.x <= b.x1 + 2);
-    if (h.area === "layers" && h.x > MARKER_WIDTH && h.row >= 0 && !onPlane) {
+    // 名前の列の文字の所だけ（開閉の三角・スイッチは何度押しても名前の変更にしない）。
+    const col = h.area === "layers" ? columnAt(h.x) : null;
+    if (col?.id === "name" && inBand(h) && h.x > col.x0 + TWIRL_WIDTH) {
       startRename(h.row);
     } else if (h.area === "cells" && h.row >= 0) {
       const span = spanAt(h.row, h.column);
@@ -1261,12 +1470,29 @@ export function createTimelinePanel({ invoke }) {
       else if (movable(h)) cursor = e.altKey ? "copy" : "grab";
     }
     scroll.style.cursor = cursor;
-    const plane = h.area === "layers" && h.row >= 0 ? planeBoxes().find((b) => h.x >= b.x0 && h.x <= b.x1) : null;
-    const tip = plane
-      ? tr("{name}の表示を切り替えます（画面だけ。書き出しは重ねた1枚のまま。上下になぞると一括）。主線は使用色で「実線として登録」した色、彩色はそれ以外の色で、主線の下は両側の塗りで埋めて見せます。", { name: plane.tip })
-      : h.area === "cells" ? tooltip(h) : h.area === "layers" ? tr("左端の＞でサムネイルを開閉、目のアイコンで表示／非表示を切替（上下になぞると一括）、ダブルクリックでレイヤー名を変更。") : "";
+    const tip = h.area === "cells" ? tooltip(h) : h.area === "layers" && h.row >= 0 ? layerTip(h) : "";
     if (scroll.title !== tip) scroll.title = tip;
     hover = h;
+  }
+
+  function layerTip(h) {
+    const plane = planeAt(h);
+    if (plane) {
+      return tr("{name}の表示を切り替えます（画面だけ。書き出しは重ねた1枚のまま。上下になぞると一括）。主線は使用色で「実線として登録」した色、彩色はそれ以外の色で、主線の下は両側の塗りで埋めて見せます。", { name: tr(plane === "line" ? "主線プレーン" : "彩色プレーン") });
+    }
+    if (!inBand(h)) return "";
+    switch (columnAt(h.x)?.id) {
+      case "visible":
+        return tr("表示：目のアイコンで表示／非表示を切替（上下になぞると一括）。");
+      case "solo":
+        return tr("ソロ：ソロにしたレイヤーだけを画面に出します（画面だけ。書き出しには影響しません）。上下になぞると一括、Alt を押しながらでこのレイヤーだけをソロに。");
+      case "label":
+        return tr("ラベル：クリックでレイヤーの色を選びます（選んだレイヤーにまとめて付けます）。");
+      case "name":
+        return tr("三角でサムネイルと主線・彩色プレーンを開閉、ダブルクリックでレイヤー名を変更。");
+      default:
+        return "";
+    }
   }
 
   function tooltip(h) {
@@ -1337,17 +1563,37 @@ export function createTimelinePanel({ invoke }) {
   function layerPress(e, h) {
     if (h.row < 0) return;
     const layer = view.rows[h.row].layer;
-    if (h.x <= CHEVRON_WIDTH) {
+    const modified = e.shiftKey || e.metaKey || e.ctrlKey;
+    const plane = planeAt(h);
+    if (plane && !modified) {
+      sweepBegin(h.row, plane);
+      return;
+    }
+    // 開いた行の下の部分は、選ぶだけ。
+    const col = inBand(h) ? columnAt(h.x) : columnLayout().find((c) => c.id === "name");
+    if (col?.id === "name" && inBand(h) && h.x < col.x0 + TWIRL_WIDTH) {
       toggleExpanded(layer);
       return;
     }
-    if (h.x <= MARKER_WIDTH) {
+    if (col?.id === "visible" && !modified) {
       sweepBegin(h.row, "visible");
       return;
     }
-    const box = planeBoxes().find((b) => h.x >= b.x0 && h.x <= b.x1);
-    if (box && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
-      sweepBegin(h.row, box.plane);
+    if (col?.id === "label" && !modified) {
+      labelMenu(e.clientX, e.clientY, layer);
+      return;
+    }
+    if (col?.id === "solo" && !modified) {
+      if (e.altKey) {
+        // このレイヤーだけをソロに（もうそれだけがソロなら外す）。
+        const row = view.rows[h.row];
+        const only = !(row.solo && view.rows.filter((r) => r.solo).length === 1);
+        invoke("view_set_solo", { layers: [layer], on: only, only })
+          .then(() => call("timeline_view"))
+          .catch((err) => showStatus(String(err), true));
+        return;
+      }
+      sweepBegin(h.row, "solo");
       return;
     }
     if (e.shiftKey) {
@@ -1366,10 +1612,11 @@ export function createTimelinePanel({ invoke }) {
   // 押した行で値を決め（見えていれば隠す、隠れていれば見せる）、上下になぞった行をすべてその値に
   // する。戻っても反転しない。見た目はすぐ変え、Rust へは前の 1 回が返ってから、溜まった行を
   // まとめて送る（1 行ごとに合成し直すと重い。使用色のなぞりと同じ。#197）。
-  const SWEEP_FIELD = { visible: "visible", line: "line_plane", paint: "paint_plane" };
+  const SWEEP_FIELD = { visible: "visible", line: "line_plane", paint: "paint_plane", solo: "solo" };
   const sweepShown = new Map(); // `${what}:${layer}` → まだ Rust へ送り終えていない値
   let sweepQueue = Promise.resolve();
-  const shownOf = (row, what) => (what === "visible" ? row.visible : row[SWEEP_FIELD[what]] !== false);
+  const shownOf = (row, what) =>
+    what === "visible" ? row.visible : what === "solo" ? !!row.solo : row[SWEEP_FIELD[what]] !== false;
   /// 届いた表示に、まだ送り終えていない分を重ねる（送る前の値へ一瞬戻って見えないように）。
   function overlaySweep(v) {
     if (!sweepShown.size || !v?.rows) return;
@@ -1391,6 +1638,8 @@ export function createTimelinePanel({ invoke }) {
     const d = drag;
     const row = view.rows[rowIndex];
     if (!row || d.touched.has(row.layer)) return;
+    // 主線・彩色は、開いている行だけ（閉じた行には出ていない）。
+    if ((d.what === "line" || d.what === "paint") && !expanded.has(row.layer)) return;
     d.touched.add(row.layer);
     if (shownOf(row, d.what) === d.state) return;
     sweepShown.set(`${d.what}:${row.layer}`, d.state);
@@ -1424,6 +1673,9 @@ export function createTimelinePanel({ invoke }) {
           const result = await invoke("timeline_edit", { edit: { op: "set_visible_layers", layers, visible: d.state } });
           if (result.message) showStatus(result.message, result.error);
           next = [result.view, !result.error];
+        } else if (d.what === "solo") {
+          await invoke("view_set_solo", { layers, on: d.state });
+          next = [await invoke("timeline_view"), false];
         } else {
           await invoke("view_set_planes", { layers, plane: d.what, on: d.state });
           next = [await invoke("timeline_view"), false];
@@ -1466,9 +1718,10 @@ export function createTimelinePanel({ invoke }) {
   function startRename(row) {
     const layer = view.rows[row];
     rename.style.display = "block";
-    rename.style.left = `${MARKER_WIDTH}px`;
+    const col = columnLayout().find((c) => c.id === "name");
+    rename.style.left = `${col.x0 + TWIRL_WIDTH}px`;
     rename.style.top = `${rowY(row) + 2}px`;
-    rename.style.width = `${LAYER_WIDTH - MARKER_WIDTH - 6}px`;
+    rename.style.width = `${col.x1 - col.x0 - TWIRL_WIDTH - 4}px`;
     rename.style.height = `${rowHeight() - 4}px`;
     rename.value = layer.name;
     rename.dataset.layer = String(layer.layer);
@@ -1526,6 +1779,19 @@ export function createTimelinePanel({ invoke }) {
     ];
     if (sheet()) items.push("-", { label: "番号の正規化", action: () => normalizeDialog() });
     showMenu(x, y, items);
+  }
+
+  // ラベルの色を選ぶ（押したレイヤーが選んだレイヤーに入っていれば、選んだ全部へ）。
+  function labelMenu(x, y, layer) {
+    const layers = layerSelection.has(layer) ? [...layerSelection] : [layer];
+    const current = view.rows.find((r) => r.layer === layer)?.label ?? 0;
+    const pick = (label) => () =>
+      invoke("view_set_label", { layers, label }).then(() => call("timeline_view")).catch((err) => showStatus(String(err), true));
+    showMenu(x, y, [
+      { label: `${current === 0 ? "✓ " : ""}${tr("なし")}`, action: pick(0) },
+      "-",
+      ...LABEL_COLORS.map(([name, color], i) => ({ label: `${current === i + 1 ? "✓ " : ""}${tr(name)}`, swatch: color, action: pick(i + 1) })),
+    ]);
   }
 
   function cellMenu(x, y, h) {
@@ -1609,6 +1875,7 @@ export function createTimelinePanel({ invoke }) {
           continue;
         }
         const entry = el("div", { class: `tl-menu-item${item.enabled === false ? " disabled" : ""}${item.submenu ? " sub" : ""}` }, tr(item.label));
+        if (item.swatch) entry.prepend(el("span", { class: "tl-menu-swatch", style: `background:${item.swatch}` }));
         if (item.submenu) {
           entry.addEventListener("pointerenter", () => {
             doc.querySelectorAll(".tl-menu").forEach((m) => Number(m.dataset.level) > level && m.remove());

@@ -80,6 +80,11 @@ impl Shell {
         self.restored = false;
     }
 
+    /// 作品の metadata だけを変えた（メモ・レイヤーのラベル）。保存していない変更にする。
+    pub fn mark_meta_changed(&mut self) {
+        self.meta_dirty = true;
+    }
+
     pub fn is_dirty(&self, revision: (u64, u64)) -> bool {
         self.restored || self.meta_dirty || revision != self.saved
     }
@@ -625,7 +630,7 @@ pub fn memo_set(session: State<Shared>, shell: State<ShellShared>, text: String)
     if let Some(p) = &mut s.project {
         if project_meta::memo(&p.metadata) != text {
             project_meta::set_memo(&mut p.metadata, &text);
-            shell.lock().unwrap().meta_dirty = true;
+            shell.lock().unwrap().mark_meta_changed();
         }
     }
 }
