@@ -101,6 +101,13 @@ pub struct ClipRaster {
 /// ミップマップの番号からラスターを展開するもの（`reader.raster`）。
 pub trait RasterSource {
     fn raster(&mut self, mipmap: i64) -> Result<ClipRaster, ClipError>;
+
+    /// Layer 表の `MainId` が `layer` のセルを丸ごと描いたもの（ストレートの RGBA、
+    /// `width`×`height` のキャンバス）。描けなければ `None` で、そのときは保存された
+    /// 表示画像から合成する。
+    fn cel(&mut self, _layer: i64, _width: usize, _height: usize) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 /// セルのキー（コマとセル名、空のセル名は空セル）。

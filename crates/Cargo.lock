@@ -366,6 +366,7 @@ version = "0.1.0"
 dependencies = [
  "clipfile",
  "pma-core",
+ "pman-clip-vector",
  "rusqlite",
 ]
 
@@ -403,6 +404,10 @@ dependencies = [
  "pyo3",
  "rusqlite",
 ]
+
+[[package]]
+name = "pman-clip-vector"
+version = "0.1.0"
 
 [[package]]
 name = "png"

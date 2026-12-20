@@ -17,6 +17,9 @@ SPDX の全文に、Cargo.toml の authors（無ければ repository）を著作
 使い方（リポジトリのどこからでも）：
     python scripts/generate_third_party_licenses.py           # 書き出す
     python scripts/generate_third_party_licenses.py --check   # 今のファイルと違えば 1 で終わる
+    python scripts/generate_third_party_licenses.py --clip-vector <path>
+        # .clip のセルを描く部品（pman-clip-vector）を <path> の実装に差し替えた配布版の表記
+        # （packaging/macos/build_tauri_app.sh が使う。Cargo.lock も書き換わる）
 
 cargo が要る（Windows の依存も解決するので、初回は crate を取りに行く）。標準ライブラリだけで動く。
 """
@@ -50,6 +53,10 @@ SCOPES = [
 
 # このリポジトリの中の crate のうち、第三者のもの（取り込んで手を入れたもの）。
 VENDOR_DIR = ROOT / "crates" / "vendor"
+
+# PMAn 自身の部品として数える crate。.clip のセルを描く部品は、公開のソースでは
+# crates/pman-clip-vector の窓口、配布版は外の実装に差し替える（どちらも PMAn のもの）。
+FIRST_PARTY_NAMES = {"pman-clip-vector"}
 
 # 配布物を見て気をつける必要がある（コピーレフトの）ライセンス。
 COPYLEFT = re.compile(r"\b(A?GPL|LGPL|MPL|EPL|CDDL|EUPL|OSL|CC-BY-SA)", re.I)
@@ -93,9 +100,12 @@ class Crate:
         return f"{self.name} {self.version}"
 
 
-def cargo_metadata(manifest: Path, target: str) -> dict:
+def cargo_metadata(manifest: Path, target: str, clip_vector: Path | None = None) -> dict:
+    # 差し替えると依存が増えるので、そのときは Cargo.lock を固定しない。
+    extra = (["--config", f'patch.crates-io.pman-clip-vector.path="{clip_vector.as_posix()}"']
+             if clip_vector else ["--locked"])
     out = subprocess.run(
-        ["cargo", "metadata", "--locked", "--format-version", "1",
+        ["cargo", "metadata", *extra, "--format-version", "1",
          "--filter-platform", target, "--manifest-path", str(manifest)],
         # cargo の出力は UTF-8。Windows の既定の文字コード（cp1252 など）で読むと、
         # 日本語などの作者名で読めず stdout が None になる。
@@ -105,6 +115,8 @@ def cargo_metadata(manifest: Path, target: str) -> dict:
 
 
 def _is_first_party(pkg: dict) -> bool:
+    if pkg["name"] in FIRST_PARTY_NAMES:
+        return True
     if pkg.get("source") is not None:
         return False
     path = Path(pkg["manifest_path"]).resolve()
@@ -154,7 +166,8 @@ def collect(metadata_for=cargo_metadata) -> list[Crate]:
                     repository=pkg.get("repository") or pkg.get("homepage") or "",
                     authors=list(pkg.get("authors") or []),
                     manifest_dir=manifest_dir,
-                    vendored=pkg.get("source") is None,
+                    vendored=(pkg.get("source") is None
+                              and manifest_dir.resolve().is_relative_to(VENDOR_DIR)),
                 )
                 if pkg.get("license_file"):
                     crate.license = crate.license or f"see {pkg['license_file']}"
@@ -381,8 +394,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--check", action="store_true",
                         help="書き出さずに、今のファイルと同じか確かめる")
+    parser.add_argument("--clip-vector", type=Path, metavar="PATH",
+                        help=".clip のセルを描く部品を PATH の実装に差し替えた配布版の表記を作る")
     args = parser.parse_args(argv)
-    crates = collect()
+    if args.clip_vector:
+        clip_vector = args.clip_vector.resolve()
+        # 部品を使うのはアプリだけ（サムネイルの DLL には入らない）。
+        crates = collect(lambda manifest, target: cargo_metadata(
+            manifest, target, clip_vector if manifest.parent.name == "desktop" else None))
+    else:
+        crates = collect()
     text = render(crates)
     for n in concerns(crates):
         print(f"note: {n}", file=sys.stderr)

@@ -67,6 +67,27 @@ def test_linked_packages_follow_normal_edges_only(tmp_path):
     assert names == {"vendored", "linked", "deep"}
 
 
+def test_the_cel_source_is_first_party_wherever_it_is(tmp_path):
+    # Swapped in for the release build: the stub in crates/ or the implementation
+    # outside the repository are both PMAn's own. Path crates outside the
+    # repository that it pulls in are third-party, but not vendored.
+    outside = tmp_path / "outside"
+    packages = [
+        _pkg("app", gtl.ROOT / "desktop" / "Cargo.toml", source=None),
+        _pkg("pman-clip-vector", outside / "pman-clip-vector" / "Cargo.toml", source=None),
+        _pkg("celcodec", outside / "Cargo.toml", source=None),
+    ]
+    nodes = [
+        {"id": "app", "deps": [_dep("pman-clip-vector")]},
+        {"id": "pman-clip-vector", "deps": [_dep("celcodec")]},
+        {"id": "celcodec", "deps": []},
+    ]
+    metadata = {"packages": packages, "resolve": {"root": "app", "nodes": nodes}}
+    assert [p["name"] for p in gtl.linked_packages(metadata)] == ["celcodec"]
+    crates = gtl.collect(lambda manifest, target: metadata)
+    assert [(c.name, c.vendored) for c in crates] == [("celcodec", False)]
+
+
 def test_license_ids_handles_old_and_new_syntax():
     assert gtl.license_ids("MIT/Apache-2.0") == ["MIT", "Apache-2.0"]
     assert gtl.license_ids("(MIT OR Apache-2.0) AND Unicode-3.0") == [

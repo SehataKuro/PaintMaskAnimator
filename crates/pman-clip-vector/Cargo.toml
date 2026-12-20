@@ -1,0 +1,11 @@
+[package]
+name = "pman-clip-vector"
+version = "0.1.0"
+description = "PaintMaskAnimator の .clip のセルを CLIP STUDIO の描き方で描く部品の窓口（公開のソースでは何も描かない）"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+# 依存は無い。配布版は同じ名前・同じ版の実装に [patch] で差し替えて組む
+# （packaging/macos/build_tauri_app.sh の PMAN_CLIP_VECTOR）。
+[dependencies]

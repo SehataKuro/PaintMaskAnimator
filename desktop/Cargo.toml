@@ -59,3 +59,8 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# .clip のセルの描画（pma-clip-import が使う。crates/Cargo.toml と同じ）。配布版は
+# --config 'patch.crates-io.pman-clip-vector.path="..."' で実装に差し替える。
+[patch.crates-io]
+pman-clip-vector = { path = "../crates/pman-clip-vector" }
