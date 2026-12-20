@@ -457,7 +457,9 @@ export function createTimelinePanel({ invoke }) {
       showStatus(String(e), true);
     }
   }
-  const navigate = (to) => call("timeline_navigate", { to }, { reveal: true, changed: to === "next" });
+  // シートの「次へ」は末尾でコマを延ばす。連番で足す仮のコマは絵を変えないので、
+  // サムネイルを捨てない（大きな絵では取り直しに秒単位かかる）。
+  const navigate = (to) => call("timeline_navigate", { to }, { reveal: true, changed: to === "next" && sheet() });
   const setMode = (mode) => call("timeline_set_mode", { mode }, { changed: true, reveal: true });
   const setOptions = (options) => call("timeline_set_options", options);
   async function togglePlay() {
