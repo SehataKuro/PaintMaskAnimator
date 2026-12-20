@@ -133,6 +133,11 @@ button:disabled { color: var(--text-muted); opacity: 0.6; }
 .pma-size-field > input { width: 110px; text-align: right; font-variant-numeric: tabular-nums; }
 .pma-size-field > input:not(:focus) { cursor: ew-resize; }
 .pma-unit { color: var(--text-muted); }
+.pma-stepper { display: flex; flex-direction: column; gap: 2px; margin-left: -2px; }
+.pma-stepper > button { width: 18px; height: 13px; min-width: 0; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-alt); color: var(--text); cursor: pointer; }
+.pma-stepper > button:hover { border-color: var(--accent); }
+.pma-stepper > button:active { background: var(--selection); }
+.pma-stepper svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .pma-resize > .pma-link { grid-row: span 2; align-self: center; width: auto; height: auto; min-width: 0; padding: 2px; border: none; background: none; box-shadow: none; color: var(--text-muted); cursor: pointer; border-radius: 4px; }
 .pma-resize > .pma-link:hover { color: var(--text); background: var(--surface-alt); }
 .pma-resize > .pma-link.on { color: var(--accent); }

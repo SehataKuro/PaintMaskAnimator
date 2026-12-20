@@ -109,7 +109,45 @@ async function resizeCanvas() {
     scrub(input, false);
     const name = el("span", { class: "sh-label pma-scrub" }, label);
     scrub(name, true);
-    field.row = [name, el("div", { class: "pma-size-field" }, input, el("span", { class: "pma-unit" }, "px"))];
+    // 上下の矢印ボタン。押し続けると繰り返す（初めに少し待ってから速く）。
+    const stepper = el("div", { class: "pma-stepper" });
+    for (const dir of [1, -1]) {
+      const button = el("button", { type: "button", tabindex: "-1", "aria-label": dir > 0 ? tr("増やす") : tr("減らす") });
+      const svg = document.createElementNS(SVG, "svg");
+      svg.setAttribute("viewBox", "0 0 10 6");
+      svg.setAttribute("width", "10");
+      svg.setAttribute("height", "6");
+      svg.setAttribute("aria-hidden", "true");
+      const chevron = document.createElementNS(SVG, "path");
+      chevron.setAttribute("d", dir > 0 ? "M2 4.5L5 1.5L8 4.5" : "M2 1.5L5 4.5L8 1.5");
+      svg.append(chevron);
+      button.append(svg);
+      let timer = 0;
+      const stop = () => {
+        clearTimeout(timer);
+        timer = 0;
+      };
+      button.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        field.commit();
+        const step = () => field.set(field.value + dir * (e.shiftKey ? 10 : 1));
+        step();
+        const again = (delay) => {
+          timer = setTimeout(() => {
+            step();
+            again(40);
+          }, delay);
+        };
+        again(400);
+        button.setPointerCapture(e.pointerId);
+      });
+      button.addEventListener("pointerup", stop);
+      button.addEventListener("pointercancel", stop);
+      button.addEventListener("lostpointercapture", stop);
+      stepper.append(button);
+    }
+    field.row = [name, el("div", { class: "pma-size-field" }, input, stepper, el("span", { class: "pma-unit" }, "px"))];
     fields.push(field);
     return field;
   }
