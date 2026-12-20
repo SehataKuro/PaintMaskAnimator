@@ -6,9 +6,12 @@ const { invoke } = window.__TAURI__.core;
 import { el, openDialog, ask } from "./dialogs.js";
 import { notify } from "./tool_properties.js";
 import { tr } from "./i18n.js";
+import { enhanceNumberInput, attachLabelDrag, setNumber } from "./number_field.js";
 import { toolStore } from "./tools.js";
 
 let applyRect = () => {};
+// キャンバスの表示（viewer.js）。キャンバスサイズの変更のプレビューに使う。
+let viewer = null;
 
 // 文字の欄にいるときは、メニューのコピー・貼り付けを欄の中で行う（キャンバスを触らない）。
 function editingText() {
@@ -29,14 +32,151 @@ async function resizeCanvas() {
   const size = await invoke("edit_canvas_size");
   if (!size) return;
   const MAX = 16384;
-  const spin = (value) => el("input", { type: "number", min: "64", max: String(MAX), step: "1", value: String(value), style: { width: "110px" } });
-  const w = spin(size[0]);
-  const h = spin(size[1]);
-  const body = el("div", { class: "sh-form" },
-    el("span", { class: "sh-label" }, tr("幅")), w,
-    el("span", { class: "sh-label" }, tr("高さ")), h,
+  const clamp = (v) => Math.max(64, Math.min(MAX, Math.round(Number(v) || 64)));
+  // 幅・高さの欄（number_field.js：式・↑↓・矢印ボタン・ドラッグは、ほかの数の欄と同じ）。
+  // 縦横比をつなぐと、片方を変えたらもう片方も同じ比で変わる。
+  const SVG = "http://www.w3.org/2000/svg";
+  let linked = false;
+  let ratio = size[0] / size[1];
+  let syncing = false;
+  function sizeField(initial, label) {
+    const input = el("input", { type: "number", min: "64", max: String(MAX), step: "1", value: String(initial), "aria-label": label,
+      title: tr("式も書けます（例：*2・/2・+100）。ドラッグか ↑↓ で 1px ずつ、Shift で 10px ずつ。Ctrl を押しながらドラッグすると細かく動きます") });
+    enhanceNumberInput(input);
+    const field = {
+      input,
+      get value() {
+        return clamp(input.value);
+      },
+      other: null,
+    };
+    input.addEventListener("input", () => {
+      if (linked && !syncing && field.other && PLAIN_INT.test(input.value)) {
+        syncing = true;
+        setNumber(field.other.input, field === wf ? field.value / ratio : field.value * ratio);
+        syncing = false;
+      }
+      drawPreview();
+    });
+    const name = el("span", { class: "sh-label" }, label);
+    attachLabelDrag(name, input);
+    field.row = [name, el("div", { class: "pma-size-field" }, input.parentNode, el("span", { class: "pma-unit" }, "px"))];
+    return field;
+  }
+  const PLAIN_INT = /^\s*\d+\s*$/;
+  const wf = sizeField(size[0], tr("幅"));
+  const hf = sizeField(size[1], tr("高さ"));
+  wf.other = hf;
+  hf.other = wf;
+  const w = wf.input;
+  // 縦横比のリンク（鎖）。つないだときの比を保つ。
+  const link = el("button", { type: "button", class: "pma-link", "aria-pressed": "false" });
+  function paintLink() {
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("viewBox", "0 0 20 64");
+    svg.setAttribute("width", "20");
+    svg.setAttribute("height", "64");
+    svg.setAttribute("aria-hidden", "true");
+    const path = (d, cls) => {
+      const p = document.createElementNS(SVG, "path");
+      p.setAttribute("d", d);
+      if (cls) p.setAttribute("class", cls);
+      svg.append(p);
+    };
+    // かぎ括弧で幅・高さの 2 つをくくり、真ん中に鎖。外したら鎖を離して描く。
+    path("M3 8H11V20M11 44V56H3", "bracket");
+    if (linked) {
+      path("M6 30V26a4 4 0 0 1 8 0v4M6 34v4a4 4 0 0 0 8 0v-4M10 27v10");
+    } else {
+      path("M6 27V23a4 4 0 0 1 8 0v4M6 37v4a4 4 0 0 0 8 0v-4");
+    }
+    link.replaceChildren(svg);
+    link.classList.toggle("on", linked);
+    link.setAttribute("aria-pressed", String(linked));
+    link.title = linked ? tr("縦横比を固定しない") : tr("縦横比を固定");
+  }
+  link.addEventListener("click", () => {
+    linked = !linked;
+    ratio = wf.value / hf.value;
+    paintLink();
+  });
+  // 基準（元の絵を置く位置）。9 マスの一つを選ぶ。初めは中央。
+  let anchor = [1, 1];
+  // 矢印は右向きの形を回して使う（斜めも縦横も同じ長さ・太さ）。点は線の太さに合わせる。
+  function icon(dx, dy) {
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("viewBox", "-8 -8 16 16");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
+    svg.setAttribute("aria-hidden", "true");
+    if (dx === 0 && dy === 0) {
+      const dot = document.createElementNS(SVG, "circle");
+      dot.setAttribute("r", "3");
+      svg.append(dot);
+    } else {
+      const arrow = document.createElementNS(SVG, "path");
+      arrow.setAttribute("d", "M-4.5 0H4.5M1 -3.5L4.5 0L1 3.5");
+      arrow.setAttribute("transform", `rotate(${(Math.atan2(dy, dx) * 180) / Math.PI})`);
+      svg.append(arrow);
+    }
+    return svg;
+  }
+  const cells = [];
+  const grid = el("div", { class: "pma-anchor", role: "radiogroup", "aria-label": tr("基準") });
+  for (let y = 0; y < 3; y++) {
+    for (let x = 0; x < 3; x++) {
+      const cell = el("button", { type: "button", role: "radio" });
+      cell.addEventListener("click", () => { anchor = [x, y]; paint(); drawPreview(); });
+      cells.push(cell);
+      grid.append(cell);
+    }
+  }
+  // 選んだマスに印、まわりのマスに広がる向きの矢印（狭めるときも同じ向きで示す）。
+  function paint() {
+    const [ax, ay] = anchor;
+    cells.forEach((cell, i) => {
+      const x = i % 3;
+      const y = Math.floor(i / 3);
+      const on = x === ax && y === ay;
+      const dx = x - ax;
+      const dy = y - ay;
+      const near = Math.abs(dx) <= 1 && Math.abs(dy) <= 1;
+      cell.replaceChildren(...(on || near ? [icon(dx, dy)] : []));
+      cell.classList.toggle("on", on);
+      cell.setAttribute("aria-checked", String(on));
+      cell.title = [[tr("左上"), tr("上"), tr("右上")], [tr("左"), tr("中央"), tr("右")], [tr("左下"), tr("下"), tr("右下")]][y][x];
+    });
+  }
+  paint();
+
+  // プレビュー：窓が開いている間、キャンバスの表示を新しい大きさ・基準の位置で描く
+  // （文書は変えない）。
+  const previewBox = el("input", { type: "checkbox", checked: true });
+  const previewCheck = el("label", { class: "sh-check" }, previewBox, tr("プレビュー"));
+  function drawPreview() {
+    if (!viewer) return;
+    if (!previewBox.checked) {
+      viewer.setResizePreview(null);
+      return;
+    }
+    const [nw, nh] = [wf.value, hf.value];
+    // 中央で割り切れない 1px は右・下の側（pma-core の Anchor::offset と同じ）。
+    const offset = (p, from, to) => (p === 0 ? 0 : p === 1 ? Math.trunc((to - from) / 2) : to - from);
+    viewer.setResizePreview({ width: nw, height: nh, dx: offset(anchor[0], size[0], nw), dy: offset(anchor[1], size[1], nh) });
+  }
+  previewBox.addEventListener("change", drawPreview);
+  paintLink();
+  drawPreview();
+
+  const body = el("div", { class: "pma-resize" },
+    ...wf.row, link,
+    ...hf.row,
+    el("span", { class: "sh-label" }, tr("基準")), grid,
+    el("span", {}), previewCheck,
   );
-  const ok = await openDialog({
+  let ok;
+  try {
+    ok = await openDialog({
     title: tr("キャンバスサイズの変更"),
     body,
     buttons: [
@@ -45,10 +185,12 @@ async function resizeCanvas() {
     ],
     initialFocus: () => w,
   });
+  } finally {
+    viewer?.setResizePreview(null);
+  }
   if (!ok) return;
-  const clamp = (v) => Math.max(64, Math.min(MAX, Math.round(Number(v) || 64)));
   // 表示は document-changed（source が edit）で読み直す。
-  await invoke("edit_resize_canvas", { width: clamp(w.value), height: clamp(h.value) });
+  await invoke("edit_resize_canvas", { width: wf.value, height: hf.value, anchor });
 }
 
 /// 初期状態の保持・消去。尋ねる文が返ったら、はいのときだけもう一度呼ぶ。
@@ -171,8 +313,9 @@ const ACTIONS = {
 };
 
 /// 編集の操作を組み込む。`applyRect` はキャンバスへ変えた範囲を書く関数（app.js）。
-export function installEditOps({ applyRect: apply }) {
+export function installEditOps({ applyRect: apply, viewer: canvasViewer }) {
   applyRect = apply;
+  viewer = canvasViewer ?? null;
   window.addEventListener("pma-action", (e) => {
     const f = ACTIONS[e.detail?.id];
     if (!f) return;

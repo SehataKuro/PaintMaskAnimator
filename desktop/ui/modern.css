@@ -55,7 +55,7 @@ html .dv-default-tab:hover .dv-default-tab-action { opacity: 1; }
 /* ---- ボタン・入力 ---- */
 button { border-radius: var(--radius); transition: background-color 0.12s, border-color 0.12s, color 0.12s; }
 button:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-input[type="text"], input[type="number"], input[type="search"], select, textarea {
+input[type="text"], input[type="number"], input.pma-number, input[type="search"], select, textarea {
   border-radius: var(--radius);
 }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; box-shadow: var(--focus-ring); }

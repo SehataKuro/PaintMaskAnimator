@@ -611,5 +611,19 @@
   "紫": "Purple",
   "表示：目のアイコンで表示／非表示を切替（上下になぞると一括）。": "Visibility: click the eye to show or hide the layer (drag up or down to set several at once).",
   "ラベル：クリックでレイヤーの色を選びます（選んだレイヤーにまとめて付けます）。": "Label: click to pick a color for the layer (applies to all selected layers).",
-  "三角でサムネイルと主線・彩色プレーンを開閉、ダブルクリックでレイヤー名を変更。": "Click the triangle to show or hide thumbnails and the line/paint planes; double-click to rename the layer."
+  "三角でサムネイルと主線・彩色プレーンを開閉、ダブルクリックでレイヤー名を変更。": "Click the triangle to show or hide thumbnails and the line/paint planes; double-click to rename the layer.",
+  "基準": "Anchor",
+  "左上": "Top left",
+  "上": "Top",
+  "右上": "Top right",
+  "左": "Left",
+  "中央": "Center",
+  "右": "Right",
+  "左下": "Bottom left",
+  "下": "Bottom",
+  "右下": "Bottom right",
+  "基準の位置が不正です。": "The anchor position is invalid.",
+  "縦横比を固定": "Keep aspect ratio",
+  "縦横比を固定しない": "Don't keep aspect ratio",
+  "式も書けます（例：*2・/2・+100）。ドラッグか ↑↓ で 1px ずつ、Shift で 10px ずつ。Ctrl を押しながらドラッグすると細かく動きます": "You can type a formula (e.g. *2, /2, +100). Drag or press ↑/↓ to change by 1 px, or 10 px with Shift. Hold Ctrl while dragging for fine adjustment."
 }
