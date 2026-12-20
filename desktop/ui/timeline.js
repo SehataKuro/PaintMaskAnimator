@@ -264,8 +264,8 @@ export function createTimelinePanel({ invoke }) {
       const head = el("div", { class: `tl-col-head tl-col-${col.id}`, style: `left:${col.x0}px;width:${col.x1 - col.x0}px`, title: tr(COLUMN_NAMES[col.id]) });
       head.dataset.column = col.id;
       if (col.id === "visible") head.innerHTML = EYE_SVG;
-      else if (col.id === "solo") head.append(el("span", { class: "tl-col-solo" }));
-      else if (col.id === "label") head.append(el("span", { class: "tl-col-label" }));
+      else if (col.id === "solo") head.append(el("span", { class: "tl-col-solo-mark" }));
+      else if (col.id === "label") head.append(el("span", { class: "tl-col-label-mark" }));
       else {
         head.append(expandAll, el("span", { class: "tl-corner-label" }, tr("レイヤー名")), el("span", { class: "tl-stretch" }), layerAdd, layerDel);
       }
