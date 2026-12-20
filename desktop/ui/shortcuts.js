@@ -112,6 +112,8 @@ export function createKeyHandler({ run }) {
       for (const a of table.actions) {
         if (a.hold) continue;
         for (const key of a.keys) {
+          // 短く押す Space の再生は canvas_tools.js が受ける（押し続けるとハンド）。
+          if (a.id === "a_tl_play" && key === "Space") continue;
           if (key === a.menu_key) {
             // メニューに付けたキーは、macOS では OS のメニューが受ける。
             if (NATIVE_MENU) continue;

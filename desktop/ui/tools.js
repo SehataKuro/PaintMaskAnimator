@@ -108,6 +108,13 @@ export function holdKeys() {
   return out;
 }
 
+/// Space を短く押して離すと再生／停止するか。「タイムライン：再生／停止」のキーに Space が
+/// あるあいだだけ（既定。actions.rs の TAP_PLAY）。別のキーに変えたら Space では再生しない。
+export function spaceTapPlays() {
+  const keys = keysOf("a_tl_play");
+  return keys ? keys.includes("Space") : true;
+}
+
 /// ショートカットを添えた名前（issue #102）。キーが無ければ名前だけ。
 export function toolLabelWithKey(id) {
   const key = keysOf(`tool:${id}`)?.[0];
