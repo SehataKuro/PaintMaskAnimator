@@ -600,7 +600,12 @@ impl<'a> CelRenderer<'a> {
 
     /// セルを合成する（不透明度まで）。セル自身の合成モード・クリッピング・表示は使わない
     /// （空のキャンバスに描くので相手がなく、表示は CLIP の「今のコマ」の意味しかない）。
+    /// [`RasterSource::cel`] がセルを描けたら、合成せずにそれを使う。
     pub fn render(&mut self, cel: &ClipLayerRow) -> Result<PremulImage, ClipError> {
+        if let Some(rgba) = self.source.cel(cel.id, self.width, self.height) {
+            return PremulImage::from_straight(self.width, self.height, &rgba)
+                .map_err(|e| ClipError(e.to_string()));
+        }
         let stack = Stack::new();
         if self.can_render_qt(cel, &stack)? {
             let image = self.qt_content(cel, &stack)?;
@@ -860,6 +865,57 @@ mod tests {
                 assert!((a - b).abs() < 1e-6, "mode {mode}");
             }
         }
+    }
+
+    /// 保存された表示画像だけを持ち、`drawn` があればそのセルを丸ごと描くもの。
+    struct Source {
+        drawn: Option<Vec<u8>>,
+        cels: Vec<(i64, usize, usize)>,
+    }
+
+    impl RasterSource for Source {
+        fn raster(&mut self, _mipmap: i64) -> Result<ClipRaster, ClipError> {
+            Ok(ClipRaster {
+                width: 1,
+                height: 1,
+                channels: 4,
+                alpha_only: false,
+                default_white: false,
+                pixels: vec![10, 20, 30, 255],
+            })
+        }
+
+        fn cel(&mut self, layer: i64, width: usize, height: usize) -> Option<Vec<u8>> {
+            self.cels.push((layer, width, height));
+            self.drawn.clone()
+        }
+    }
+
+    #[test]
+    fn a_drawn_cel_is_used_instead_of_the_saved_render() {
+        let cel = row(&[("LayerRenderMipmap", 7)]);
+        let layers = HashMap::from([(1, cel.clone())]);
+        let mut source = Source {
+            drawn: Some(vec![200, 100, 50, 255, 0, 0, 0, 0]),
+            cels: vec![],
+        };
+        let image = CelRenderer::new(&mut source, &layers, 2, 1)
+            .render(&cel)
+            .unwrap();
+        assert_eq!(
+            qt_unpremultiply(&image),
+            vec![200, 100, 50, 255, 0, 0, 0, 0]
+        );
+        assert_eq!(source.cels, vec![(1, 2, 1)]);
+
+        let mut source = Source {
+            drawn: None,
+            cels: vec![],
+        };
+        let image = CelRenderer::new(&mut source, &layers, 2, 1)
+            .render(&cel)
+            .unwrap();
+        assert_eq!(qt_unpremultiply(&image), vec![10, 20, 30, 255, 0, 0, 0, 0]);
     }
 
     fn row(values: &[(&'static str, i64)]) -> ClipLayerRow {

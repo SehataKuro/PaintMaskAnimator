@@ -2789,6 +2789,7 @@ version = "0.1.0"
 dependencies = [
  "clipfile",
  "pma-core",
+ "pman-clip-vector",
  "rusqlite",
 ]
 
@@ -2813,6 +2814,10 @@ version = "0.1.0"
 dependencies = [
  "pma-core",
 ]
+
+[[package]]
+name = "pman-clip-vector"
+version = "0.1.0"
 
 [[package]]
 name = "png"

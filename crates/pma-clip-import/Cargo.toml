@@ -13,3 +13,5 @@ publish = false
 pma-core = { path = "../pma-core" }
 clipfile = { version = "1.2", path = "../vendor/clipfile", features = ["raster", "animation"] }
 rusqlite = { version = "0.39.0", default-features = false }
+# セルを CLIP STUDIO の描き方で描く部品（crates/pman-clip-vector。ワークスペースの [patch] で入る）。
+pman-clip-vector = "=0.1.0"

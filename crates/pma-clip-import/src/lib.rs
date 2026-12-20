@@ -10,6 +10,7 @@ use clipfile::{Animation, ClipFile, Database, Document, Limits, PixelFormat};
 use pma_core::import::clip::{read_animation, Progress};
 use pma_core::import::image::MAX_IMAGE_DIMENSION;
 use pma_core::project::archive::MAX_PROJECT_IMAGE_BYTES;
+use pman_clip_vector::CelSource;
 
 pub use pma_core::import::clip::{
     CelCurve, ClipAnimation, ClipError, ClipLayerRow, ClipMetadata, ClipRaster, RasterSource,
@@ -49,6 +50,8 @@ pub struct ClipReader {
     database: Database,
     document: Document,
     animation: Animation,
+    /// セルを CLIP STUDIO の描き方で描く部品（描けなければ None）。
+    cels: Option<CelSource>,
 }
 
 impl ClipReader {
@@ -76,6 +79,7 @@ impl ClipReader {
             database,
             document,
             animation,
+            cels: CelSource::open(path),
         })
     }
 
@@ -214,6 +218,11 @@ impl ClipReader {
 impl RasterSource for ClipReader {
     fn raster(&mut self, mipmap_id: i64) -> Result<ClipRaster, ClipError> {
         ClipReader::raster(self, mipmap_id)
+    }
+
+    fn cel(&mut self, layer: i64, width: usize, height: usize) -> Option<Vec<u8>> {
+        let rgba = self.cels.as_mut()?.render(layer, width, height)?;
+        (rgba.len() == width * height * 4).then_some(rgba)
     }
 }
 
