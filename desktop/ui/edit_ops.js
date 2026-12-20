@@ -6,8 +6,7 @@ const { invoke } = window.__TAURI__.core;
 import { el, openDialog, ask } from "./dialogs.js";
 import { notify } from "./tool_properties.js";
 import { tr } from "./i18n.js";
-import { evalExpression } from "./size_expr.js";
-import { attachDrag } from "./number_drag.js";
+import { enhanceNumberInput, attachLabelDrag, setNumber } from "./number_field.js";
 import { toolStore } from "./tools.js";
 
 let applyRect = () => {};
@@ -34,98 +33,37 @@ async function resizeCanvas() {
   if (!size) return;
   const MAX = 16384;
   const clamp = (v) => Math.max(64, Math.min(MAX, Math.round(Number(v) || 64)));
-  // 幅・高さの欄。式（*2・/2・+100 など）を書いて確定すると計算する。ドラッグ・↑↓で 1px ずつ
-  // （Shift で 10px）。縦横比をつなぐと、片方を変えたらもう片方も同じ比で変わる。
+  // 幅・高さの欄（number_field.js：式・↑↓・矢印ボタン・ドラッグは、ほかの数の欄と同じ）。
+  // 縦横比をつなぐと、片方を変えたらもう片方も同じ比で変わる。
   const SVG = "http://www.w3.org/2000/svg";
   let linked = false;
   let ratio = size[0] / size[1];
-  const fields = [];
+  let syncing = false;
   function sizeField(initial, label) {
-    const input = el("input", { type: "text", inputmode: "decimal", value: String(initial), spellcheck: "false", "aria-label": label,
+    const input = el("input", { type: "number", min: "64", max: String(MAX), step: "1", value: String(initial), "aria-label": label,
       title: tr("式も書けます（例：*2・/2・+100）。ドラッグか ↑↓ で 1px ずつ、Shift で 10px ずつ。Ctrl を押しながらドラッグすると細かく動きます") });
-    const field = { input, value: initial, other: null };
-    // 値を決める。other は縦横比をつないでいるときに合わせる欄。
-    field.set = (v, follow = true) => {
-      field.value = clamp(v);
-      input.value = String(field.value);
-      if (follow && linked && field.other) {
-        const o = field.other;
-        o.set(field === fields[0] ? field.value / ratio : field.value * ratio, false);
-      }
-      drawPreview();
-    };
-    // 欄の文字を確定する。式なら計算し、だめなら元に戻す。確定したら true。
-    field.commit = () => {
-      const text = input.value.trim();
-      if (text === String(field.value)) return false;
-      const v = evalExpression(text, field.value);
-      if (v === null) input.value = String(field.value);
-      else field.set(v);
-      return true;
+    enhanceNumberInput(input);
+    const field = {
+      input,
+      get value() {
+        return clamp(input.value);
+      },
+      other: null,
     };
     input.addEventListener("input", () => {
-      // 数字だけなら打つそばから表示に出す（式は確定してから）。
-      if (/^\d+$/.test(input.value.trim())) {
-        field.value = clamp(input.value);
-        if (linked && field.other) field.other.set(field === fields[0] ? field.value / ratio : field.value * ratio, false);
-        drawPreview();
+      if (linked && !syncing && field.other && PLAIN_INT.test(input.value)) {
+        syncing = true;
+        setNumber(field.other.input, field === wf ? field.value / ratio : field.value * ratio);
+        syncing = false;
       }
+      drawPreview();
     });
-    input.addEventListener("change", () => field.commit());
-    input.addEventListener("keydown", (e) => {
-      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-      e.preventDefault();
-      field.commit();
-      field.set(field.value + (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1));
-      input.select();
-    });
-    // ドラッグで変える（number_drag.js：どの数の欄とも同じ）。名前（幅・高さ）もつまめる。
-    const drag = { get: () => (field.commit(), field.value), set: (v) => field.set(v), input };
-    attachDrag(input, drag);
-    const name = el("span", { class: "sh-label pma-scrub" }, label);
-    attachDrag(name, { ...drag, always: true });
-    // 上下の矢印ボタン。押し続けると繰り返す（初めに少し待ってから速く）。
-    const stepper = el("div", { class: "pma-stepper" });
-    for (const dir of [1, -1]) {
-      const button = el("button", { type: "button", tabindex: "-1", "aria-label": dir > 0 ? tr("増やす") : tr("減らす") });
-      const svg = document.createElementNS(SVG, "svg");
-      svg.setAttribute("viewBox", "0 0 10 6");
-      svg.setAttribute("width", "10");
-      svg.setAttribute("height", "6");
-      svg.setAttribute("aria-hidden", "true");
-      const chevron = document.createElementNS(SVG, "path");
-      chevron.setAttribute("d", dir > 0 ? "M2 4.5L5 1.5L8 4.5" : "M2 1.5L5 4.5L8 1.5");
-      svg.append(chevron);
-      button.append(svg);
-      let timer = 0;
-      const stop = () => {
-        clearTimeout(timer);
-        timer = 0;
-      };
-      button.addEventListener("pointerdown", (e) => {
-        if (e.button !== 0) return;
-        e.preventDefault();
-        field.commit();
-        const step = () => field.set(field.value + dir * (e.shiftKey ? 10 : 1));
-        step();
-        const again = (delay) => {
-          timer = setTimeout(() => {
-            step();
-            again(40);
-          }, delay);
-        };
-        again(400);
-        button.setPointerCapture(e.pointerId);
-      });
-      button.addEventListener("pointerup", stop);
-      button.addEventListener("pointercancel", stop);
-      button.addEventListener("lostpointercapture", stop);
-      stepper.append(button);
-    }
-    field.row = [name, el("div", { class: "pma-size-field" }, input, stepper, el("span", { class: "pma-unit" }, "px"))];
-    fields.push(field);
+    const name = el("span", { class: "sh-label" }, label);
+    attachLabelDrag(name, input);
+    field.row = [name, el("div", { class: "pma-size-field" }, input.parentNode, el("span", { class: "pma-unit" }, "px"))];
     return field;
   }
+  const PLAIN_INT = /^\s*\d+\s*$/;
   const wf = sizeField(size[0], tr("幅"));
   const hf = sizeField(size[1], tr("高さ"));
   wf.other = hf;
@@ -158,7 +96,6 @@ async function resizeCanvas() {
     link.title = linked ? tr("縦横比を固定しない") : tr("縦横比を固定");
   }
   link.addEventListener("click", () => {
-    for (const f of fields) f.commit();
     linked = !linked;
     ratio = wf.value / hf.value;
     paintLink();
@@ -237,16 +174,6 @@ async function resizeCanvas() {
     el("span", { class: "sh-label" }, tr("基準")), grid,
     el("span", {}), previewCheck,
   );
-  // 式を書いた欄で Enter を押したら、窓を閉じずに計算だけする（窓の Enter より先に受ける）。
-  const onEnter = (e) => {
-    if (e.key !== "Enter" || e.isComposing) return;
-    const field = fields.find((f) => f.input === e.target);
-    if (!field || !field.commit()) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    field.input.select();
-  };
-  document.addEventListener("keydown", onEnter, true);
   let ok;
   try {
     ok = await openDialog({
@@ -259,11 +186,9 @@ async function resizeCanvas() {
     initialFocus: () => w,
   });
   } finally {
-    document.removeEventListener("keydown", onEnter, true);
     viewer?.setResizePreview(null);
   }
   if (!ok) return;
-  for (const f of fields) f.commit();
   // 表示は document-changed（source が edit）で読み直す。
   await invoke("edit_resize_canvas", { width: wf.value, height: hf.value, anchor });
 }

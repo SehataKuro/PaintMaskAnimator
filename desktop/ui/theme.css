@@ -115,7 +115,7 @@ button:disabled { color: var(--text-muted); opacity: 0.6; }
 .sh-dialog-buttons button, .sh-dialog button { padding: 4px 14px; border-radius: 5px; border: 1px solid var(--border); font: inherit; cursor: pointer; }
 .sh-dialog button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .sh-message { white-space: pre-wrap; line-height: 1.5; max-width: 520px; }
-.sh-dialog input[type="text"], .sh-dialog input[type="number"], .sh-dialog select, .sh-dialog textarea {
+.sh-dialog input[type="text"], .sh-dialog input[type="number"], .sh-dialog input.pma-number, .sh-dialog select, .sh-dialog textarea {
   background: var(--window); color: var(--text);
   border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; font: inherit;
 }
@@ -130,15 +130,18 @@ button:disabled { color: var(--text-muted); opacity: 0.6; }
 .pma-resize > .pma-anchor, .pma-resize > .sh-check { grid-column: 2 / span 2; }
 .pma-scrub { cursor: ew-resize; user-select: none; }
 .pma-size-field { display: flex; align-items: center; gap: 6px; }
-.pma-size-field > input { width: 110px; text-align: right; font-variant-numeric: tabular-nums; }
-.pma-size-field > input:not(:focus) { cursor: ew-resize; }
-/* 数の欄はどれもドラッグで変えられる（number_drag.js）。 */
-input[type="number"]:not(:focus):not(:disabled) { cursor: ew-resize; }
+.pma-size-field > .pma-num > input { width: 110px; text-align: right; font-variant-numeric: tabular-nums; }
 .pma-unit { color: var(--text-muted); }
-.pma-stepper { display: flex; flex-direction: column; gap: 2px; margin-left: -2px; }
-.pma-stepper > button { width: 18px; height: 13px; min-width: 0; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-alt); color: var(--text); cursor: pointer; }
-.pma-stepper > button:hover { border-color: var(--accent); }
-.pma-stepper > button:active { background: var(--selection); }
+/* 数の欄（number_field.js）：中の右に上下の矢印ボタンを重ねる。欄の幅は変えない。 */
+.pma-num { position: relative; display: inline-flex; vertical-align: middle; max-width: 100%; }
+.pma-num > input { padding-right: 16px !important; min-width: 0; }
+.pma-num > input:not(:focus):not(:disabled) { cursor: ew-resize; }
+.pma-stepper { position: absolute; top: 2px; bottom: 2px; right: 2px; width: 12px; display: flex; flex-direction: column; gap: 1px; opacity: 0.55; }
+.pma-num:hover > .pma-stepper, .pma-num:focus-within > .pma-stepper { opacity: 1; }
+.pma-num > .pma-stepper > button { flex: 1; width: 12px; min-width: 0; min-height: 0; height: auto; padding: 0; margin: 0; display: flex; align-items: center; justify-content: center; border: none; border-radius: 2px; background: none; color: var(--text); cursor: pointer; box-shadow: none; }
+.pma-num > .pma-stepper > button:hover { background: var(--surface-alt); color: var(--accent); }
+.pma-num > .pma-stepper > button:active { background: var(--selection); }
+.pma-num:has(> input:disabled) > .pma-stepper { display: none; }
 .pma-stepper svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .pma-resize > .pma-link { grid-row: span 2; align-self: center; width: auto; height: auto; min-width: 0; padding: 2px; border: none; background: none; box-shadow: none; color: var(--text-muted); cursor: pointer; border-radius: 4px; }
 .pma-resize > .pma-link:hover { color: var(--text); background: var(--surface-alt); }
