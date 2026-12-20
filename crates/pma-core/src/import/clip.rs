@@ -72,6 +72,57 @@ impl ClipLayerRow {
 /// セル名の曲線のキー（60Hz の時刻とセル名）。
 pub type CelCurve = Vec<(f64, String)>;
 
+/// セル名の曲線を持つ区間（CLIP のミキサーのクリップ）の置き場所。時刻はキーと同じ 60Hz。
+/// 区間の中の時刻 `motion_start..motion_end` を、タイムラインの `time_start..time_end` に置く。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CelClip {
+    pub time_start: f64,
+    pub time_end: f64,
+    pub motion_start: f64,
+    pub motion_end: f64,
+}
+
+/// 段（トラック）の区間をタイムラインの時刻に並べ、1本の曲線にする。区間の頭には
+/// その時刻に出ているセル（前にキーが無ければ最初のキーのセル）を置き、区間の外は空セル。
+/// 区間が重なれば後ろの区間が勝つ。
+pub fn place_cel_clips(clips: &[(CelClip, CelCurve)]) -> CelCurve {
+    let mut clips: Vec<&(CelClip, CelCurve)> = clips
+        .iter()
+        .filter(|(clip, _)| clip.time_start < clip.time_end)
+        .collect();
+    clips.sort_by(|a, b| a.0.time_start.total_cmp(&b.0.time_start));
+    let mut placed: CelCurve = Vec::new();
+    for (index, (clip, keys)) in clips.iter().enumerate() {
+        let end = clips.get(index + 1).map_or(clip.time_end, |(next, _)| {
+            clip.time_end.min(next.time_start)
+        });
+        let speed = (clip.motion_end - clip.motion_start) / (clip.time_end - clip.time_start);
+        let to_time = |motion: f64| {
+            if speed > 0.0 {
+                clip.time_start + (motion - clip.motion_start) / speed
+            } else {
+                clip.time_start
+            }
+        };
+        let first = keys
+            .iter()
+            .rev()
+            .find(|(time, _)| *time <= clip.motion_start + 1e-6)
+            .or(keys.first())
+            .map_or(String::new(), |(_, tag)| tag.clone());
+        placed.retain(|(time, _)| *time < clip.time_start);
+        placed.push((clip.time_start, first));
+        for (time, tag) in keys {
+            let at = to_time(*time);
+            if *time > clip.motion_start + 1e-6 && at < end {
+                placed.push((at, tag.clone()));
+            }
+        }
+        placed.push((end, String::new()));
+    }
+    placed
+}
+
 /// アニメーションの値（clipfile が読んだもの）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClipMetadata {
@@ -84,6 +135,20 @@ pub struct ClipMetadata {
     /// Layer 表の行（MainId の順）。
     pub layers: Vec<ClipLayerRow>,
     /// セルを並べるトラック（レイヤーの MainId とセル名の曲線）。
+    pub tracks: Vec<(i64, Vec<CelCurve>)>,
+    /// ほかのタイムライン（兼用カット。CLIP のタイムラインの並びで、このタイムラインは除く）。
+    pub other_timelines: Vec<ClipTimelineMetadata>,
+    /// このタイムラインの、CLIP のタイムラインの並びでの位置。
+    pub timeline_position: usize,
+}
+
+/// ほかのタイムラインの値（[`ClipMetadata`] のタイムラインの分だけ）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClipTimelineMetadata {
+    pub name: String,
+    pub fps: f64,
+    pub start_frame: f64,
+    pub end_frame: f64,
     pub tracks: Vec<(i64, Vec<CelCurve>)>,
 }
 
@@ -137,9 +202,62 @@ pub struct ClipAnimation {
     pub start_frame: i64,
     pub end_frame: i64,
     pub layers: Vec<AnimationLayer>,
+    /// ほかのタイムライン（兼用カット）。列は `layers` と同じ並び、絵も共有する。
+    pub timelines: Vec<ClipTimeline>,
+    /// このタイムラインを、タイムラインの一覧のどこに置くか（`timelines` の並びへ差し込む）。
+    pub timeline_position: usize,
+    /// 読み込めたが知らせたいこと。
+    pub notes: Vec<String>,
+}
+
+/// ほかのタイムラインのタイミング。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClipTimeline {
+    pub name: String,
+    pub start_frame: i64,
+    pub end_frame: i64,
+    /// 列（[`ClipAnimation::layers`] の並び）ごとのキー。
+    pub keys: Vec<Vec<CelKey>>,
 }
 
 impl ClipAnimation {
+    /// `index` 番目のほかのタイムラインの列。絵は `layers` と共有する。
+    pub fn timeline_layers(&self, index: usize) -> Vec<AnimationLayer> {
+        self.layers
+            .iter()
+            .zip(&self.timelines[index].keys)
+            .map(|(layer, keys)| AnimationLayer {
+                name: layer.name.clone(),
+                keys: keys.clone(),
+                cels: layer.cels.clone(),
+            })
+            .collect()
+    }
+
+    /// どのタイムラインにも置かれていないセルの数。
+    pub fn unused_cels(&self) -> usize {
+        self.layers
+            .iter()
+            .enumerate()
+            .map(|(li, layer)| {
+                let used = |tag: &str| {
+                    let placed = |keys: &[CelKey], start: i64, end: i64| {
+                        layer_runs(keys, start, end)
+                            .iter()
+                            .any(|(_, _, t)| t == tag)
+                    };
+                    placed(&layer.keys, self.start_frame, self.end_frame)
+                        || self.timelines.iter().any(|t| {
+                            t.keys
+                                .get(li)
+                                .is_some_and(|keys| placed(keys, t.start_frame, t.end_frame))
+                        })
+                };
+                layer.cels.iter().filter(|(tag, _)| !used(tag)).count()
+            })
+            .sum()
+    }
+
     /// フォルダーの数。
     pub fn folder_count(&self) -> usize {
         self.layers.len()
@@ -408,35 +526,8 @@ pub fn read_animation(
     let mut completed = 0;
     for ((folder, candidates), children) in tracks.iter().zip(&folder_children) {
         let has = |tag: &str| children.iter().any(|(name, _)| name == tag);
-        let mut raw_keys: &[(f64, String)] = candidates.first().map_or(&[], |c| c.as_slice());
-        let mut best: Option<usize> = None;
-        for curve in candidates.iter() {
-            if curve.iter().all(|(_, tag)| tag.is_empty() || has(tag))
-                && best.is_none_or(|len| curve.len() > len)
-            {
-                best = Some(curve.len());
-                raw_keys = curve;
-            }
-        }
-        // 負のキーは 0 コマへ持ち越さない（絵は下の連番として残る）。
-        let keys: Vec<CelKey> = raw_keys
-            .iter()
-            .map(|(time, tag)| CelKey {
-                frame: py_round(time * fps / 60.0),
-                tag: tag.clone(),
-            })
-            .filter(|key| key.frame >= 0)
-            .collect();
-        let missing: BTreeSet<&str> = keys
-            .iter()
-            .filter(|key| {
-                !key.tag.is_empty()
-                    && (start_frame..=end_frame).contains(&key.frame)
-                    && !has(&key.tag)
-            })
-            .map(|key| key.tag.as_str())
-            .collect();
-        if let Some(missing) = missing.first() {
+        let keys = curve_keys(candidates, fps, has);
+        if let Some(missing) = missing_tag(&keys, start_frame, end_frame, has) {
             return Err(ClipError(format!(
                 "アニメーションフォルダー「{}」にセル「{missing}」がありません。",
                 folder.name
@@ -480,7 +571,7 @@ pub fn read_animation(
         return Ok(None);
     }
     check_frames(width, height, start_frame, end_frame, &parsed)?;
-    Ok(Some(ClipAnimation {
+    let mut animation = ClipAnimation {
         source_name: source_name.to_string(),
         timeline_name: metadata.timeline_name.clone(),
         width,
@@ -489,7 +580,121 @@ pub fn read_animation(
         start_frame,
         end_frame,
         layers: parsed,
-    }))
+        timelines: Vec::new(),
+        timeline_position: 0,
+        notes: Vec::new(),
+    };
+    // ほかのタイムラインは、同じフォルダーの列に置く（絵は共有する）。読めないものは外して知らせる。
+    let folder_ids: Vec<i64> = tracks.iter().map(|(row, _)| row.id).collect();
+    for (index, other) in metadata.other_timelines.iter().enumerate() {
+        if index < metadata.timeline_position {
+            animation.timeline_position += 1;
+        }
+        match other_timeline(&animation, &folder_ids, other) {
+            Ok(timeline) => animation.timelines.push(timeline),
+            Err(e) => {
+                if index < metadata.timeline_position {
+                    animation.timeline_position -= 1;
+                }
+                animation.notes.push(format!(
+                    "タイムライン「{}」は読み込めなかったので外しました：{}",
+                    other.name, e.0
+                ));
+            }
+        }
+    }
+    Ok(Some(animation))
+}
+
+/// トラックの曲線から、セルがそろう一番長いものをコマのキーにする（無ければ最初の曲線）。
+/// 負のキーは 0 コマへ持ち越さない（絵は下の連番として残る）。
+fn curve_keys(candidates: &[CelCurve], fps: f64, has: impl Fn(&str) -> bool) -> Vec<CelKey> {
+    let mut raw_keys: &[(f64, String)] = candidates.first().map_or(&[], |c| c.as_slice());
+    let mut best: Option<usize> = None;
+    for curve in candidates {
+        if curve.iter().all(|(_, tag)| tag.is_empty() || has(tag))
+            && best.is_none_or(|len| curve.len() > len)
+        {
+            best = Some(curve.len());
+            raw_keys = curve;
+        }
+    }
+    raw_keys
+        .iter()
+        .map(|(time, tag)| CelKey {
+            frame: py_round(time * fps / 60.0),
+            tag: tag.clone(),
+        })
+        .filter(|key| key.frame >= 0)
+        .collect()
+}
+
+/// 範囲のキーのうち、フォルダーに無いセル名（名前の順で最初のもの）。
+fn missing_tag(
+    keys: &[CelKey],
+    start_frame: i64,
+    end_frame: i64,
+    has: impl Fn(&str) -> bool,
+) -> Option<String> {
+    let missing: BTreeSet<&str> = keys
+        .iter()
+        .filter(|key| {
+            !key.tag.is_empty() && (start_frame..=end_frame).contains(&key.frame) && !has(&key.tag)
+        })
+        .map(|key| key.tag.as_str())
+        .collect();
+    missing.first().map(|tag| tag.to_string())
+}
+
+/// ほかのタイムラインのキーを、読んだ列（`folder_ids` はその Layer の MainId）に合わせる。
+/// トラックの無い列は空セル。
+fn other_timeline(
+    animation: &ClipAnimation,
+    folder_ids: &[i64],
+    other: &ClipTimelineMetadata,
+) -> Result<ClipTimeline, ClipError> {
+    let start_frame = py_round(other.start_frame).max(0);
+    let end_frame = py_round(other.end_frame).max(0);
+    let mut keys = Vec::with_capacity(animation.layers.len());
+    for (layer, id) in animation.layers.iter().zip(folder_ids) {
+        let has = |tag: &str| layer.cels.iter().any(|(name, _)| name == tag);
+        let layer_keys = other
+            .tracks
+            .iter()
+            .find(|(track, _)| track == id)
+            .map_or_else(Vec::new, |(_, curves)| curve_keys(curves, other.fps, has));
+        if let Some(missing) = missing_tag(&layer_keys, start_frame, end_frame, has) {
+            return Err(ClipError(format!(
+                "アニメーションフォルダー「{}」にセル「{missing}」がありません。",
+                layer.name
+            )));
+        }
+        keys.push(layer_keys);
+    }
+    let timeline = ClipTimeline {
+        name: other.name.clone(),
+        start_frame,
+        end_frame,
+        keys,
+    };
+    let layers: Vec<AnimationLayer> = animation
+        .layers
+        .iter()
+        .zip(&timeline.keys)
+        .map(|(layer, keys)| AnimationLayer {
+            name: layer.name.clone(),
+            keys: keys.clone(),
+            cels: layer.cels.clone(),
+        })
+        .collect();
+    check_frames(
+        animation.width,
+        animation.height,
+        start_frame,
+        end_frame,
+        &layers,
+    )?;
+    Ok(timeline)
 }
 
 #[cfg(test)]
@@ -527,5 +732,130 @@ mod tests {
             ]
         );
         assert_eq!(layer_runs(&[], 0, 2), vec![(0, 3, String::new())]);
+    }
+
+    fn clip(time: (f64, f64), motion: (f64, f64)) -> CelClip {
+        CelClip {
+            time_start: time.0,
+            time_end: time.1,
+            motion_start: motion.0,
+            motion_end: motion.1,
+        }
+    }
+
+    fn curve(keys: &[(f64, &str)]) -> CelCurve {
+        keys.iter().map(|(t, tag)| (*t, tag.to_string())).collect()
+    }
+
+    #[test]
+    fn clips_are_placed_at_their_timeline_time() {
+        // 2つ目の区間は区間の中の 40 から始まり、タイムラインの 250 に置かれる。
+        // 1つ目の区間の頭のセルは、前のキー（-5 の「0」）が出ている。
+        let placed = place_cel_clips(&[
+            (
+                clip((250.0, 400.0), (40.0, 190.0)),
+                curve(&[(40.0, "2"), (62.5, "3")]),
+            ),
+            (
+                clip((100.0, 120.0), (0.0, 20.0)),
+                curve(&[(-5.0, "0"), (5.0, "1"), (40.0, "9")]),
+            ),
+        ]);
+        assert_eq!(
+            placed,
+            curve(&[
+                (100.0, "0"),
+                (105.0, "1"),
+                (120.0, ""),
+                (250.0, "2"),
+                (272.5, "3"),
+                (400.0, ""),
+            ])
+        );
+        // 前にキーが無ければ最初のキーのセル。重なれば後ろの区間が勝つ。
+        let placed = place_cel_clips(&[
+            (clip((0.0, 20.0), (0.0, 20.0)), curve(&[(5.0, "a")])),
+            (clip((10.0, 30.0), (0.0, 20.0)), curve(&[(0.0, "b")])),
+        ]);
+        assert_eq!(
+            placed,
+            curve(&[(0.0, "a"), (5.0, "a"), (10.0, "b"), (30.0, "")])
+        );
+    }
+
+    /// セルは `cel` で描く（どのセルも同じ1色）。
+    struct Cels;
+
+    impl RasterSource for Cels {
+        fn raster(&mut self, _mipmap: i64) -> Result<ClipRaster, ClipError> {
+            fail("no rasters")
+        }
+
+        fn cel(&mut self, _layer: i64, width: usize, height: usize) -> Option<Vec<u8>> {
+            Some([0, 0, 0, 255].repeat(width * height))
+        }
+    }
+
+    fn row(id: i64, name: &str, children: Vec<i64>) -> ClipLayerRow {
+        ClipLayerRow {
+            id,
+            name: name.into(),
+            children,
+            values: Vec::new(),
+        }
+    }
+
+    fn timeline(name: &str, end: f64, keys: &[(f64, &str)]) -> ClipTimelineMetadata {
+        ClipTimelineMetadata {
+            name: name.into(),
+            fps: 24.0,
+            start_frame: 0.0,
+            end_frame: end,
+            tracks: vec![(1, vec![curve(keys)])],
+        }
+    }
+
+    #[test]
+    fn other_timelines_share_the_folders_and_unreadable_ones_are_left_out() {
+        // CLIP の並びは「T1」「T2」（開いていた）「bad」（フォルダーに無いセル）。
+        let metadata = ClipMetadata {
+            width: 2.0,
+            height: 2.0,
+            fps: 24.0,
+            start_frame: 0.0,
+            end_frame: 3.0,
+            timeline_name: "T2".into(),
+            layers: vec![
+                row(1, "A", vec![3, 2]),
+                row(2, "1", Vec::new()),
+                row(3, "2", Vec::new()),
+            ],
+            tracks: vec![(1, vec![curve(&[(0.0, "1")])])],
+            other_timelines: vec![
+                timeline("T1", 1.0, &[(0.0, ""), (2.5, "2")]),
+                timeline("bad", 1.0, &[(0.0, "9")]),
+            ],
+            timeline_position: 1,
+        };
+        let animation = read_animation("cut.clip", &metadata, &mut Cels, &mut |_, _, _| true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(animation.timeline_position, 1);
+        assert_eq!(
+            animation.timelines,
+            vec![ClipTimeline {
+                name: "T1".into(),
+                start_frame: 0,
+                end_frame: 1,
+                keys: vec![vec![key(0, ""), key(1, "2")]],
+            }]
+        );
+        assert_eq!(animation.notes.len(), 1);
+        assert!(animation.notes[0].contains("「bad」"));
+        // 「1」は T2、「2」は T1 に置かれているので、どこにも使われないセルは無い。
+        assert_eq!(animation.unused_cels(), 0);
+        let layers = animation.timeline_layers(0);
+        assert_eq!(layers[0].keys, vec![key(0, ""), key(1, "2")]);
+        assert_eq!(layers[0].cels.len(), 2);
     }
 }

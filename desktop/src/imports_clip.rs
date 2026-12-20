@@ -172,8 +172,36 @@ fn replaced_metadata(s: &mut Session, parsed: &ClipAnimation, fps: i64, clip: bo
 /// 今の文書を読んだアニメーションで置き換え（履歴は空）、絵を色塗り前の初期状態として
 /// 保持する（Qt の `_replace_document` と `initial_state.keep(confirm=False)`）。知らせの文を返す。
 pub fn replace_with_clip(s: &mut Session, parsed: &ClipAnimation) -> Result<String, String> {
-    let ((content_keys, archived), fps) =
-        (replace_document(s, parsed, true)?, display_fps(parsed.fps));
+    // ほかのタイムライン（兼用カット）は、同じ絵を共有するタイムラインにし、CLIP の並びに置く。
+    let add_timelines = |document: &mut Document, replaced: (usize, usize)| {
+        for (index, timeline) in parsed.timelines.iter().enumerate() {
+            let built = Document::from_animation(
+                parsed.width,
+                parsed.height,
+                timeline.start_frame,
+                timeline.end_frame,
+                &parsed.timeline_layers(index),
+                replaced,
+            )
+            .map_err(crate::i18n::err)?;
+            document
+                .push_timeline_from(&built.document, &timeline.name)
+                .map_err(crate::i18n::err)?;
+        }
+        document
+            .move_active_timeline(parsed.timeline_position)
+            .map_err(crate::i18n::err)
+    };
+    let ((content_keys, first_archived), fps) = (
+        replace_document_with(s, parsed, true, add_timelines)?,
+        display_fps(parsed.fps),
+    );
+    // どのタイムラインにも置かれていないセルの数（タイムラインが1本なら今までと同じ数）。
+    let archived = if parsed.timelines.is_empty() {
+        first_archived
+    } else {
+        parsed.unused_cels()
+    };
     let kept = s.edit_with(None, |doc, _| {
         let kept = doc.keep_initial_images(None);
         Ok((kept, kept > 0))
@@ -203,7 +231,7 @@ pub fn replace_with_clip(s: &mut Session, parsed: &ClipAnimation) -> Result<Stri
     } else {
         String::new()
     };
-    Ok(tf(
+    let mut message = tf(
         "CLIP STUDIOから{count}フォルダー・{count2}フレームを読み込みました。{note}{note2}{note3}",
         &[
             ("count", &parsed.folder_count()),
@@ -212,22 +240,19 @@ pub fn replace_with_clip(s: &mut Session, parsed: &ClipAnimation) -> Result<Stri
             ("note2", &fps_note),
             ("note3", &initial_note),
         ],
-    ))
+    );
+    for note in &parsed.notes {
+        message.push('\n');
+        message.push_str(&crate::i18n::msg(note));
+    }
+    Ok(message)
 }
 
 /// 今の文書を読んだアニメーションで置き換える（Qt の `_replace_document`、履歴は空）。
-/// CLIP とカットフォルダーで共通。(絵のあるキーの数, 連番に残したセルの数) を返す。
+/// CLIP とカットフォルダーで共通。開く前の文書に `extra` を当てる（兼用カットのほかの
+/// タイムラインを足すなど）。`extra` は置き換える前の文書の大きさも受け取る。
+/// (絵のあるキーの数, 連番に残したセルの数) を返す。
 // 【読み込み・編集：Group B】カットフォルダー（imports_layer.rs）も使う。
-pub fn replace_document(
-    s: &mut Session,
-    parsed: &ClipAnimation,
-    clip: bool,
-) -> Result<(usize, usize), String> {
-    replace_document_with(s, parsed, clip, |_, _| Ok(()))
-}
-
-/// [`replace_document`] と同じだが、開く前の文書に `extra` を当てる（兼用カットの
-/// ほかのタイムラインを足すなど）。`extra` は置き換える前の文書の大きさも受け取る。
 pub fn replace_document_with(
     s: &mut Session,
     parsed: &ClipAnimation,

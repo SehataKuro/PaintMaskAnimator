@@ -491,6 +491,24 @@ pub struct AnimationCurve {
     kind: String,
     axis: Option<String>,
     keyframes: Vec<AnimationCurveKeyframe>,
+    clip: Option<AnimationCurveClip>,
+}
+
+/// Placement of the mixer clip (`ActionNodeClip`) that owns a curve.
+///
+/// Key times are in the clip's own motion time. The clip plays motion time
+/// `motion_start..motion_end` over timeline time `time_start..time_end`; both
+/// are in the 60 Hz timebase of the keys.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AnimationCurveClip {
+    /// `TimeClip.Start`.
+    pub time_start: f64,
+    /// `TimeClip.End`.
+    pub time_end: f64,
+    /// `MotionClip.Start`.
+    pub motion_start: f64,
+    /// `MotionClip.End`.
+    pub motion_end: f64,
 }
 
 impl AnimationCurve {
@@ -510,6 +528,12 @@ impl AnimationCurve {
     #[must_use]
     pub fn keyframes(&self) -> &[AnimationCurveKeyframe] {
         &self.keyframes
+    }
+
+    /// Timeline placement of the owning mixer clip, when the mixer stores one.
+    #[must_use]
+    pub const fn clip(&self) -> Option<AnimationCurveClip> {
+        self.clip
     }
 }
 
@@ -5391,7 +5415,22 @@ fn parse_animation_curves(bytes: &[u8], limits: Limits) -> Result<Vec<AnimationC
         return Ok(Vec::new());
     };
     let mut curves = Vec::new();
+    let names = ClipNodeNames::new(&strings);
+    let mut time_clip = None;
+    let mut motion_clip = None;
     for start in data_start..=bytes.len().saturating_sub(12) {
+        if let Some(names) = &names {
+            if read_u32_at(bytes, start) == Some(names.action_node_clip)
+                && read_u32_at(bytes, start + 4) == Some(0)
+            {
+                time_clip = None;
+                motion_clip = None;
+            } else if let Some(range) = clip_range_at(bytes, start, names, names.time_clip) {
+                time_clip = Some(range);
+            } else if let Some(range) = clip_range_at(bytes, start, names, names.motion_clip) {
+                motion_clip = Some(range);
+            }
+        }
         let Some(header) = animation_curve_header(bytes, start, &strings, fcurve) else {
             continue;
         };
@@ -5401,16 +5440,95 @@ fn parse_animation_curves(bytes: &[u8], limits: Limits) -> Result<Vec<AnimationC
             "animation mixer curves",
         )?;
         let mut cursor = header.cursor;
-        curves.push(parse_animation_curve_fields(
+        let mut curve = parse_animation_curve_fields(
             bytes,
             &strings,
             &mut cursor,
             header.kind,
             header.axis,
             limits,
-        )?);
+        )?;
+        if let (Some((time_start, time_end)), Some((motion_start, motion_end))) =
+            (time_clip, motion_clip)
+        {
+            curve.clip = Some(AnimationCurveClip {
+                time_start,
+                time_end,
+                motion_start,
+                motion_end,
+            });
+        }
+        curves.push(curve);
     }
     Ok(curves)
+}
+
+/// String IDs of the mixer nodes that place a curve on the timeline.
+struct ClipNodeNames {
+    action_node_clip: u32,
+    time_clip: u32,
+    motion_clip: u32,
+    start: u32,
+    end: u32,
+    rate: u32,
+    double: u32,
+}
+
+impl ClipNodeNames {
+    fn new(strings: &[String]) -> Option<Self> {
+        let id = |name| string_id_optional(strings, name);
+        Some(Self {
+            action_node_clip: id("ActionNodeClip")?,
+            time_clip: id("TimeClip")?,
+            motion_clip: id("MotionClip")?,
+            start: id("Start")?,
+            end: id("End")?,
+            rate: id("Rate")?,
+            double: id("Double")?,
+        })
+    }
+}
+
+fn read_u32_at(bytes: &[u8], at: usize) -> Option<u32> {
+    let mut cursor = at;
+    read_u32_optional(bytes, &mut cursor)
+}
+
+/// A `TimeClip` or `MotionClip` node at `at`: no value, no attributes and the
+/// three `Double` children `Start`, `End` and `Rate` (each without attributes
+/// or children). Returns finite `(Start, End)` with `Start <= End`.
+fn clip_range_at(bytes: &[u8], at: usize, names: &ClipNodeNames, node: u32) -> Option<(f64, f64)> {
+    let mut cursor = at;
+    let mut next = || read_u32_optional(bytes, &mut cursor);
+    if next()? != node || next()? != 0 || next()? != 0 || next()? != 3 {
+        return None;
+    }
+    let (mut start, mut end, mut rate) = (None, None, None);
+    for _ in 0..3 {
+        let name = read_u32_optional(bytes, &mut cursor)?;
+        if read_u32_optional(bytes, &mut cursor)? != names.double {
+            return None;
+        }
+        let value = f64::from_le_bytes(bytes.get(cursor..cursor + 8)?.try_into().ok()?);
+        cursor += 8;
+        if read_u32_optional(bytes, &mut cursor)? != 0
+            || read_u32_optional(bytes, &mut cursor)? != 0
+        {
+            return None;
+        }
+        let slot = match name {
+            name if name == names.start => &mut start,
+            name if name == names.end => &mut end,
+            name if name == names.rate => &mut rate,
+            _ => return None,
+        };
+        if slot.replace(value).is_some() || !value.is_finite() {
+            return None;
+        }
+    }
+    let (start, end) = (start?, end?);
+    rate?;
+    (start <= end).then_some((start, end))
 }
 
 fn parse_secondary_animation_curves(
@@ -5811,6 +5929,7 @@ fn parse_animation_curve_fields(
         kind,
         axis,
         keyframes,
+        clip: None,
     })
 }
 
@@ -7464,6 +7583,133 @@ mod tests {
         assert_eq!(curves[0].keyframes()[0].interpolation(), Some("Linear"));
         assert_eq!(curves[0].keyframes()[0].left_slope(), Some(0.0));
         assert_eq!(curves[0].keyframes()[0].revise_constant(), Some(1));
+    }
+
+    /// Two `ActionNodeClip`s, each placing an `ImageCelName` curve, then a
+    /// curve outside any clip. Node layout follows CSP 2.1.0 mixers: name,
+    /// value type, value, attribute count, attributes, child count, children.
+    fn placed_cel_binc() -> Vec<u8> {
+        let strings = [
+            "null",
+            "Double",
+            "Single[]",
+            "String[]",
+            "ActionNodeClip",
+            "Name",
+            "",
+            "TimeClip",
+            "MotionClip",
+            "Start",
+            "End",
+            "Rate",
+            "FCurve",
+            "Type",
+            "ImageCelName",
+            "Frame",
+            "Value",
+            "Tag",
+            "1",
+            "2",
+        ];
+        let id = |name: &str| strings.iter().position(|value| *value == name).unwrap() as u32;
+        let mut bytes = Vec::from(b"cmt 0100binc".as_slice());
+        bytes.extend_from_slice(&[0; 4]);
+        push_u32(&mut bytes, strings.len() as u32);
+        for value in strings {
+            bytes.push(value.len() as u8);
+            bytes.extend_from_slice(value.as_bytes());
+        }
+        let range = |bytes: &mut Vec<u8>, node: &str, start: f64, end: f64| {
+            for value in [id(node), 0, 0, 3] {
+                push_u32(bytes, value);
+            }
+            for (field, value) in [("Start", start), ("End", end), ("Rate", 60.0)] {
+                push_u32(bytes, id(field));
+                push_u32(bytes, id("Double"));
+                bytes.extend_from_slice(&value.to_le_bytes());
+                push_u32(bytes, 0);
+                push_u32(bytes, 0);
+            }
+        };
+        let curve = |bytes: &mut Vec<u8>, keys: &[(f32, &str)]| {
+            for value in [id("FCurve"), 0, 1, id("Type"), id("ImageCelName"), 3] {
+                push_u32(bytes, value);
+            }
+            for field in ["Frame", "Value"] {
+                push_u32(bytes, id(field));
+                push_u32(bytes, id("Single[]"));
+                push_u32(bytes, keys.len() as u32);
+                for (index, (time, _)) in keys.iter().enumerate() {
+                    let value = if field == "Frame" {
+                        *time
+                    } else {
+                        index as f32
+                    };
+                    push_u32(bytes, value.to_bits());
+                }
+                push_u32(bytes, 0);
+                push_u32(bytes, 0);
+            }
+            push_u32(bytes, id("Tag"));
+            push_u32(bytes, id("String[]"));
+            push_u32(bytes, keys.len() as u32);
+            for (_, tag) in keys {
+                push_u32(bytes, id(tag));
+            }
+            push_u32(bytes, 0);
+            push_u32(bytes, 0);
+        };
+        for (time, motion, keys) in [
+            ((100.0, 120.0), (0.0, 20.0), [(0.0, "1"), (5.0, "2")]),
+            ((250.0, 400.0), (40.0, 190.0), [(40.0, "2"), (62.5, "1")]),
+        ] {
+            for value in [id("ActionNodeClip"), 0, 1, id("Name"), id(""), 3] {
+                push_u32(&mut bytes, value);
+            }
+            range(&mut bytes, "TimeClip", time.0, time.1);
+            range(&mut bytes, "MotionClip", motion.0, motion.1);
+            curve(&mut bytes, &keys);
+        }
+        for value in [id("ActionNodeClip"), 0, 1, id("Name"), id(""), 1] {
+            push_u32(&mut bytes, value);
+        }
+        curve(&mut bytes, &[(0.0, "1")]);
+        bytes
+    }
+
+    #[test]
+    fn reads_the_clip_placement_of_each_cel_curve() {
+        let curves = parse_animation_curves(&placed_cel_binc(), Limits::default()).unwrap();
+        let placements: Vec<_> = curves.iter().map(AnimationCurve::clip).collect();
+        assert_eq!(
+            placements,
+            vec![
+                Some(AnimationCurveClip {
+                    time_start: 100.0,
+                    time_end: 120.0,
+                    motion_start: 0.0,
+                    motion_end: 20.0,
+                }),
+                Some(AnimationCurveClip {
+                    time_start: 250.0,
+                    time_end: 400.0,
+                    motion_start: 40.0,
+                    motion_end: 190.0,
+                }),
+                None,
+            ]
+        );
+        let tags: Vec<Vec<_>> = curves
+            .iter()
+            .map(|curve| {
+                curve
+                    .keyframes()
+                    .iter()
+                    .map(|key| key.tag().unwrap())
+                    .collect()
+            })
+            .collect();
+        assert_eq!(tags, vec![vec!["1", "2"], vec!["2", "1"], vec!["1"]]);
     }
 
     #[test]

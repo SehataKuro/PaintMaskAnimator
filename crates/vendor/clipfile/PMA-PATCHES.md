@@ -34,3 +34,14 @@ existing rejection for other bit-packed and high-depth formats. The source
 file's 8-bit lower mipmaps were used to cross-check plane order and bit order.
 Synthetic black, white and transparent pixels cover this layout in the Python
 integration tests. Remove this patch when upstream supports this packing.
+
+`src/animation.rs`: expose the timeline placement of each primary `FCurve`
+(`AnimationCurve::clip`). A cel track can hold several `ActionNodeClip`s; each
+places its curve's motion time `MotionClip.Start..End` at timeline time
+`TimeClip.Start..End`, and key times are in the clip's motion time. The nodes are
+recognized only with the observed layout (no value, no attributes, exactly the
+`Double` children `Start`, `End` and `Rate`); otherwise `clip` is `None`. A curve
+takes the latest `TimeClip` and `MotionClip` seen since its `ActionNodeClip`.
+Observed in CSP 2.1.0 files whose tracks hold several clips. A synthetic mixer
+test covers two placed clips and an unplaced curve. Remove this patch when
+upstream exposes clip placement.
