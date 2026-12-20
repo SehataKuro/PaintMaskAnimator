@@ -7,6 +7,7 @@ import { el, openDialog, ask } from "./dialogs.js";
 import { notify } from "./tool_properties.js";
 import { tr } from "./i18n.js";
 import { evalExpression } from "./size_expr.js";
+import { attachDrag } from "./number_drag.js";
 import { toolStore } from "./tools.js";
 
 let applyRect = () => {};
@@ -78,45 +79,11 @@ async function resizeCanvas() {
       field.set(field.value + (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1));
       input.select();
     });
-    // ドラッグで変える。欄にいないときは押してすぐ離せば欄に入る。名前（幅・高さ）もつまめる。
-    // 1px 動かすと 1、Shift で 10、Ctrl（macOS は ⌃ か ⌘）で 0.1。値は整数のまま
-    // （細かいときは 10px 動かすと 1 変わる）。途中でキーを変えたら、そこから数え直す。
-    const scrubRate = (e) => (e.shiftKey ? 10 : e.ctrlKey || e.metaKey ? 0.1 : 1);
-    const scrub = (target, always) => {
-      let start = null;
-      target.addEventListener("pointerdown", (e) => {
-        if (e.button !== 0 || (!always && document.activeElement === input)) return;
-        e.preventDefault();
-        field.commit();
-        start = { x: e.clientX, value: field.value, rate: scrubRate(e), moved: false };
-        target.setPointerCapture(e.pointerId);
-      });
-      target.addEventListener("pointermove", (e) => {
-        if (!start) return;
-        const dx = e.clientX - start.x;
-        if (!start.moved && Math.abs(dx) < 3) return;
-        start.moved = true;
-        input.blur();
-        const rate = scrubRate(e);
-        if (rate !== start.rate) Object.assign(start, { x: e.clientX, value: field.value, rate });
-        const v = start.value + Math.round((e.clientX - start.x) * rate);
-        if (v !== field.value) field.set(v);
-      });
-      // macOS の ⌃ クリックで出るメニューは出さない。
-      target.addEventListener("contextmenu", (e) => e.preventDefault());
-      const end = () => {
-        if (start && !start.moved) {
-          input.focus();
-          input.select();
-        }
-        start = null;
-      };
-      target.addEventListener("pointerup", end);
-      target.addEventListener("pointercancel", () => (start = null));
-    };
-    scrub(input, false);
+    // ドラッグで変える（number_drag.js：どの数の欄とも同じ）。名前（幅・高さ）もつまめる。
+    const drag = { get: () => (field.commit(), field.value), set: (v) => field.set(v), input };
+    attachDrag(input, drag);
     const name = el("span", { class: "sh-label pma-scrub" }, label);
-    scrub(name, true);
+    attachDrag(name, { ...drag, always: true });
     // 上下の矢印ボタン。押し続けると繰り返す（初めに少し待ってから速く）。
     const stepper = el("div", { class: "pma-stepper" });
     for (const dir of [1, -1]) {
