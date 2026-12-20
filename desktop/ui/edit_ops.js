@@ -32,9 +32,40 @@ async function resizeCanvas() {
   const spin = (value) => el("input", { type: "number", min: "64", max: String(MAX), step: "1", value: String(value), style: { width: "110px" } });
   const w = spin(size[0]);
   const h = spin(size[1]);
+  // 基準（元の絵を置く位置）。9 マスの一つを選ぶ。初めは左上（これまでと同じ）。
+  let anchor = [0, 0];
+  const ARROWS = ["↖", "↑", "↗", "←", "", "→", "↙", "↓", "↘"];
+  const cells = [];
+  const grid = el("div", { class: "pma-anchor", role: "radiogroup", "aria-label": tr("基準") });
+  for (let y = 0; y < 3; y++) {
+    for (let x = 0; x < 3; x++) {
+      const cell = el("button", { type: "button", role: "radio" });
+      cell.addEventListener("click", () => { anchor = [x, y]; paint(); });
+      cells.push(cell);
+      grid.append(cell);
+    }
+  }
+  // 選んだマスに印、まわりのマスに広がる向きの矢印（狭めるときも同じ向きで示す）。
+  function paint() {
+    const [ax, ay] = anchor;
+    cells.forEach((cell, i) => {
+      const x = i % 3;
+      const y = Math.floor(i / 3);
+      const on = x === ax && y === ay;
+      const dx = x - ax;
+      const dy = y - ay;
+      const near = Math.abs(dx) <= 1 && Math.abs(dy) <= 1;
+      cell.textContent = on ? "●" : near ? ARROWS[(dy + 1) * 3 + (dx + 1)] : "";
+      cell.classList.toggle("on", on);
+      cell.setAttribute("aria-checked", String(on));
+      cell.title = [[tr("左上"), tr("上"), tr("右上")], [tr("左"), tr("中央"), tr("右")], [tr("左下"), tr("下"), tr("右下")]][y][x];
+    });
+  }
+  paint();
   const body = el("div", { class: "sh-form" },
     el("span", { class: "sh-label" }, tr("幅")), w,
     el("span", { class: "sh-label" }, tr("高さ")), h,
+    el("span", { class: "sh-label" }, tr("基準")), grid,
   );
   const ok = await openDialog({
     title: tr("キャンバスサイズの変更"),
@@ -48,7 +79,7 @@ async function resizeCanvas() {
   if (!ok) return;
   const clamp = (v) => Math.max(64, Math.min(MAX, Math.round(Number(v) || 64)));
   // 表示は document-changed（source が edit）で読み直す。
-  await invoke("edit_resize_canvas", { width: clamp(w.value), height: clamp(h.value) });
+  await invoke("edit_resize_canvas", { width: clamp(w.value), height: clamp(h.value), anchor });
 }
 
 /// 初期状態の保持・消去。尋ねる文が返ったら、はいのときだけもう一度呼ぶ。

@@ -124,6 +124,11 @@ button:disabled { color: var(--text-muted); opacity: 0.6; }
 .sh-form { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; align-items: center; }
 .sh-form > .sh-label { text-align: right; color: var(--text); }
 .sh-form > .sh-hint, .sh-hint { grid-column: 2; color: var(--text-muted); font-size: 12px; line-height: 1.45; margin-top: -2px; }
+/* キャンバスサイズの変更の基準（9 マス）。 */
+.pma-anchor { display: grid; grid-template-columns: repeat(3, 24px); grid-template-rows: repeat(3, 24px); gap: 2px; }
+.pma-anchor > button { width: 24px; height: 24px; padding: 0; border: 1px solid var(--border); border-radius: 3px; background: var(--surface-alt); color: var(--text); font-size: 12px; line-height: 1; cursor: pointer; }
+.pma-anchor > button:hover { border-color: var(--accent); }
+.pma-anchor > button.on { background: var(--selection); border-color: var(--accent); }
 .sh-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .sh-check { display: inline-flex; gap: 6px; align-items: center; }
 
