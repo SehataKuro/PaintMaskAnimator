@@ -13,13 +13,14 @@
 //! 画面へ知らせる（#107：再生中も再生ヘッドとキャンバスが動く）。
 
 use crate::i18n;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use pma_core::document::commands::TrackProperty;
 use pma_core::document::model::{Cell, CellNumber, Document, Position, Reference};
 use pma_core::document::timeline_panel::{self, InbetweenError};
-use pma_core::image::{Rect, RgbaImage};
+use pma_core::image::RgbaImage;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -70,6 +71,36 @@ pub struct TimelineUi {
     anchor: Option<(usize, usize)>,
     clock: PlayClock,
     clipboard: Option<Clip>,
+    thumbnails: ThumbnailCache,
+}
+
+/// 縮めたセルのサムネイルの控え（絵の世代と大きさごと）。絵の世代は書き込むたびに
+/// 新しくなるので、絵が変わらなければ同じものを返せる。連番タブでは列を移るたびに
+/// 仮のコマが増えて画面がサムネイルを取り直すが、そのたびに大きな絵を縮め直さない。
+#[derive(Default)]
+struct ThumbnailCache {
+    entries: HashMap<(u64, usize, usize), Arc<Vec<u8>>>,
+    bytes: usize,
+}
+
+/// 控えの上限。超えたら全部捨てて作り直す（見えている分だけがまた入る）。
+const THUMBNAIL_CACHE_BYTES: usize = 64 << 20;
+
+impl ThumbnailCache {
+    fn get(&mut self, image: &RgbaImage, width: usize, height: usize) -> Arc<Vec<u8>> {
+        let key = (image.generation(), width, height);
+        if let Some(hit) = self.entries.get(&key) {
+            return hit.clone();
+        }
+        let made = Arc::new(shrink(image, width, height));
+        if self.bytes + made.len() > THUMBNAIL_CACHE_BYTES {
+            self.entries.clear();
+            self.bytes = 0;
+        }
+        self.bytes += made.len();
+        self.entries.insert(key, made.clone());
+        made
+    }
 }
 
 /// 編集に失敗したときに戻す、選択と控えたセル。
@@ -97,6 +128,7 @@ impl Default for TimelineUi {
                 emitted: 0,
             },
             clipboard: None,
+            thumbnails: ThumbnailCache::default(),
         }
     }
 }
@@ -1564,15 +1596,14 @@ pub fn normalize_preview(doc: &Document) -> Vec<NormalizePreview> {
         .collect()
 }
 
-/// サムネイル（幅・高さに収まるよう縮めた RGBA。先頭 8 バイトに幅と高さ）。
-pub fn thumbnail(
+/// サムネイルにするセルの絵（列か番号で指す）。サムネイルは幅・高さに収まるよう縮めた
+/// RGBA で、先頭 8 バイトに幅と高さ（[`Session::timeline_thumbnail`]）。
+fn thumbnail_image(
     doc: &Document,
     layer: usize,
     column: Option<usize>,
     number: Option<i64>,
-    width: usize,
-    height: usize,
-) -> Vec<u8> {
+) -> Option<&RgbaImage> {
     let cell = match column {
         Some(column) => doc.position_cell(column, layer),
         None => number.and_then(|n| {
@@ -1580,10 +1611,7 @@ pub fn thumbnail(
             track.cells.get(&CellNumber::new(n).ok()?)
         }),
     };
-    match cell {
-        Some(cell) => shrink(&cell.image, width, height),
-        None => vec![0; 8],
-    }
+    cell.map(|cell| &cell.image)
 }
 
 // ---------------------------------------------------------------------------
@@ -1783,15 +1811,24 @@ impl Session {
     }
 
     pub fn timeline_thumbnail(
-        &self,
+        &mut self,
         layer: usize,
         column: Option<usize>,
         number: Option<i64>,
         width: usize,
         height: usize,
     ) -> Vec<u8> {
-        match self.document() {
-            Some(doc) => thumbnail(doc, layer, column, number, width, height),
+        let image = self
+            .project
+            .as_ref()
+            .and_then(|p| thumbnail_image(&p.document, layer, column, number));
+        match image {
+            Some(image) => self
+                .timeline
+                .thumbnails
+                .get(image, width, height)
+                .as_ref()
+                .clone(),
             None => vec![0; 8],
         }
     }
@@ -1808,35 +1845,42 @@ fn shrink(image: &RgbaImage, max_width: usize, max_height: usize) -> Vec<u8> {
         .min(1.0);
     let tw = ((w as f64 * scale).round() as usize).max(1);
     let th = ((h as f64 * scale).round() as usize).max(1);
-    let Ok(pixels) = image.copy_rgba_rect(Rect {
-        x: 0,
-        y: 0,
-        width: w,
-        height: h,
-    }) else {
-        return vec![0; 8];
-    };
+    let pixels = image.rgba();
     let mut out = Vec::with_capacity(8 + tw * th * 4);
     out.extend_from_slice(&(tw as u32).to_le_bytes());
     out.extend_from_slice(&(th as u32).to_le_bytes());
-    for ty in 0..th {
+    // 出力の1行ぶんの和を、元の行を1本ずつ通して足す（元の絵は行の順に1度だけ読む）。
+    // 出力の行は CPU の数ずつ同時に縮める。
+    let columns: Vec<(usize, usize)> = (0..tw)
+        .map(|tx| {
+            let x0 = tx * w / tw;
+            (x0, ((tx + 1) * w / tw).max(x0 + 1))
+        })
+        .collect();
+    let rows = pma_core::par::map_range(0..th, |ty| {
         let y0 = ty * h / th;
         let y1 = ((ty + 1) * h / th).max(y0 + 1);
-        for tx in 0..tw {
-            let x0 = tx * w / tw;
-            let x1 = ((tx + 1) * w / tw).max(x0 + 1);
-            let mut sum = [0u64; 4];
-            for y in y0..y1 {
-                for x in x0..x1 {
-                    let i = (y * w + x) * 4;
-                    for (s, &p) in sum.iter_mut().zip(&pixels[i..i + 4]) {
-                        *s += u64::from(p);
-                    }
+        let mut sums = vec![[0u64; 4]; tw];
+        for y in y0..y1 {
+            let row = &pixels[y * w * 4..(y + 1) * w * 4];
+            for (sum, &(x0, x1)) in sums.iter_mut().zip(&columns) {
+                for p in row[x0 * 4..x1 * 4].chunks_exact(4) {
+                    sum[0] += u64::from(p[0]);
+                    sum[1] += u64::from(p[1]);
+                    sum[2] += u64::from(p[2]);
+                    sum[3] += u64::from(p[3]);
                 }
             }
-            let n = ((y1 - y0) * (x1 - x0)) as u64;
-            out.extend(sum.iter().map(|s| (s / n) as u8));
         }
+        let mut line = Vec::with_capacity(tw * 4);
+        for (sum, &(x0, x1)) in sums.iter().zip(&columns) {
+            let n = ((y1 - y0) * (x1 - x0)) as u64;
+            line.extend(sum.iter().map(|s| (s / n) as u8));
+        }
+        line
+    });
+    for line in rows {
+        out.extend(line);
     }
     out
 }
@@ -2191,7 +2235,7 @@ pub fn timeline_thumbnail(
     width: usize,
     height: usize,
 ) -> tauri::ipc::Response {
-    let s = state.lock().unwrap();
+    let mut s = state.lock().unwrap();
     tauri::ipc::Response::new(s.timeline_thumbnail(layer, column, number, width, height))
 }
 
@@ -2927,5 +2971,37 @@ mod tests {
         s.open_document(sample_document(3000, (16, 9)).unwrap())
             .unwrap();
         assert_eq!(s.timeline_view().sheet_frames, 3000);
+    }
+
+    #[test]
+    fn thumbnails_average_boxes_and_are_kept_until_the_image_changes() {
+        // 左半分が赤、右半分が青の 4×2 を 2×1 に縮める。
+        let red_blue: Vec<u8> = (0..8)
+            .flat_map(|i| {
+                if i % 4 < 2 {
+                    [255, 0, 0, 255]
+                } else {
+                    [0, 0, 255, 255]
+                }
+            })
+            .collect();
+        let mut image = RgbaImage::from_rgba(4, 2, &red_blue).unwrap();
+        let mut cache = ThumbnailCache::default();
+        let first = cache.get(&image, 2, 2);
+        assert_eq!(&first[0..8], &[2, 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(&first[8..], &[255, 0, 0, 255, 0, 0, 255, 255]);
+        // 同じ絵・同じ大きさは縮め直さない。
+        assert!(Arc::ptr_eq(&first, &cache.get(&image, 2, 2)));
+        // 書き込むと世代が変わり、新しい絵で縮め直す。
+        let rect = pma_core::image::Rect {
+            x: 0,
+            y: 0,
+            width: 2,
+            height: 2,
+        };
+        image.write_rgba(rect, &[0; 16]).unwrap();
+        let after = cache.get(&image, 2, 2);
+        assert!(!Arc::ptr_eq(&first, &after));
+        assert_eq!(&after[8..], &[0, 0, 0, 0, 0, 0, 255, 255]);
     }
 }
