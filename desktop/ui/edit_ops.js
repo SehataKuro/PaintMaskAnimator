@@ -9,6 +9,8 @@ import { tr } from "./i18n.js";
 import { toolStore } from "./tools.js";
 
 let applyRect = () => {};
+// キャンバスの表示（viewer.js）。キャンバスサイズの変更のプレビューに使う。
+let viewer = null;
 
 // 文字の欄にいるときは、メニューのコピー・貼り付けを欄の中で行う（キャンバスを触らない）。
 function editingText() {
@@ -82,74 +84,21 @@ async function resizeCanvas() {
   }
   paint();
 
-  // プレビュー：新しいキャンバス（白）に今の表示の絵を基準の位置で置き、元の大きさを点線で示す。
-  const PREVIEW = 200;
+  // プレビュー：窓が開いている間、キャンバスの表示を新しい大きさ・基準の位置で描く
+  // （文書は変えない）。
   const clamp = (v) => Math.max(64, Math.min(MAX, Math.round(Number(v) || 64)));
   const previewBox = el("input", { type: "checkbox", checked: true });
   const previewCheck = el("label", { class: "sh-check" }, previewBox, tr("プレビュー"));
-  const picture = el("canvas", { class: "pma-anchor-preview" });
-  let thumb = null;
-  const buffer = await invoke("edit_canvas_preview", { max: PREVIEW * 2 });
-  if (buffer instanceof ArrayBuffer && buffer.byteLength > 8) {
-    const head = new DataView(buffer, 0, 8);
-    const [tw, th] = [head.getUint32(0, true), head.getUint32(4, true)];
-    if (tw && th) {
-      thumb = document.createElement("canvas");
-      thumb.width = tw;
-      thumb.height = th;
-      thumb.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(buffer, 8, tw * th * 4), tw, th), 0, 0);
-    }
-  }
   function drawPreview() {
-    picture.style.display = previewBox.checked ? "" : "none";
-    if (!previewBox.checked) return;
-    const [ow, oh] = size;
+    if (!viewer) return;
+    if (!previewBox.checked) {
+      viewer.setResizePreview(null);
+      return;
+    }
     const [nw, nh] = [clamp(w.value), clamp(h.value)];
     // 中央で割り切れない 1px は右・下の側（pma-core の Anchor::offset と同じ）。
     const offset = (p, from, to) => (p === 0 ? 0 : p === 1 ? Math.trunc((to - from) / 2) : to - from);
-    const dx = offset(anchor[0], ow, nw);
-    const dy = offset(anchor[1], oh, nh);
-    // 新旧の両方が入る範囲を窓に合わせて縮める。
-    const left = Math.min(0, dx);
-    const top = Math.min(0, dy);
-    const spanW = Math.max(nw, dx + ow) - left;
-    const spanH = Math.max(nh, dy + oh) - top;
-    const ratio = window.devicePixelRatio || 1;
-    const scale = Math.min(PREVIEW / spanW, PREVIEW / spanH);
-    const cw = Math.max(1, Math.round(spanW * scale));
-    const ch = Math.max(1, Math.round(spanH * scale));
-    picture.style.width = `${cw}px`;
-    picture.style.height = `${ch}px`;
-    picture.width = Math.round(cw * ratio);
-    picture.height = Math.round(ch * ratio);
-    const g = picture.getContext("2d");
-    g.setTransform(ratio * scale, 0, 0, ratio * scale, -left * scale * ratio, -top * scale * ratio);
-    const style = getComputedStyle(picture);
-    const px = 1 / scale;
-    // 新しいキャンバス。
-    g.fillStyle = "#ffffff";
-    g.fillRect(0, 0, nw, nh);
-    // 残る絵（新しいキャンバスの中だけ）。はみ出して切れる所は薄く。
-    if (thumb) {
-      g.save();
-      g.globalAlpha = 0.3;
-      g.drawImage(thumb, dx, dy, ow, oh);
-      g.restore();
-      g.save();
-      g.beginPath();
-      g.rect(0, 0, nw, nh);
-      g.clip();
-      g.drawImage(thumb, dx, dy, ow, oh);
-      g.restore();
-    }
-    // 元の大きさ（点線）と新しい大きさ（線）。
-    g.lineWidth = px * 1.5;
-    g.setLineDash([px * 4, px * 3]);
-    g.strokeStyle = style.getPropertyValue("--text-muted").trim() || "#888";
-    g.strokeRect(dx + px, dy + px, ow - 2 * px, oh - 2 * px);
-    g.setLineDash([]);
-    g.strokeStyle = style.getPropertyValue("--accent").trim() || "#3d7bfd";
-    g.strokeRect(px * 0.75, px * 0.75, nw - px * 1.5, nh - px * 1.5);
+    viewer.setResizePreview({ width: nw, height: nh, dx: offset(anchor[0], size[0], nw), dy: offset(anchor[1], size[1], nh) });
   }
   for (const input of [w, h]) input.addEventListener("input", drawPreview);
   previewBox.addEventListener("change", drawPreview);
@@ -160,9 +109,10 @@ async function resizeCanvas() {
     el("span", { class: "sh-label" }, tr("高さ")), h,
     el("span", { class: "sh-label" }, tr("基準")), grid,
     el("span", {}), previewCheck,
-    el("span", {}), picture,
   );
-  const ok = await openDialog({
+  let ok;
+  try {
+    ok = await openDialog({
     title: tr("キャンバスサイズの変更"),
     body,
     buttons: [
@@ -171,6 +121,9 @@ async function resizeCanvas() {
     ],
     initialFocus: () => w,
   });
+  } finally {
+    viewer?.setResizePreview(null);
+  }
   if (!ok) return;
   // 表示は document-changed（source が edit）で読み直す。
   await invoke("edit_resize_canvas", { width: clamp(w.value), height: clamp(h.value), anchor });
@@ -296,8 +249,9 @@ const ACTIONS = {
 };
 
 /// 編集の操作を組み込む。`applyRect` はキャンバスへ変えた範囲を書く関数（app.js）。
-export function installEditOps({ applyRect: apply }) {
+export function installEditOps({ applyRect: apply, viewer: canvasViewer }) {
   applyRect = apply;
+  viewer = canvasViewer ?? null;
   window.addEventListener("pma-action", (e) => {
     const f = ACTIONS[e.detail?.id];
     if (!f) return;

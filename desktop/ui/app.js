@@ -162,7 +162,7 @@ const canvasTools = createCanvasTools({ canvas, viewer, overlay, applyRect });
 installPaintOps({ host: canvasPanel, viewer, applyRect }); // paint_ops.js
 installExport(); // 書き出し（export.js）。
 installImports({ save: () => shell?.run("a_save_project"), openProject }); // imports.js（CLIP の置き換えの前に保存する・【Group B】落とした .pman）
-installEditOps({ applyRect }); // 【Group B】edit_ops.js
+installEditOps({ applyRect, viewer }); // 【Group B】edit_ops.js
 installTimeRemap(); // 【タイムリマップの貼り付け】time_remap.js
 installTween(); // 【トゥイーン】tween.js
 

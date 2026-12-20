@@ -658,7 +658,6 @@ fn main() {
             imports_layer::binarize_preset_delete,
             edit_ops::edit_resize_canvas,
             edit_ops::edit_canvas_size,
-            edit_ops::edit_canvas_preview,
             edit_ops::edit_initial_state,
             edit_ops::edit_tidy_dialog,
             edit_ops::edit_tidy_preview,
