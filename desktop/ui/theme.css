@@ -131,6 +131,7 @@ button:disabled { color: var(--text-muted); opacity: 0.6; }
 .pma-anchor > button.on { background: var(--selection); border-color: var(--accent); }
 .pma-anchor svg { display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .pma-anchor circle { fill: currentColor; stroke: none; }
+.pma-anchor-preview { display: block; background: var(--surface-alt); border-radius: 2px; }
 .sh-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .sh-check { display: inline-flex; gap: 6px; align-items: center; }
 

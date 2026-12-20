@@ -8,7 +8,10 @@
 
 use crate::i18n::{t, tf};
 use crate::session::{current_index, Session, Shared};
+use pma_core::compose::PremulImage;
 use pma_core::document::import_commands::Anchor;
+use pma_core::export::thumbnail::thumbnail_image;
+use pma_core::image::Rect;
 use pma_core::image_ops::line_tidy::{self, band::BandOptions, PreviewOptions};
 use pma_core::image_ops::MaskRef;
 use pma_core::reference_scan::Progress;
@@ -75,6 +78,36 @@ pub fn edit_resize_canvas(
 pub fn edit_canvas_size(session: State<Shared>) -> Option<(usize, usize)> {
     let s = session.lock().unwrap();
     s.project.as_ref().map(|p| p.document.size())
+}
+
+/// キャンバスサイズの変更の窓に出す、今の表示を長辺 `max` 以下へ縮めた絵。
+/// 先頭 8 バイトに幅・高さ（u32 LE）、続けて RGBA。開いていなければ 8 バイトの 0。
+#[tauri::command]
+pub fn edit_canvas_preview(session: State<Shared>, max: usize) -> Response {
+    let s = session.lock().unwrap();
+    Response::new(canvas_preview(&s, max))
+}
+
+fn canvas_preview(s: &Session, max: usize) -> Vec<u8> {
+    let image = &s.display;
+    let rect = Rect {
+        x: 0,
+        y: 0,
+        width: image.width(),
+        height: image.height(),
+    };
+    let small = (s.project.is_some() && rect.width > 0 && rect.height > 0)
+        .then(|| PremulImage::from_image_rect(image, rect).ok())
+        .flatten()
+        .and_then(|p| thumbnail_image(&p, max.clamp(16, 1024)).ok());
+    let Some(small) = small else {
+        return vec![0; 8];
+    };
+    let mut out = Vec::with_capacity(8 + small.width() * small.height() * 4);
+    out.extend_from_slice(&(small.width() as u32).to_le_bytes());
+    out.extend_from_slice(&(small.height() as u32).to_le_bytes());
+    out.extend_from_slice(&small.to_straight_bytes());
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -375,6 +408,18 @@ mod tests {
         assert_eq!(s.history().undo.len(), 1);
         s.undo().unwrap();
         assert_eq!(s.project.as_ref().unwrap().document.size(), (80, 70));
+    }
+
+    #[test]
+    fn canvas_preview_fits_the_long_side() {
+        assert_eq!(canvas_preview(&Session::unloaded(80, 70), 64), vec![0; 8]);
+        let s = sample();
+        let out = canvas_preview(&s, 64);
+        let w = u32::from_le_bytes(out[0..4].try_into().unwrap()) as usize;
+        let h = u32::from_le_bytes(out[4..8].try_into().unwrap()) as usize;
+        // 80x70 の作品。
+        assert_eq!((w, h), (64, 56));
+        assert_eq!(out.len(), 8 + w * h * 4);
     }
 
     #[test]
