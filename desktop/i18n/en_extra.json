@@ -625,7 +625,7 @@
   "基準の位置が不正です。": "The anchor position is invalid.",
   "縦横比を固定": "Keep aspect ratio",
   "縦横比を固定しない": "Don't keep aspect ratio",
-  "式も書けます（例：*2・/2・+100）。ドラッグか ↑↓ で 1px ずつ、Shift で 10px ずつ": "You can type a formula (e.g. *2, /2, +100). Drag or press ↑/↓ to change by 1 px, or 10 px with Shift.",
+  "式も書けます（例：*2・/2・+100）。ドラッグか ↑↓ で 1px ずつ、Shift で 10px ずつ。Ctrl を押しながらドラッグすると細かく動きます": "You can type a formula (e.g. *2, /2, +100). Drag or press ↑/↓ to change by 1 px, or 10 px with Shift. Hold Ctrl while dragging for fine adjustment.",
   "増やす": "Increase",
   "減らす": "Decrease"
 }

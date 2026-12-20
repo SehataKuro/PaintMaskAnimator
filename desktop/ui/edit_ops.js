@@ -41,7 +41,7 @@ async function resizeCanvas() {
   const fields = [];
   function sizeField(initial, label) {
     const input = el("input", { type: "text", inputmode: "decimal", value: String(initial), spellcheck: "false", "aria-label": label,
-      title: tr("式も書けます（例：*2・/2・+100）。ドラッグか ↑↓ で 1px ずつ、Shift で 10px ずつ") });
+      title: tr("式も書けます（例：*2・/2・+100）。ドラッグか ↑↓ で 1px ずつ、Shift で 10px ずつ。Ctrl を押しながらドラッグすると細かく動きます") });
     const field = { input, value: initial, other: null };
     // 値を決める。other は縦横比をつないでいるときに合わせる欄。
     field.set = (v, follow = true) => {
@@ -79,13 +79,16 @@ async function resizeCanvas() {
       input.select();
     });
     // ドラッグで変える。欄にいないときは押してすぐ離せば欄に入る。名前（幅・高さ）もつまめる。
+    // 1px 動かすと 1、Shift で 10、Ctrl（macOS は ⌃ か ⌘）で 0.1。値は整数のまま
+    // （細かいときは 10px 動かすと 1 変わる）。途中でキーを変えたら、そこから数え直す。
+    const scrubRate = (e) => (e.shiftKey ? 10 : e.ctrlKey || e.metaKey ? 0.1 : 1);
     const scrub = (target, always) => {
       let start = null;
       target.addEventListener("pointerdown", (e) => {
         if (e.button !== 0 || (!always && document.activeElement === input)) return;
         e.preventDefault();
         field.commit();
-        start = { x: e.clientX, value: field.value, moved: false };
+        start = { x: e.clientX, value: field.value, rate: scrubRate(e), moved: false };
         target.setPointerCapture(e.pointerId);
       });
       target.addEventListener("pointermove", (e) => {
@@ -94,8 +97,13 @@ async function resizeCanvas() {
         if (!start.moved && Math.abs(dx) < 3) return;
         start.moved = true;
         input.blur();
-        field.set(start.value + Math.round(dx) * (e.shiftKey ? 10 : 1));
+        const rate = scrubRate(e);
+        if (rate !== start.rate) Object.assign(start, { x: e.clientX, value: field.value, rate });
+        const v = start.value + Math.round((e.clientX - start.x) * rate);
+        if (v !== field.value) field.set(v);
       });
+      // macOS の ⌃ クリックで出るメニューは出さない。
+      target.addEventListener("contextmenu", (e) => e.preventDefault());
       const end = () => {
         if (start && !start.moved) {
           input.focus();
