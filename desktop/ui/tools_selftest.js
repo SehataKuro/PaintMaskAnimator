@@ -2,7 +2,7 @@
 //
 // ツールのキー（P）は shortcuts.js → `pma-action` → canvas_tools.js、選択範囲の解除（⌘D）は
 // OS のメニュー（menu-action）→ shell.js → `pma-action` → canvas_tools.js の順に届く。
-// それぞれ1回だけ届き、引き受けられ（「まだ移していません」を出さない）、結果が合うかを調べる。
+// それぞれ1回だけ届き（Windows では ⌘D のキーも画面が受ける）、引き受けられ（「まだ移していません」を出さない）、結果が合うかを調べる。
 import { toolStore } from "./tools.js";
 import { tr } from "./i18n.js";
 import { showPasteDialog } from "./time_remap.js"; // 【タイムリマップの貼り付け】
@@ -33,11 +33,21 @@ export async function runToolsSelftest({ shell, canvas, viewer }) {
   await wait(300);
   const afterP = toolStore.settings.tool;
 
-  // ⌘D：画面に届いたキー（メニューのキーなので shortcuts.js は受けない）と、OS のメニューの選択。
+  // ⌘D：画面に届いたキーと、メニューの選択。macOS は OS のメニューがキーを受けるので
+  // shortcuts.js は受けない（キーだけでは 0 回）。Windows／Linux のメニューはアプリの中にあり、
+  // キーは shortcuts.js が受ける（1 回）。どちらでも、メニューを選ぶとさらに 1 回だけ届く。
   const mac = /Mac/.test(navigator.platform);
+  const keyExpected = mac ? 0 : 1;
   document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "d", code: "KeyD", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
-  await wait(100);
+  await wait(300);
   const viaKeyOnly = counts.a_selection_clear ?? 0;
+  const afterKeyD = !!toolStore.view.selection;
+  // キーで消えた場合も、メニューで消えることを確かめるため選択範囲を作り直す。
+  if (!afterKeyD) {
+    await invoke("selection_edit", { args: { kind: "rect", points: [[0, 0], [2, 2]] } });
+    await wait(200);
+  }
+  const beforeMenuD = !!toolStore.view.selection;
   await shell.run("a_selection_clear", "menu", true);
   await wait(300);
   const afterD = !!toolStore.view.selection;
@@ -205,14 +215,15 @@ export async function runToolsSelftest({ shell, canvas, viewer }) {
 
   const ok = before.tool === "lasso" && before.selection
     && afterP === "brush" && counts["tool:brush"] === 1
-    && viaKeyOnly === 0 && counts.a_selection_clear === 1 && !afterD
+    && viaKeyOnly === keyExpected && afterKeyD === (keyExpected === 0) && beforeMenuD
+    && counts.a_selection_clear === keyExpected + 1 && !afterD
     && unclaimed.length === 0 && !toast.includes(tr("この機能はまだ移していません：{name}").split("{")[0])
     && (counts["tool:dust"] ?? 0) === 0
     && lineOk && transformOk && counts.a_transform_commit === 1 && onionOk && onionRightOk && remapOk && tweenOk && curveOk && undoTransformOk;
   await invoke("report", {
     line: `ツールのキーの自己確認：${ok ? "成功" : "失敗"}\n` +
       `  P：ツール ${before.tool} → ${afterP}、tool:brush ${counts["tool:brush"] ?? 0} 回\n` +
-      `  ⌘D：キーだけでは ${viaKeyOnly} 回、メニューで a_selection_clear ${counts.a_selection_clear ?? 0} 回、選択範囲 ${before.selection ? "あり" : "なし"} → ${afterD ? "あり" : "なし"}\n` +
+      `  ⌘D：キーだけでは ${viaKeyOnly} 回（期待 ${keyExpected} 回）、メニューと合わせて a_selection_clear ${counts.a_selection_clear ?? 0} 回、選択範囲 ${before.selection ? "あり" : "なし"} → キー後 ${afterKeyD ? "あり" : "なし"} → メニュー後 ${afterD ? "あり" : "なし"}\n` +
       `  直線：${lineOk ? "成功" : "失敗"}（見た目 ${previewRect.join(",")}、確定 ${writtenRect.join(",")}）\n` +
       `  変形：${transformOk ? "成功" : "失敗"}（始めた ${began}、つかんだ ${grabbed}、動いた ${moved}、確定 ${counts.a_transform_commit ?? 0} 回）\n` +
       `  オニオン：${onionOk ? "成功" : "失敗"}（表示 ${shown}、前のずらし ${shifted.previous.shift_x},${shifted.previous.shift_y}）\n` +
