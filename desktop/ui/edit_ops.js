@@ -34,7 +34,26 @@ async function resizeCanvas() {
   const h = spin(size[1]);
   // 基準（元の絵を置く位置）。9 マスの一つを選ぶ。初めは左上（これまでと同じ）。
   let anchor = [0, 0];
-  const ARROWS = ["↖", "↑", "↗", "←", "", "→", "↙", "↓", "↘"];
+  // 矢印は右向きの形を回して使う（斜めも縦横も同じ長さ・太さ）。点は線の太さに合わせる。
+  const SVG = "http://www.w3.org/2000/svg";
+  function icon(dx, dy) {
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("viewBox", "-8 -8 16 16");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
+    svg.setAttribute("aria-hidden", "true");
+    if (dx === 0 && dy === 0) {
+      const dot = document.createElementNS(SVG, "circle");
+      dot.setAttribute("r", "3");
+      svg.append(dot);
+    } else {
+      const arrow = document.createElementNS(SVG, "path");
+      arrow.setAttribute("d", "M-4.5 0H4.5M1 -3.5L4.5 0L1 3.5");
+      arrow.setAttribute("transform", `rotate(${(Math.atan2(dy, dx) * 180) / Math.PI})`);
+      svg.append(arrow);
+    }
+    return svg;
+  }
   const cells = [];
   const grid = el("div", { class: "pma-anchor", role: "radiogroup", "aria-label": tr("基準") });
   for (let y = 0; y < 3; y++) {
@@ -55,7 +74,7 @@ async function resizeCanvas() {
       const dx = x - ax;
       const dy = y - ay;
       const near = Math.abs(dx) <= 1 && Math.abs(dy) <= 1;
-      cell.textContent = on ? "●" : near ? ARROWS[(dy + 1) * 3 + (dx + 1)] : "";
+      cell.replaceChildren(...(on || near ? [icon(dx, dy)] : []));
       cell.classList.toggle("on", on);
       cell.setAttribute("aria-checked", String(on));
       cell.title = [[tr("左上"), tr("上"), tr("右上")], [tr("左"), tr("中央"), tr("右")], [tr("左下"), tr("下"), tr("右下")]][y][x];
