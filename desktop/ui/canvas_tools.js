@@ -3,11 +3,11 @@
 //
 // - 押している間のツール：Space＝ハンド、Shift＋Space＝回転、Alt＝スポイト、
 //   拡大縮小は macOS が Alt＋Space、それ以外は Ctrl＋Space。Space を短く押して
-//   離したら（0.3 秒未満）再生／停止。
+//   離したら（0.3 秒未満）再生／停止（ショートカット設定の「再生／停止」が Space のとき）。
 // - ブラシの線は app.js（筆圧の経路）が描く。ここはブラシ以外のツールと、ブラシの
 //   Shift＋クリックの直線、Ctrl＋Alt のドラッグでのサイズ変更を受け持つ。
 // - ツールのキー（P・G など）と、選択範囲・描画色のショートカット。
-import { toolStore, el, openDialog, selectTool, nextInGroup, groupOf, pickColor, drawingColorOptions, holdKeys, refreshShortcuts, drawBadge } from "./tools.js";
+import { toolStore, el, openDialog, selectTool, nextInGroup, groupOf, pickColor, drawingColorOptions, holdKeys, refreshShortcuts, drawBadge, spaceTapPlays } from "./tools.js";
 import { toolFlags, notify, openPressureDialog } from "./tool_properties.js";
 // 塗りの操作（paint_ops.js）：バケツのなぞり塗り・串刺し塗り・色置換・線整え。
 import { bucketDown, bucketMove, bucketUp, skewerClick, replaceColor, dustApply } from "./paint_ops.js";
@@ -829,7 +829,7 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
       if (tok === "Space" && spaceTap) {
         const tap = spaceTap;
         spaceTap = null;
-        if (!tap.interrupted && performance.now() - tap.at < SPACE_TAP_MS) togglePlayback();
+        if (!tap.interrupted && performance.now() - tap.at < SPACE_TAP_MS && spaceTapPlays()) togglePlayback();
       }
       updateHold();
       return;

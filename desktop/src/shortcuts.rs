@@ -7,7 +7,7 @@
 //! - 自分で決めたキーと既定のキーがぶつかったら、既定の側からそのキーを外す。
 //! - Qt は Delete キーを `Del` と書く。0.8.0 から移った設定の `Del` は `Delete` として読む。
 
-use crate::actions::{Action, ACTIONS};
+use crate::actions::{Action, ACTIONS, TAP_PLAY};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -40,6 +40,8 @@ pub fn effective(stored: Option<&Value>) -> HashMap<String, Vec<String>> {
     let overrides = stored_overrides(stored);
     let mut keys: HashMap<String, Vec<String>> = HashMap::new();
     let mut claimed = HashSet::new();
+    // 押している間の操作に付けたキー（短く押す再生のキーは譲らなくてよい）。
+    let mut held = HashSet::new();
     let mut applied = HashSet::new();
     for (id, state) in &overrides {
         let Some(action) = ACTIONS.iter().find(|a| a.id == id) else {
@@ -51,7 +53,7 @@ pub fn effective(stored: Option<&Value>) -> HashMap<String, Vec<String>> {
         let list: Vec<String> = if action.hold {
             let text = normalize_key(state.get("hold").and_then(Value::as_str).unwrap_or(""));
             if !text.is_empty() {
-                claimed.insert(text.clone());
+                held.insert(text.clone());
             }
             if text.is_empty() {
                 vec![]
@@ -83,7 +85,9 @@ pub fn effective(stored: Option<&Value>) -> HashMap<String, Vec<String>> {
         }
         let mut list = default_keys(action);
         if !action.hold {
-            list.retain(|k| !claimed.contains(k));
+            list.retain(|k| {
+                !claimed.contains(k) && (!held.contains(k) || is_tap_play(action.id, k))
+            });
         }
         keys.insert(action.id.to_string(), list);
     }
@@ -120,9 +124,15 @@ pub fn to_stored(previous: Option<&Value>, keys: &HashMap<String, Vec<String>>) 
     }
 }
 
+fn is_tap_play(id: &str, key: &str) -> bool {
+    (id, key) == TAP_PLAY
+}
+
 /// 同じキーが 2 つ以上の操作に付いていれば、その [(キー, 先の名前の ID, 後の ID)]。
 pub fn duplicates(keys: &HashMap<String, Vec<String>>) -> Vec<(String, String, String)> {
-    let mut used: HashMap<&str, &str> = HashMap::new();
+    // 押している間の操作と、それ以外とは別に数える。短く押す再生のキーは、押している間の
+    // 操作と同じでよい（押し続けるか、すぐ離すかで分かれる）。
+    let mut used: HashMap<&str, (&str, bool)> = HashMap::new();
     let mut out = Vec::new();
     for action in ACTIONS {
         // ショートカット設定に出る操作どうしで比べる（Qt の ShortcutDialog.apply）。
@@ -131,9 +141,15 @@ pub fn duplicates(keys: &HashMap<String, Vec<String>>) -> Vec<(String, String, S
         }
         for key in keys.get(action.id).into_iter().flatten() {
             match used.get(key.as_str()) {
-                Some(first) => out.push((key.clone(), first.to_string(), action.id.to_string())),
+                Some(&(first, first_hold))
+                    if !(first_hold != action.hold
+                        && (is_tap_play(first, key) || is_tap_play(action.id, key))) =>
+                {
+                    out.push((key.clone(), first.to_string(), action.id.to_string()))
+                }
+                Some(_) => {}
                 None => {
-                    used.insert(key, action.id);
+                    used.insert(key, (action.id, action.hold));
                 }
             }
         }
@@ -190,6 +206,36 @@ mod tests {
         // 既定の Delete は自分で決めた側に譲る（Del のままだと両方に付いていた）。
         assert_eq!(keys["a_selection_delete"], vec!["Backspace"]);
         assert_eq!(normalize_key("Model"), "Model");
+    }
+
+    #[test]
+    fn space_tap_plays_and_can_be_moved_to_another_key() {
+        let keys = effective(None);
+        assert_eq!(keys["a_tl_play"], vec!["Space"]);
+        // 押し続けるとハンド、すぐ離すと再生。重なりではない。
+        assert!(duplicates(&keys).is_empty());
+
+        let stored = json!({"version": 1, "actions": {"a_tl_play": {"keys": ["K"]}}});
+        let keys = effective(Some(&stored));
+        assert_eq!(keys["a_tl_play"], vec!["K"]);
+        assert_eq!(keys["a_hold_hand"], vec!["Space"]);
+        assert_eq!(
+            to_stored(Some(&stored), &keys)["actions"]["a_tl_play"],
+            json!({"keys": ["K"]})
+        );
+
+        // 押している間の操作を Space にしても、短く押す再生は Space のまま。
+        let stored = json!({"version": 1, "actions": {"a_hold_rotate": {"hold": "Space"}}});
+        assert_eq!(effective(Some(&stored))["a_tl_play"], vec!["Space"]);
+
+        // 再生のほかの操作が Space を使えば、ハンドとの重なり。
+        let mut keys = effective(None);
+        keys.insert("a_tl_play".into(), vec!["K".into()]);
+        keys.insert("a_memo".into(), vec!["Space".into()]);
+        assert_eq!(
+            duplicates(&keys),
+            vec![("Space".into(), "a_memo".into(), "a_hold_hand".into())]
+        );
     }
 
     #[test]
