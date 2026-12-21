@@ -19,8 +19,8 @@ use pma_core::compose::onion::{
     tinted_onion_image, OnionSettings, OnionSide,
 };
 use pma_core::compose::painter::{Device, RectF, Transform};
-use pma_core::compose::{DisplayOptions, PremulImage};
-use pma_core::document::model::Document;
+use pma_core::compose::{frame_layers, DisplayOptions, PremulImage};
+use pma_core::document::model::{Document, TrackSettings};
 use pma_core::image::Rect;
 use pma_core::project::json::Json;
 use pma_core::tools::onion::{
@@ -65,12 +65,15 @@ struct CacheKey {
     size: (usize, usize),
 }
 
-/// 色を付けた1コマの絵の鍵（`tinted_onion_image` の引数と、絵の版）。
+/// 色を付けた1コマの絵の鍵（`tinted_onion_image` の引数と、そのコマが見せる絵）。
+///
+/// 作品全体の版ではなく、そのコマの各レイヤーの絵の世代と表示設定で見分ける。今のコマを
+/// 描いても、前後のコマの絵が同じなら作り直さない（同じ絵を見せるコマなら作り直す）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct TintKey {
     frame: usize,
     layer: usize,
-    revision: (u64, u64),
+    content: Vec<Option<(Option<u64>, TrackSettings)>>,
     color: (u8, u8, u8),
     color_enabled: bool,
     selected: Option<Vec<(u8, u8, u8)>>,
@@ -382,9 +385,8 @@ fn onion_layer(s: &mut Session, stale_ok: bool) -> Result<Option<PremulImage>, S
     let (w, h) = doc.size();
     let bytes = w * h * 4;
     let draws = onion_draws(doc, frame, &options, &settings).map_err(err)?;
-    let tint_key = |frame: usize, direction: i32| {
-        tint_key(&settings, layer, key.revision, (w, h), frame, direction)
-    };
+    let tint_key =
+        |frame: usize, direction: i32| tint_key(doc, &settings, layer, (w, h), frame, direction);
     // 控えに無い前後のコマの絵を、まとめて（並べて）作る。
     let missing: Vec<TintKey> = draws
         .iter()
@@ -395,7 +397,6 @@ fn onion_layer(s: &mut Session, stale_ok: bool) -> Result<Option<PremulImage>, S
     store_tints(
         &mut s.tools.onion,
         cache_capacity(bytes),
-        key.revision,
         missing.into_iter().zip(made).collect(),
     );
     let mut image = PremulImage::transparent(w, h).map_err(err)?;
@@ -461,18 +462,26 @@ fn effective_settings(s: &Session) -> OnionSettings {
 
 /// コマ `frame` を `direction` 側のオニオンとして色を付けた絵の鍵。
 fn tint_key(
+    doc: &Document,
     settings: &OnionSettings,
     layer: usize,
-    revision: (u64, u64),
     size: (usize, usize),
     frame: usize,
     direction: i32,
 ) -> TintKey {
     let side = settings.side(direction);
+    let content = frame_layers(doc, frame)
+        .map(|layers| {
+            layers
+                .iter()
+                .map(|l| l.map(|l| (l.image.map(|i| i.generation()), l.settings.clone())))
+                .collect()
+        })
+        .unwrap_or_default();
     TintKey {
         frame,
         layer,
-        revision,
+        content,
         color: side.color,
         color_enabled: side.color_enabled,
         selected: settings
@@ -496,20 +505,14 @@ fn make_tint(doc: &Document, k: &TintKey) -> Result<PremulImage, pma_core::Error
     )
 }
 
-/// 色を付けた絵を控えへ入れる（版が `revision` でないものは捨てる）。
-fn store_tints(
-    ui: &mut OnionUi,
-    capacity: usize,
-    revision: (u64, u64),
-    items: Vec<(TintKey, PremulImage)>,
-) {
+/// 色を付けた絵を控えへ入れる（鍵が絵の中身を表すので、古い版のものも捨てずに、
+/// 入りきらない分を古い順に捨てる）。
+fn store_tints(ui: &mut OnionUi, capacity: usize, items: Vec<(TintKey, PremulImage)>) {
     for (k, image) in items {
         if ui.tints.iter().any(|(t, _)| *t == k) {
             continue;
         }
-        remember(&mut ui.tints, k, image, capacity, |t| {
-            t.revision == revision
-        });
+        remember(&mut ui.tints, k, image, capacity, |_| true);
     }
 }
 
@@ -548,16 +551,7 @@ pub fn prefetch_missing(doc: &Document, frame: usize, p: &Prefetch) -> Vec<TintK
     };
     draws
         .iter()
-        .map(|d| {
-            tint_key(
-                &p.settings,
-                p.layer,
-                p.revision,
-                doc.size(),
-                d.frame,
-                d.direction,
-            )
-        })
+        .map(|d| tint_key(doc, &p.settings, p.layer, doc.size(), d.frame, d.direction))
         .filter(|k| !p.have.contains(k))
         .collect()
 }
@@ -590,12 +584,7 @@ pub fn prefetch_store(s: &mut Session, done: Prefetched) {
     let Some((w, h)) = s.project.as_ref().map(|p| p.document.size()) else {
         return;
     };
-    store_tints(
-        &mut s.tools.onion,
-        cache_capacity(w * h * 4),
-        done.revision,
-        done.items,
-    );
+    store_tints(&mut s.tools.onion, cache_capacity(w * h * 4), done.items);
 }
 
 /// 変形の無いオニオン（ずらし・回転・拡大なしで、キャンバスと同じ大きさ）か。
@@ -1185,6 +1174,48 @@ mod tests {
         s.timeline.onion = false;
         s.recompose().unwrap();
         assert_eq!(s.display.rgba(), &plain[..]);
+    }
+
+    #[test]
+    fn drawing_on_this_frame_keeps_the_other_frames_tints() {
+        let mut s = sample();
+        s.set_frame(6).unwrap();
+        s.timeline.onion = true;
+        s.recompose().unwrap();
+        let before: Vec<TintKey> = s.tools.onion.tints.iter().map(|(k, _)| k.clone()).collect();
+        assert!(!before.is_empty());
+        let current = {
+            let doc = &s.project.as_ref().unwrap().document;
+            frame_layers(doc, 6)
+                .unwrap()
+                .iter()
+                .map(|l| l.and_then(|l| l.image).map(|i| i.generation()))
+                .collect::<Vec<_>>()
+        };
+        // 今のコマの絵と同じ絵を見せていない前後のコマ。
+        let others: Vec<&TintKey> = before
+            .iter()
+            .filter(|k| {
+                k.content
+                    .iter()
+                    .zip(&current)
+                    .all(|(c, g)| c.as_ref().map(|(gen, _)| *gen) != Some(*g) || g.is_none())
+            })
+            .collect();
+        assert!(!others.is_empty(), "今のコマと別の絵の前後のコマが無い");
+        let (w, h) = s.project.as_ref().unwrap().document.size();
+        let (w, h) = (w as f64, h as f64);
+        crate::tools::shape(&mut s, [w * 0.2, h * 0.2], [w * 0.8, h * 0.8])
+            .unwrap()
+            .unwrap();
+        s.recompose().unwrap();
+        let after: Vec<&TintKey> = s.tools.onion.tints.iter().map(|(k, _)| k).collect();
+        for k in others {
+            assert!(
+                after.contains(&k),
+                "描いていないコマの色付きの絵を作り直した"
+            );
+        }
     }
 
     #[test]
