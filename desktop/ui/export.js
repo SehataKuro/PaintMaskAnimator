@@ -456,6 +456,7 @@ function installStyle() {
   editorStyle = true;
   const css = `
 .cf-dialog { width: min(1040px, 94vw); }
+body.sh-window .cf-dialog { width: 1040px; }
 .cf-body { display: flex; gap: 16px; min-height: 520px; }
 .cf-left { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .cf-right { flex: 2; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -843,7 +844,9 @@ class TemplateEditor {
 
 /// ブロックの設定（`BlockSettingsPopup`）：前後の文字、桁数か表記、削除。
 function blockPopup(editor, index, rect) {
-  document.querySelector(".cf-popup")?.remove();
+  // 書き出しの窓は OS の別の窓に出すので、その窓の document に出す。
+  const doc = editor.root.ownerDocument;
+  doc.querySelector(".cf-popup")?.remove();
   const token = { ...editor.tokens[index] };
   const prefix = el("input", { type: "text", value: token.prefix ?? "", placeholder: tr("前 (例: c)"), style: { width: "90px" } });
   const suffix = el("input", { type: "text", value: token.suffix ?? "", placeholder: tr("後"), style: { width: "90px" } });
@@ -883,7 +886,7 @@ function blockPopup(editor, index, rect) {
   };
   const close = () => {
     popup.remove();
-    document.removeEventListener("mousedown", outside, true);
+    doc.removeEventListener("mousedown", outside, true);
   };
   const outside = (e) => {
     if (!popup.contains(e.target)) close();
@@ -904,8 +907,8 @@ function blockPopup(editor, index, rect) {
   });
   popup.style.left = `${rect.left}px`;
   popup.style.top = `${rect.bottom + 4}px`;
-  document.body.append(popup);
-  setTimeout(() => document.addEventListener("mousedown", outside, true));
+  doc.body.append(popup);
+  setTimeout(() => doc.addEventListener("mousedown", outside, true));
   prefix.focus();
 }
 
@@ -1276,7 +1279,8 @@ async function cutFolderDialog(doc) {
       },
     },
   ];
-  const promise = openDialog({ title: tr("カットフォルダーへ書き出し"), body, buttons, className: "cf-dialog" });
+  // OS の別の窓に出す（主の窓の外へも動かせる）。
+  const promise = openDialog({ title: tr("カットフォルダーへ書き出し"), body, buttons, className: "cf-dialog", separateWindow: true });
   exportButton.element = buttons[1].element;
   refresh();
   const ok = await promise;

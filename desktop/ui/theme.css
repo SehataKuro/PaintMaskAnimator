@@ -112,6 +112,15 @@ button:disabled { color: var(--text-muted); opacity: 0.6; }
 .sh-dialog-title { padding: 10px 16px; font-weight: 600; border-bottom: 1px solid var(--border); cursor: move; user-select: none; -webkit-user-select: none; }
 .sh-dialog-body { padding: 14px 16px; overflow: auto; min-height: 0; flex: 1; }
 .sh-dialog-buttons { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 16px; border-top: 1px solid var(--border); }
+/* OS の別の窓に出した窓（dialogs.js の separateWindow）。窓そのものが枠なので、影・角丸は
+   付けない。中身の大きさを測ってから窓をその大きさにし（sh-fitted）、窓いっぱいに広げる。 */
+body.sh-window .sh-overlay { position: absolute; inset: auto; left: 0; top: 0; display: block; }
+body.sh-window .sh-blocker { display: none; }
+body.sh-window .sh-dialog { position: absolute; left: 0; top: 0; max-width: none; max-height: none; border: none; border-radius: 0; box-shadow: none; }
+body.sh-window .sh-dialog.sh-fitted { width: 100vw; height: 100vh; box-sizing: border-box; }
+/* 別の窓の中で開いた窓（確かめる・名前を尋ねるなど）は、これまでどおり中央に重ねる。 */
+body.sh-window .sh-overlay ~ .sh-overlay { position: fixed; inset: 0; display: flex; }
+body.sh-window .sh-overlay ~ .sh-overlay .sh-dialog { position: static; max-width: calc(100vw - 32px); max-height: calc(100vh - 48px); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 10px 32px rgba(0, 0, 0, 0.35); }
 .sh-dialog-buttons button, .sh-dialog button { padding: 4px 14px; border-radius: 5px; border: 1px solid var(--border); font: inherit; cursor: pointer; }
 .sh-dialog button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .sh-message { white-space: pre-wrap; line-height: 1.5; max-width: 520px; }
