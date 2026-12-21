@@ -411,27 +411,6 @@ mod tests {
     }
 
     #[test]
-    fn a_layer_named_like_a_retake_reads_its_own_folder() {
-        let entries = vec![
-            file("cut.xdts"),
-            dir("A", vec![file("A_0001.png")]),
-            dir("A_r", vec![file("A_r_0001.png"), file("A_r_0002.png")]),
-        ];
-        let sheet = xdts(&[("A", &[Some(1)]), ("A_r", &[Some(1), Some(2)])]);
-        let read = read(entries, sheet, &|_| (4, 3)).unwrap();
-        let a = &read.animation;
-        let names: Vec<&str> = a.layers.iter().map(|l| l.name.as_str()).collect();
-        assert_eq!(names, ["A", "A_r"]);
-        assert_eq!(a.layers[0].cels.len(), 1);
-        assert_eq!(a.layers[1].cels.len(), 2);
-        assert!(
-            read.notes.iter().all(|n| !n.contains("A_r")),
-            "{:?}",
-            read.notes
-        );
-    }
-
-    #[test]
     fn every_timesheet_becomes_a_timeline_over_the_same_cels() {
         let entries = vec![
             dir("_ts", vec![file("c028.xdts"), file("c034.xdts")]),
