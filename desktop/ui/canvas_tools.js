@@ -105,6 +105,21 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
     return toolFlags(s.tool, s).isLine ? "line" : s.tool;
   }
 
+  /// Ctrl＋Alt＋ドラッグで変えるサイズの設定の名前（変えるものが無いツールなら null）。
+  /// ブラシ・ライン・図形の直線と曲線はブラシサイズ、図形の多角形・楕円は線の太さ。
+  function sizeGesture() {
+    const s = settings();
+    if (!held.has("Ctrl") || !held.has("Alt") || !s) return null;
+    const f = toolFlags(s.tool, s);
+    return f.usesSize ? "brush_size" : f.isShape ? "shape_outline_width" : null;
+  }
+  /// サイズの設定の今の値を px で（線の太さは 0.5px 刻みの整数で持っている）。
+  const sizePx = (key, s) => (key === "shape_outline_width" ? s.shape_outline_width / 2 : s.brush_size);
+  function setSizePx(key, px) {
+    if (key === "shape_outline_width") toolStore.set({ shape_outline_width: Math.max(1, Math.min(80, Math.round(px * 2))) });
+    else toolStore.set({ brush_size: Math.max(0.5, Math.min(400, Math.round(px * 2) / 2)) });
+  }
+
   function updateHold() {
     // キーはショートカット設定の「キャンバス操作」（actions.rs の a_hold_*）。
     const keys = holdKeys();
@@ -116,8 +131,8 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
       if (!best || score[0] > best[0][0] || (score[0] === best[0][0] && score[1] > best[0][1])) best = [score, tool];
     });
     let next = best?.[1] ?? null;
-    // Ctrl＋Alt はブラシ・ラインのサイズ変更（押している間のツールにしない）。
-    if (held.has("Ctrl") && held.has("Alt") && ["brush", "line"].includes(settings()?.tool)) next = null;
+    // Ctrl＋Alt はブラシ・ライン・図形のサイズ変更（押している間のツールにしない）。
+    if (sizeGesture()) next = null;
     if (next !== holdTool) {
       holdTool = next;
       active = null;
@@ -398,9 +413,10 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
     if (phase === "down") {
       if (spaceTap) spaceTap.interrupted = true;
       const s = settings();
-      // Ctrl＋Alt＋ドラッグ：ブラシ・ラインのサイズ（1px で 0.1）。
-      if (held.has("Ctrl") && held.has("Alt") && ["brush", "line"].includes(s.tool) && !holdTool) {
-        active = { kind: "resize", x, size: s.brush_size };
+      // Ctrl＋Alt＋ドラッグ：ブラシ・ラインのサイズ、図形の線の太さ（1px で 0.1）。
+      const sizeKey = sizeGesture();
+      if (sizeKey && !holdTool) {
+        active = { kind: "resize", key: sizeKey, x, size: sizePx(sizeKey, s) };
         return true;
       }
       if (t === "hand" || t === "zoom" || t === "rotate") {
@@ -477,7 +493,7 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
     } else if (a.kind === "transform") {
       transformDrag(phase === "up" ? "end" : "move", p);
     } else if (a.kind === "resize") {
-      toolStore.set({ brush_size: Math.max(0.5, Math.min(400, Math.round((a.size + (x - a.x) * 0.1) * 2) / 2)) });
+      setSizePx(a.key, a.size + (x - a.x) * 0.1);
     } else if (a.kind === "hand") {
       viewer.panBy(x - a.x, y - a.y);
       a.x = x;
