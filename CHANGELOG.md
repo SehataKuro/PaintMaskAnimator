@@ -4,6 +4,8 @@ PaintMaskAnimator の主な変更点を記録します。
 
 ## [未リリース]
 
+## [0.9.6] - 2026-12-21
+
 - リテイクで書き出したカットフォルダー（列のフォルダーもタイムシートの列名も `A_r`）を読み込むと、
   タイムシートの列 `A_r` に絵が無く、全部空セルになっていたのを直した。フォルダーの `A_r` は列 `A`
   のリテイクとして読むので、タイムシートの列名 `A_r` も列 `A` として読み、レイヤーは `A` になる。
@@ -1485,6 +1487,7 @@ PaintMaskAnimator の主な変更点を記録します。
 - プロジェクトの保存・読込、画像処理、減色、オートセーブ、クラッシュ復元、アプリ内更新機能を追加。
 - Windows と macOS 向けの配布パッケージ、CI、自動テストを整備。
 
+[0.9.6]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.9.6
 [0.9.5]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.9.5
 [0.9.4]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.9.4
 [0.9.3]: https://github.com/SehataKuro/PaintMaskAnimator/releases/tag/v0.9.3
