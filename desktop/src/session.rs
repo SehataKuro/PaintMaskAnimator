@@ -897,6 +897,56 @@ impl Session {
         Ok(Some(undo.rect))
     }
 
+    /// ツール（直線・図形・投げ縄塗りなど）が描いた画素を、コマ `frame`・レイヤー `layer` の
+    /// 絵の `rect` へ書いて履歴に積む。線の描き終わり（[`Self::stroke_end`]）と同じく、
+    /// 合成し直すのは書いた範囲だけ。番号の無いコマへ描くとき（issue #167：先に次の番号の
+    /// 絵にする）は文書の形も変わるので、全体を合成し直す。
+    pub fn write_drawing_patch(
+        &mut self,
+        label: &str,
+        frame: usize,
+        layer: usize,
+        rect: Rect,
+        pixels: &[u8],
+    ) -> Result<(), String> {
+        if self.active.is_some() {
+            return Err(i18n::t("線を描いている途中です"));
+        }
+        // 【変形：transform.rs】変形の途中なら、変形を取り消してから（edit_with と同じ）。
+        crate::transform::cancel(self)?;
+        let p = self
+            .project
+            .as_mut()
+            .ok_or_else(|| i18n::t("作品を開いていません"))?;
+        let before = p.document.clone();
+        let written = p
+            .document
+            .number_for_drawing(frame, layer)
+            .and_then(|numbered| {
+                p.document
+                    .write_drawing_patch_with_content(frame, layer, rect, pixels, true)
+                    .map(|_| !numbered.is_empty())
+            });
+        let numbered = match written {
+            Ok(numbered) => numbered,
+            Err(e) => {
+                p.document = before;
+                return Err(crate::i18n::err(e));
+            }
+        };
+        p.undo.record(label, &before);
+        if numbered {
+            self.timeline.prune_selection(&p.document);
+        }
+        self.touch_pixels();
+        if numbered {
+            self.touch_structure();
+            self.recompose()
+        } else {
+            self.recompose_rect(rect)
+        }
+    }
+
     /// 描いた範囲を文書へ書き、合成し直す。
     fn apply_stroke_rects(&mut self, rects: &[Rect]) -> Result<Option<Rect>, String> {
         let Some(active) = &self.active else {

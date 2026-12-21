@@ -303,6 +303,24 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
   }
   api.clearPreview = clearPreview;
 
+  const curveType = (a) =>
+    !a.brushLine && (settings().tool === "line" ? settings().line_type : settings().shape_type) === "curve";
+
+  /// 曲線を引いている途中（1段目のドラッグか、2段目の曲がり具合を決めているところ）なら、
+  /// それをやめる。右クリックで使う。
+  function cancelCurve() {
+    if (curve) {
+      curve = null;
+    } else if (active?.kind === "line" && curveType(active)) {
+      active = null;
+      updateCursor();
+    } else {
+      return false;
+    }
+    clearPreview();
+    return true;
+  }
+
   function linePreview(state) {
     requestPreview({ kind: "line", start: state.start, end: state.end, control: state.control ?? null, brushLine: !!state.brushLine });
   }
@@ -531,8 +549,7 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
     active = null;
     updateCursor();
     if (a.kind === "line") {
-      const curveType = !a.brushLine && (settings().tool === "line" ? settings().line_type : settings().shape_type) === "curve";
-      if (curveType && Math.hypot(a.end[0] - a.start[0], a.end[1] - a.start[1]) > 0) {
+      if (curveType(a) && Math.hypot(a.end[0] - a.start[0], a.end[1] - a.start[1]) > 0) {
         curve = { start: a.start, end: a.end, control: null };
         linePreview(curve);
       } else {
@@ -573,6 +590,11 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
   let onionRight = null;
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button !== 2 || !api.enabled) return;
+    // 曲線を引いている途中の右クリックは、スポイトにせず曲線をやめる。
+    if (cancelCurve()) {
+      e.stopImmediatePropagation();
+      return;
+    }
     const r = canvas.getBoundingClientRect();
     if (onion.armed && !toolStore.view?.transform && !active) {
       e.stopImmediatePropagation();
@@ -597,6 +619,8 @@ export function createCanvasTools({ canvas, viewer, overlay, applyRect }) {
       api.feed("move", "mouse", e.clientX - r.left, e.clientY - r.top);
       return;
     }
+    // 左ボタンで1段目をドラッグしている途中に右ボタンを足した（pointerdown は来ない）。
+    if (e.button === 2 && e.buttons & 2 && cancelCurve()) return;
     hover = { x: e.clientX - r.left, y: e.clientY - r.top };
     if (rightDrag) sample(toImage(hover.x, hover.y), false);
     if (curve) {
