@@ -9,7 +9,8 @@
 //! - `PMA_PEN_SELFTEST=1 cargo run --release`：筆圧の経路を自分で確かめて終わる（macOS）
 //! - `PMA_PLAYBACK_SELFTEST=コマ数 cargo run --release`：再生してキャンバスの fps を測り、
 //!   報告して終わる（`PMA_TIMELINE_SAMPLE`・`PMA_TIMELINE_SAMPLE_SIZE` で見本の文書を開ける。
-//!   `PMA_PLAYBACK_SELFTEST_ONION=1` ならオニオンスキンを付けて測る）
+//!   `PMA_PLAYBACK_SELFTEST_ONION=1` ならオニオンスキンを付けて測る。
+//!   `PMA_PLAYBACK_SELFTEST_WAIT=ms` で再生を始めるまで待つ）
 //! - `PMA_COLORS_SELFTEST=待つms cargo run --release -- 作品.pman`：色のパネルを画面の操作で動かして
 //!   確かめ、報告して終わる（1手ごとに待つので、そのあいだに窓を撮れる）
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -107,6 +108,9 @@ struct Startup {
     playback_selftest: Option<usize>,
     /// 再生の自己確認をオニオンスキンを付けて測る（PMA_PLAYBACK_SELFTEST_ONION）。
     playback_onion: bool,
+    /// 再生の自己確認で、再生を始めるまで待つ ms（PMA_PLAYBACK_SELFTEST_WAIT。止まっている
+    /// あいだに裏で作る分を測る。無ければオニオンありで 1000、なしで 0）。
+    playback_wait: Option<u64>,
     /// 色のパネルの自己確認（PMA_COLORS_SELFTEST。値は1手ごとに待つ ms）。
     colors_selftest: Option<u64>,
     /// キーの持ち主の自己確認（PMA_TOOLS_SELFTEST。ui/tools_selftest.js）。
@@ -126,6 +130,9 @@ fn startup() -> Startup {
             .ok()
             .and_then(|v| v.parse().ok()),
         playback_onion: std::env::var_os("PMA_PLAYBACK_SELFTEST_ONION").is_some(),
+        playback_wait: std::env::var("PMA_PLAYBACK_SELFTEST_WAIT")
+            .ok()
+            .and_then(|v| v.parse().ok()),
         colors_selftest: std::env::var("PMA_COLORS_SELFTEST")
             .ok()
             .and_then(|v| v.parse().ok()),
@@ -402,6 +409,7 @@ fn setup_shell(app: &tauri::App, sample: bool) -> Result<(), Box<dyn std::error:
             prefs.undo_max_steps(),
             prefs.undo_max_memory_mb(),
         ));
+        s.set_cache_limits(prefs.cache_limits());
         // 【キャンバスの見え方：view.rs】隣接色分けの仮の色・市松模様・縮小表示。
         s.view.apply_prefs(&prefs);
         let _ = s.redisplay();

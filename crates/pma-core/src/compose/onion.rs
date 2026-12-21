@@ -391,8 +391,82 @@ pub(super) fn tinted_banded(
     target_size: Option<(usize, usize)>,
 ) -> Result<Option<PremulImage>, Error> {
     let (width, height) = document.size();
-    if target_size != Some((width, height)) || width == 0 || height == 0 {
+    let Some((layers, active)) =
+        banded_sources(document, sources, frame, options, all_layers, target_size)
+    else {
         return Ok(None);
+    };
+    let selected: Option<rustc_hash::FxHashSet<Rgb>> =
+        selected.map(|values| values.iter().copied().collect());
+    let tint = |pixels: &mut Vec<u8>| {
+        tint_premultiplied(pixels, color, color_enabled, selected.as_ref());
+    };
+    banded_layers(width, height, &layers, active, options, Some(&tint)).map(Some)
+}
+
+/// 色を付ける前のオニオンの絵（[`tinted_onion_image`] の、色を付ける手前まで）。画面用の
+/// 大きさが文書と同じで、どの絵も文書と同じ大きさのときだけ（ほかは None）。同じコマを
+/// 前と後ろの違う色で出すとき、重ねるのを1回で済ませる。[`tint_onion`] で色を付ける。
+pub fn onion_base(
+    document: &Document,
+    frame: usize,
+    options: &DisplayOptions,
+    all_layers: bool,
+    target_size: Option<(usize, usize)>,
+) -> Result<Option<PremulImage>, Error> {
+    let sources = Sources::new(document)?;
+    let (width, height) = document.size();
+    let Some((layers, active)) =
+        banded_sources(document, &sources, frame, options, all_layers, target_size)
+    else {
+        return Ok(None);
+    };
+    banded_layers(width, height, &layers, active, options, None).map(Some)
+}
+
+/// [`onion_base`] の絵に色を付ける（[`tinted_onion_image`] と同じ画素）。
+pub fn tint_onion(
+    image: &PremulImage,
+    color: Rgb,
+    color_enabled: bool,
+    selected: Option<&[Rgb]>,
+) -> PremulImage {
+    let selected: Option<rustc_hash::FxHashSet<Rgb>> =
+        selected.map(|values| values.iter().copied().collect());
+    let mut pixels = image.pixels().to_vec();
+    let rows = image.height().div_ceil(crate::par::width() * 4).max(1);
+    let chunk = (rows * image.width() * 4).max(4);
+    let tint = |part: &mut [u8]| tint_premultiplied(part, color, color_enabled, selected.as_ref());
+    #[cfg(feature = "parallel")]
+    {
+        use rayon::prelude::*;
+        pixels.par_chunks_mut(chunk).for_each(tint);
+    }
+    #[cfg(not(feature = "parallel"))]
+    pixels.chunks_mut(chunk).for_each(tint);
+    PremulImage::from_premultiplied(image.width(), image.height(), pixels)
+        .expect("同じ大きさの画素")
+}
+
+type BandedLayer<'a> = (
+    super::FrameLayer<'a>,
+    &'a crate::image::RgbaImage,
+    f64,
+    crate::image::Rect,
+);
+
+/// 帯に分けて重ねる材料（見えるレイヤーと、その描いてある範囲）。帯に分けられなければ None。
+fn banded_sources<'a>(
+    document: &'a Document,
+    sources: &'a Sources,
+    frame: usize,
+    options: &DisplayOptions,
+    all_layers: bool,
+    target_size: Option<(usize, usize)>,
+) -> Option<(Vec<BandedLayer<'a>>, usize)> {
+    let (width, height) = document.size();
+    if target_size != Some((width, height)) || width == 0 || height == 0 {
+        return None;
     }
     let active = active_layer(document, options);
     let mut layers = Vec::new();
@@ -409,13 +483,29 @@ pub(super) fn tinted_banded(
         }
         if let Some(image) = source.image {
             if (image.width(), image.height()) != (width, height) {
-                return Ok(None);
+                return None;
             }
-            layers.push((source, image, opacity.clamp(0.0, 1.0)));
+            // 描いてある範囲の外は透明で、重ねても色を付けても透明のまま（合成と同じ）。
+            if let Some(painted) = image.painted_bounds() {
+                layers.push((source, image, opacity.clamp(0.0, 1.0), painted));
+            }
         }
     }
-    let selected: Option<rustc_hash::FxHashSet<Rgb>> =
-        selected.map(|values| values.iter().copied().collect());
+    Some((layers, active))
+}
+
+/// 帯ごとに色を付ける処理。
+type BandTint<'a> = dyn Fn(&mut Vec<u8>) + Sync + 'a;
+
+/// `layers` を横の帯に分けて並べて重ね、`tint` があれば帯ごとに色を付ける。
+fn banded_layers(
+    width: usize,
+    height: usize,
+    layers: &[BandedLayer<'_>],
+    active: usize,
+    options: &DisplayOptions,
+    tint: Option<&BandTint<'_>>,
+) -> Result<PremulImage, Error> {
     let bands = (crate::par::width() * 4).clamp(1, height);
     let rows = height.div_ceil(bands);
     let parts = crate::par::map_range(0..height.div_ceil(rows), |band| {
@@ -428,19 +518,24 @@ pub(super) fn tinted_banded(
             height: count,
         };
         let mut part = PremulImage::transparent(width, count)?;
-        for (source, image, opacity) in &layers {
-            let pixels = display_pixels(source, image, rect, source.layer == active, options)?;
-            part.draw(&pixels, 0, 0, *opacity);
+        for (source, image, opacity, painted) in layers {
+            let Some(area) = super::intersect(rect, *painted) else {
+                continue;
+            };
+            let pixels = display_pixels(source, image, area, source.layer == active, options)?;
+            part.draw(&pixels, area.x as i64, (area.y - top) as i64, *opacity);
         }
         let mut pixels = part.into_pixels();
-        tint_premultiplied(&mut pixels, color, color_enabled, selected.as_ref());
+        if let Some(tint) = tint {
+            tint(&mut pixels);
+        }
         Ok::<_, Error>(pixels)
     });
     let mut pixels = Vec::with_capacity(width * height * 4);
     for part in parts {
         pixels.extend_from_slice(&part?);
     }
-    PremulImage::from_premultiplied(width, height, pixels).map(Some)
+    PremulImage::from_premultiplied(width, height, pixels)
 }
 
 /// 乗算済みの画素をストレートへ戻して色を付け、乗算済みへ戻す（`tint_onion_of` と同じ計算）。
@@ -450,11 +545,36 @@ fn tint_premultiplied(
     color_enabled: bool,
     selected: Option<&rustc_hash::FxHashSet<Rgb>>,
 ) {
+    // セルは同じ色の広い面が多いので、色付けした結果を色ごとに少し覚えて使い回す
+    // （同じ画素からは同じ結果になるので、画素は変わらない）。0 は透明で覚えない。
+    const SLOTS: usize = 256;
+    let mut memo = [(0u32, [0u8; 4]); SLOTS];
     for pixel in pixels.chunks_exact_mut(4) {
-        let mut straight = unpremultiply([pixel[0], pixel[1], pixel[2], pixel[3]]);
-        tint_onion_pixel(&mut straight, color, color_enabled, selected);
-        pixel.copy_from_slice(&premultiply(straight));
+        let key = u32::from_le_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]);
+        // 透明な画素は、色を付けても乗算済みでは 0 のまま。
+        if key == 0 {
+            continue;
+        }
+        let slot = (key.wrapping_mul(0x9E37_79B1) >> 24) as usize;
+        let (seen, out) = &mut memo[slot];
+        if *seen != key {
+            *seen = key;
+            *out = tint_premultiplied_pixel(pixel, color, color_enabled, selected);
+        }
+        pixel.copy_from_slice(out);
     }
+}
+
+/// 乗算済みの1画素に色を付けた結果（[`tint_premultiplied`] の1画素分）。
+fn tint_premultiplied_pixel(
+    pixel: &[u8],
+    color: Rgb,
+    color_enabled: bool,
+    selected: Option<&rustc_hash::FxHashSet<Rgb>>,
+) -> [u8; 4] {
+    let mut straight = unpremultiply([pixel[0], pixel[1], pixel[2], pixel[3]]);
+    tint_onion_pixel(&mut straight, color, color_enabled, selected);
+    premultiply(straight)
 }
 
 /// 色を付けたオニオンを1枚の絵のまま作る（`_tinted_onion_image`）。

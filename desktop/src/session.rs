@@ -153,21 +153,184 @@ struct FrameCache {
     bytes: usize,
     /// 全部捨てるたびに増える番号（先読みで作ったものが古くないかを確かめる）。
     epoch: u64,
+    /// オニオンを重ねた後の表示を縮めた控え。
+    packed: PackedFrames,
+    /// 控えの上限（環境設定。全部捨てても残す）。
+    limits: CacheLimits,
 }
 
-/// 控えの上限（1920×1080 で 64 枚ほど）。超えたら古いものから捨てる。
-const CACHE_BYTES: usize = 512 * 1024 * 1024;
+/// 表示の控えの設定（環境設定の「パフォーマンス」）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CacheLimits {
+    /// 合成した表示の控えの上限（バイト）。
+    pub compose_bytes: usize,
+    /// 縮めた表示の控えの上限（バイト）。
+    pub packed_bytes: usize,
+    /// 止まっているあいだに、全部のコマの表示を裏で作って縮めて控えるか。
+    pub warm: bool,
+}
+
+impl Default for CacheLimits {
+    fn default() -> Self {
+        Self {
+            compose_bytes: CACHE_BYTES,
+            packed_bytes: PACKED_BYTES,
+            warm: true,
+        }
+    }
+}
+
+impl CacheLimits {
+    /// 環境設定の MB から。
+    pub fn from_mb(compose_mb: i64, packed_mb: i64, warm: bool) -> Self {
+        let bytes = |mb: i64| (mb.max(0) as usize) << 20;
+        Self {
+            compose_bytes: bytes(compose_mb),
+            packed_bytes: bytes(packed_mb),
+            warm,
+        }
+    }
+}
+
+/// 縮めた表示の鍵。見え方を変えた（控えを捨てた）・作品を変えた・そのコマの絵が変わった・
+/// オニオンの設定や今のレイヤーが変わったら、使わない。
+#[derive(Clone, Debug, PartialEq)]
+struct PackedKey {
+    epoch: u64,
+    revision: (u64, u64),
+    layers: Vec<Option<u64>>,
+    onion: Option<(pma_core::compose::onion::OnionSettings, usize)>,
+}
+
+/// 表示したコマ（オニオンを重ねた後）を、横の帯ごとに LZ4 で縮めてメモリに控える。
+/// セルは同じ色の面と透明な所が大半なので、2320×3303 の1コマ（29MB）が 0.5MB ほどになり、
+/// 長いカットでも全部のコマが入る。ループ再生の2周目からは、合成もオニオンも作らずに戻す
+/// だけになる。戻した画素は縮める前と同じ。
+#[derive(Default)]
+struct PackedFrames {
+    frames: HashMap<usize, PackedFrame>,
+    /// 入れた順（上限を超えたら古いものから捨てる）。
+    order: VecDeque<usize>,
+    bytes: usize,
+}
+
+struct PackedFrame {
+    key: PackedKey,
+    width: usize,
+    height: usize,
+    /// 1つの帯の行数（最後の帯は短いことがある）。
+    rows: usize,
+    bands: Vec<Vec<u8>>,
+}
+
+/// 縮めた表示の控えの上限の既定（環境設定で変えられる）。
+pub const PACKED_BYTES: usize = 256 << 20;
+
+impl PackedFrame {
+    /// 表示を横の帯ごとに同時に縮める。
+    fn pack(key: PackedKey, image: &RgbaImage) -> Option<Self> {
+        use rayon::prelude::*;
+        let (width, height) = (image.width(), image.height());
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let rows = height.div_ceil(rayon::current_num_threads() * 2).max(1);
+        let bands = image
+            .rgba()
+            .par_chunks(rows * width * 4)
+            .map(lz4_flex::block::compress)
+            .collect();
+        Some(Self {
+            key,
+            width,
+            height,
+            rows,
+            bands,
+        })
+    }
+
+    fn size(&self) -> usize {
+        self.bands.iter().map(Vec::len).sum()
+    }
+}
+
+impl PackedFrames {
+    /// コマ `frame` の表示を縮めて入れる（同じコマの古いものは置き換え、入りきらなければ
+    /// 古いものから捨てる）。
+    fn insert(&mut self, frame: usize, key: PackedKey, image: &RgbaImage, limit: usize) {
+        if let Some(packed) = PackedFrame::pack(key, image) {
+            self.insert_packed(frame, packed, true, limit);
+        }
+    }
+
+    /// 縮めたコマを入れる。`evict` が false なら、入りきらないときは入れずに false を返す
+    /// （裏で作るコマのために、再生で見たコマを押し出さない）。
+    fn insert_packed(
+        &mut self,
+        frame: usize,
+        packed: PackedFrame,
+        evict: bool,
+        limit: usize,
+    ) -> bool {
+        let size = packed.size();
+        self.remove(frame);
+        if size > limit || (!evict && self.bytes + size > limit) {
+            return false;
+        }
+        while self.bytes + size > limit {
+            let Some(old) = self.order.pop_front() else {
+                break;
+            };
+            self.remove(old);
+        }
+        self.bytes += size;
+        self.order.push_back(frame);
+        self.frames.insert(frame, packed);
+        true
+    }
+
+    fn remove(&mut self, frame: usize) {
+        if let Some(old) = self.frames.remove(&frame) {
+            self.bytes -= old.size();
+            self.order.retain(|&f| f != frame);
+        }
+    }
+
+    fn contains(&self, frame: usize, key: &PackedKey) -> bool {
+        self.frames.get(&frame).is_some_and(|p| p.key == *key)
+    }
+
+    /// 鍵の合うコマ `frame` の表示を戻す。
+    fn get(&self, frame: usize, key: &PackedKey) -> Option<RgbaImage> {
+        use rayon::prelude::*;
+        let packed = self.frames.get(&frame).filter(|p| p.key == *key)?;
+        let (w, h) = (packed.width, packed.height);
+        let mut bytes = vec![0u8; w * h * 4];
+        bytes
+            .par_chunks_mut(packed.rows * w * 4)
+            .zip(&packed.bands)
+            .try_for_each(|(out, band)| {
+                let n = lz4_flex::block::decompress_into(band, out).ok()?;
+                (n == out.len()).then_some(())
+            })?;
+        RgbaImage::from_rgba_vec(w, h, bytes).ok()
+    }
+}
+
+/// 控えの上限の既定（1920×1080 で 64 枚ほど。環境設定で変えられる）。超えたら古いものから捨てる。
+pub const CACHE_BYTES: usize = 512 * 1024 * 1024;
 
 impl FrameCache {
     fn clear(&mut self) {
         *self = Self {
             epoch: self.epoch + 1,
+            limits: self.limits,
             ..Self::default()
         };
     }
 
     fn insert(&mut self, frame: usize, key: Vec<Option<u64>>, image: RgbaImage) {
-        self.insert_within(frame, key, image, CACHE_BYTES);
+        self.insert_within(frame, key, image, self.limits.compose_bytes);
     }
 
     fn insert_within(
@@ -397,6 +560,7 @@ impl Session {
         self.touch_pixels();
         if let Some(p) = &self.project {
             self.timeline.select_current(&p.document);
+            warm_painted_bounds(p.document.clone());
         }
         self.recompose()
     }
@@ -603,6 +767,15 @@ impl Session {
         (self.structure_revision, self.pixels_revision)
     }
 
+    /// 表示の控えの設定を変える（環境設定）。上限を下げたときは、控えを全部捨てる。
+    pub fn set_cache_limits(&mut self, limits: CacheLimits) {
+        let old = self.cache.limits;
+        self.cache.limits = limits;
+        if limits.compose_bytes < old.compose_bytes || limits.packed_bytes < old.packed_bytes {
+            self.cache.clear();
+        }
+    }
+
     /// 履歴の上限を変える（今の作品にも、これから開く作品にも使う）。
     pub fn set_history_limits(&mut self, limits: pma_core::document::history::HistoryLimits) {
         self.history_limits = limits;
@@ -718,6 +891,39 @@ impl Session {
         let Some(p) = &self.project else {
             return Ok(());
         };
+        let (frame, _) = current_index(&p.document);
+        let packed = self.packed_key(frame);
+        if let Some(image) = packed
+            .as_ref()
+            .and_then(|key| self.cache.packed.get(frame, key))
+        {
+            self.display = image;
+            return Ok(());
+        }
+        self.compose_current()?;
+        if let Some(key) = packed {
+            let limit = self.cache.limits.packed_bytes;
+            self.cache.packed.insert(frame, key, &self.display, limit);
+        }
+        Ok(())
+    }
+
+    /// コマ `frame` の縮めた表示の鍵（作品が無い・コマの絵が分からないなら None）。
+    fn packed_key(&self, frame: usize) -> Option<PackedKey> {
+        let doc = &self.project.as_ref()?.document;
+        Some(PackedKey {
+            epoch: self.cache.epoch,
+            revision: self.content_revision(),
+            layers: frame_key(doc, frame).ok()?,
+            onion: crate::onion::signature(self),
+        })
+    }
+
+    /// 今のコマを合成し（控えにあれば使い）、オニオンを重ねて表示にする。
+    fn compose_current(&mut self) -> Result<(), String> {
+        let Some(p) = &self.project else {
+            return Ok(());
+        };
         let doc = &p.document;
         let (frame, _) = current_index(doc);
         if let Some(image) = self.cache.by_frame.get(&frame) {
@@ -743,6 +949,12 @@ impl Session {
         self.display = image;
         // 【オニオン：onion.rs】
         crate::onion::apply(self, None)
+    }
+
+    /// 縮めた表示の控えを捨てる（試験用）。
+    #[cfg(test)]
+    pub fn forget_packed(&mut self) {
+        self.cache.packed = PackedFrames::default();
     }
 
     /// 控えた合成の数（試験用）。
@@ -1253,18 +1465,49 @@ fn compose_frame(
     let image = crate::view::compose_display(doc, frame, colors, view, settings, None)
         .map_err(crate::i18n::err)?;
     let (w, h) = (image.width(), image.height());
-    RgbaImage::from_rgba(w, h, &image.to_straight_bytes()).map_err(crate::i18n::err)
+    RgbaImage::from_rgba_vec(w, h, image.to_straight_bytes()).map_err(crate::i18n::err)
+}
+
+/// 開いた作品のすべての絵の描いてある範囲を、別のスレッドで先に数えておく（初めての再生で、
+/// 合成が数える分だけ遅れてコマを飛ばさないように）。文書の写しは画素を共有するので軽い。
+fn warm_painted_bounds(document: Document) {
+    std::thread::spawn(move || {
+        use rayon::prelude::*;
+        let mut seen = std::collections::HashSet::new();
+        let mut images = Vec::new();
+        for frame in 0..document.frame_order().len() {
+            let Ok(layers) = pma_core::compose::frame_layers(&document, frame) else {
+                continue;
+            };
+            for image in layers.iter().flatten().filter_map(|l| l.image) {
+                if seen.insert(image.generation()) {
+                    images.push(image.clone());
+                }
+            }
+        }
+        images.par_iter().for_each(|image| {
+            image.painted_bounds();
+        });
+    });
 }
 
 /// この画素数より小さいキャンバスは分けずに合成する（分ける手間のほうが大きい）。
 const BAND_MIN_PIXELS: usize = 1024 * 1024;
 
-/// 1コマを横の帯に分けて合成するときの帯の数（CPU の数。小さいキャンバスは 1）。
+/// CPU 1つあたりの帯の数。絵はキャンバスの真ん中に寄っていることが多く、CPU の数で
+/// 等分すると帯ごとの手間が偏るので、細かく分けて空いた CPU が次の帯を取れるようにする
+/// （1コマの合成、2320×3303・8 コア。見本 3 レイヤーで 1倍 29.7ms・4倍 27.3ms・8倍 26.4ms、
+/// 制作素材 19 レイヤーで 1倍 13.2ms・4倍 10.4ms・8倍 10.9ms）。
+const BANDS_PER_THREAD: usize = 4;
+/// 帯の高さの下限（細かすぎると帯ごとの準備の手間が勝つ）。
+const BAND_MIN_ROWS: usize = 32;
+
+/// 1コマを横の帯に分けて合成するときの帯の数（小さいキャンバスは 1）。
 fn compose_bands(width: usize, height: usize) -> usize {
     if width * height < BAND_MIN_PIXELS {
         return 1;
     }
-    rayon::current_num_threads().clamp(1, height.max(1))
+    (rayon::current_num_threads() * BANDS_PER_THREAD).clamp(1, (height / BAND_MIN_ROWS).max(1))
 }
 
 /// 1コマを横の帯に分け、帯ごとに CPU を分けて合成する。結果は全体を一度に合成したものと同じ
@@ -1280,6 +1523,14 @@ fn compose_frame_in_bands(
 ) -> Result<RgbaImage, String> {
     use rayon::prelude::*;
     let (w, h) = doc.size();
+    // 各レイヤーの絵の描いてある範囲を先に、レイヤーごとに同時に数えておく（初めて見る絵で、
+    // どの帯も同じ絵を数え終わるのを待つことにならないように）。
+    if let Ok(layers) = pma_core::compose::frame_layers(doc, frame) {
+        let images: Vec<&RgbaImage> = layers.iter().flatten().filter_map(|l| l.image).collect();
+        images.par_iter().for_each(|image| {
+            image.painted_bounds();
+        });
+    }
     let rows = h.div_ceil(bands);
     let mut bytes = vec![0u8; w * h * 4];
     bytes
@@ -1296,11 +1547,69 @@ fn compose_frame_in_bands(
             let image =
                 crate::view::compose_display(doc, frame, colors, &mut view, settings, Some(rect))
                     .map_err(crate::i18n::err)?;
-            chunk.copy_from_slice(&image.to_straight_bytes());
+            image.write_straight(chunk);
             Ok::<(), String>(())
         })?;
-    RgbaImage::from_rgba(w, h, &bytes).map_err(crate::i18n::err)
+    RgbaImage::from_rgba_vec(w, h, bytes).map_err(crate::i18n::err)
 }
+
+/// 止まっているあいだに、裏でコマの表示（オニオンを重ねた後）を作って縮めて控える材料。
+/// 縮めた控えには長いカットの全部のコマが入るので、ループ再生の1周目から作り直さずに出せる。
+pub struct Warm {
+    frame: usize,
+    key: PackedKey,
+    document: Document,
+    colors: pma_core::compose::DisplayOptions,
+    view: crate::view::ViewState,
+    settings: crate::tools::Settings,
+    /// 合成の控えにあった、そのコマの合成。
+    composed: Option<RgbaImage>,
+    onion: Option<crate::onion::Warm>,
+}
+
+/// 裏で作ったコマ。
+pub struct Warmed {
+    frame: usize,
+    packed: Option<PackedFrame>,
+    onion: Option<crate::onion::Prefetched>,
+}
+
+impl Warm {
+    /// ロックの外で作る。表示を作る [`Session::recompose`] と同じ合成・同じオニオンの重ね方。
+    pub fn run(mut self) -> Warmed {
+        let frame = self.frame;
+        let composed = match self.composed.take() {
+            Some(image) => Some(image),
+            None => compose_frame(
+                &self.document,
+                frame,
+                &self.colors,
+                &mut self.view,
+                &self.settings,
+            )
+            .ok(),
+        };
+        let (image, onion) = match (composed, &self.onion) {
+            (Some(image), Some(onion)) => {
+                match crate::onion::warm_apply(&self.document, onion, frame, image) {
+                    Ok((image, made)) => (Some(image), Some(made)),
+                    Err(_) => (None, None),
+                }
+            }
+            (image, _) => (image, None),
+        };
+        Warmed {
+            frame,
+            packed: image.and_then(|image| PackedFrame::pack(self.key, &image)),
+            onion,
+        }
+    }
+}
+
+/// 先読みで一度に作るコマの数。2 コマずつにすると、オニオンを出した再生で遅れたときに
+/// 再生の側と同じコマを作り合い、かえって遅くなった（19 レイヤー・2320×3303 で 13〜14fps 対
+/// 10〜13fps）。
+const PREFETCH_BATCH: usize = 1;
 
 /// 再生中の先読み：これから出すコマの表示と、オニオンの色付きの絵を先に作っておく。
 /// 材料（作品の写し）をロックの中で取り、ロックの外で作り、ロックの中で控えへ入れる。
@@ -1312,7 +1621,7 @@ pub struct Prefetch {
     view: crate::view::ViewState,
     settings: crate::tools::Settings,
     /// 合成するコマと、その鍵。
-    compose: Option<(usize, Vec<Option<u64>>)>,
+    compose: Vec<(usize, Vec<Option<u64>>)>,
     onion: Option<(crate::onion::Prefetch, Vec<crate::onion::TintKey>)>,
 }
 
@@ -1320,28 +1629,33 @@ pub struct Prefetch {
 pub struct Prefetched {
     epoch: u64,
     revision: (u64, u64),
-    composed: Option<(usize, Vec<Option<u64>>, RgbaImage)>,
+    composed: Vec<(usize, Vec<Option<u64>>, RgbaImage)>,
     onion: Option<crate::onion::Prefetched>,
 }
 
 impl Prefetch {
     /// ロックの外で作る。
     pub fn run(mut self) -> Prefetched {
-        let composed = self.compose.take().and_then(|(frame, key)| {
-            let image = compose_frame(
-                &self.document,
-                frame,
-                &self.colors,
-                &mut self.view,
-                &self.settings,
-            )
-            .ok()?;
-            Some((frame, key, image))
-        });
-        let onion = self
-            .onion
-            .take()
-            .map(|(plan, keys)| crate::onion::prefetch_run(&self.document, &plan, keys));
+        let compose = std::mem::take(&mut self.compose);
+        let (document, colors, view, settings) =
+            (&self.document, &self.colors, &self.view, &self.settings);
+        let onion = self.onion.take();
+        // コマの合成とオニオンを同時に作る（どちらも中で帯に分けて並べるが、1つずつでは
+        // 帯の切れ目で CPU が空く）。
+        let (composed, onion) = rayon::join(
+            || {
+                pma_core::par::map(&compose, |(frame, key)| {
+                    let image =
+                        compose_frame(document, *frame, colors, &mut view.clone(), settings)
+                            .ok()?;
+                    Some((*frame, key.clone(), image))
+                })
+                .into_iter()
+                .flatten()
+                .collect()
+            },
+            || onion.map(|(plan, keys)| crate::onion::prefetch_run(document, &plan, keys)),
+        );
         Prefetched {
             epoch: self.epoch,
             revision: self.revision,
@@ -1352,9 +1666,81 @@ impl Prefetch {
 }
 
 impl Session {
+    /// 裏で作るかを決める印（見え方・作品・オニオンの設定）。変わったら、少し待ってから作る。
+    pub fn warm_stamp(
+        &self,
+    ) -> (
+        u64,
+        (u64, u64),
+        Option<(pma_core::compose::onion::OnionSettings, usize)>,
+    ) {
+        (
+            self.cache.epoch,
+            self.content_revision(),
+            crate::onion::signature(self),
+        )
+    }
+
+    /// `frames`（作る順）のうち、まだ縮めた控えに無い最初のコマを裏で作る材料。全部あるか、
+    /// 控えの上限に近ければ None（裏で作るコマのために、見たコマを押し出さない）。
+    pub fn warm_plan(&self, frames: &[usize]) -> Option<Warm> {
+        let doc = &self.project.as_ref()?.document;
+        if !self.cache.limits.warm
+            || self.cache.packed.bytes > self.cache.limits.packed_bytes / 4 * 3
+        {
+            return None;
+        }
+        let frame = frames.iter().copied().find(|&f| !self.packed_ready(f))?;
+        let key = self.packed_key(frame)?;
+        let shared = !self.view.show_initial_state;
+        let composed = self.cache.by_frame.get(&frame).cloned().or_else(|| {
+            let layers = frame_key(doc, frame).ok()?;
+            self.cache.by_key.get(&layers).filter(|_| shared).cloned()
+        });
+        Some(Warm {
+            frame,
+            key,
+            document: doc.clone(),
+            colors: self.colors.display.clone(),
+            view: self.view.clone(),
+            settings: self.tools.settings.clone(),
+            composed,
+            onion: crate::onion::warm_plan(self),
+        })
+    }
+
+    /// 裏で作ったコマを控えへ入れる（作っているあいだに何か変わっていたら捨てる）。
+    pub fn warm_store(&mut self, done: Warmed) {
+        let Some(packed) = done.packed else {
+            return;
+        };
+        if self.packed_key(done.frame).as_ref() != Some(&packed.key) {
+            return;
+        }
+        if let Some(onion) = done.onion {
+            crate::onion::prefetch_store(self, onion);
+        }
+        let limit = self.cache.limits.packed_bytes;
+        self.cache
+            .packed
+            .insert_packed(done.frame, packed, false, limit);
+    }
+
     /// 先読みをするか：作品を開いていて、線を描いていないとき。
     pub fn wants_prefetch(&self) -> bool {
         self.project.is_some() && self.active.is_none()
+    }
+
+    /// コマ `frame` を、合成し直さずに出せるか（表示とオニオンが控えにある）。
+    pub fn frame_prepared(&self, frame: usize) -> bool {
+        self.packed_ready(frame)
+            || (self.cache.by_frame.contains_key(&frame) && crate::onion::prepared(self, frame))
+    }
+
+    /// コマ `frame` の表示が、縮めた控えから戻せるか。
+    fn packed_ready(&self, frame: usize) -> bool {
+        self.packed_key(frame)
+            .is_some_and(|key| self.cache.packed.contains(frame, &key))
     }
 
     /// 先読みで何コマ先まで控えておけるか（表示とオニオンの控えの半分まで）。
@@ -1363,7 +1749,7 @@ impl Session {
             return 0;
         };
         let bytes = (w * h * 4).max(1);
-        let mut frames = CACHE_BYTES / bytes / 2;
+        let mut frames = self.cache.limits.compose_bytes / bytes / 2;
         if self.timeline.onion {
             frames = frames.min(crate::onion::lookahead((w, h)));
         }
@@ -1375,9 +1761,16 @@ impl Session {
     pub fn prefetch_plan(&mut self, frames: &[usize]) -> Option<Prefetch> {
         let doc = &self.project.as_ref()?.document;
         let shared = !self.view.show_initial_state;
-        let mut onion = crate::onion::prefetch_plan(self);
+        let onion = crate::onion::prefetch_plan(self);
+        let mut compose = Vec::new();
+        let mut missing: Vec<crate::onion::TintKey> = Vec::new();
+        let mut planned = 0;
         for &frame in frames {
-            let mut compose = None;
+            // 縮めた控えから戻せるコマは、作らなくてよい。
+            if self.packed_ready(frame) {
+                continue;
+            }
+            let mut needed = false;
             if !self.cache.by_frame.contains_key(&frame) {
                 let key = frame_key(doc, frame).ok()?;
                 match self.cache.by_key.get(&key).filter(|_| shared) {
@@ -1385,27 +1778,42 @@ impl Session {
                         let image = image.clone();
                         self.cache.by_frame.insert(frame, image);
                     }
-                    None => compose = Some((frame, key)),
+                    None => {
+                        if !compose.iter().any(|(_, k)| *k == key) {
+                            compose.push((frame, key));
+                        }
+                        needed = true;
+                    }
                 }
             }
-            let missing = onion
-                .as_ref()
-                .map(|plan| crate::onion::prefetch_missing(doc, frame, plan))
-                .filter(|keys| !keys.is_empty());
-            if compose.is_some() || missing.is_some() {
-                return Some(Prefetch {
-                    epoch: self.cache.epoch,
-                    revision: self.content_revision(),
-                    document: doc.clone(),
-                    colors: self.colors.display.clone(),
-                    view: self.view.clone(),
-                    settings: self.tools.settings.clone(),
-                    compose,
-                    onion: missing.and_then(|keys| Some((onion.take()?, keys))),
-                });
+            if let Some(plan) = &onion {
+                for key in crate::onion::prefetch_missing(doc, frame, plan) {
+                    if !missing.contains(&key) {
+                        missing.push(key);
+                        needed = true;
+                    }
+                }
+            }
+            planned += usize::from(needed);
+            if planned == PREFETCH_BATCH {
+                break;
             }
         }
-        None
+        if compose.is_empty() && missing.is_empty() {
+            return None;
+        }
+        Some(Prefetch {
+            epoch: self.cache.epoch,
+            revision: self.content_revision(),
+            document: doc.clone(),
+            colors: self.colors.display.clone(),
+            view: self.view.clone(),
+            settings: self.tools.settings.clone(),
+            compose,
+            onion: onion
+                .filter(|_| !missing.is_empty())
+                .map(|plan| (plan, missing)),
+        })
     }
 
     /// 先読みで作ったものを控えへ入れる（作っているあいだに絵や表示の設定が変わっていたら捨てる）。
@@ -1413,7 +1821,7 @@ impl Session {
         if done.revision != self.content_revision() {
             return;
         }
-        if let Some((frame, key, image)) = done.composed {
+        for (frame, key, image) in done.composed {
             if done.epoch == self.cache.epoch && !self.cache.by_frame.contains_key(&frame) {
                 self.cache.insert(frame, key, image);
             }
@@ -1742,6 +2150,126 @@ mod tests {
 #[cfg(test)]
 mod frame_cache_tests {
     use super::*;
+
+    #[test]
+    fn packed_frames_restore_the_same_pixels() {
+        // 帯で割り切れない高さ、色の混ざった画素。
+        let (w, h) = (37, 53);
+        let bytes: Vec<u8> = (0..w * h * 4).map(|i| (i * 7 % 251) as u8).collect();
+        let image = RgbaImage::from_rgba(w, h, &bytes).unwrap();
+        let key = PackedKey {
+            epoch: 0,
+            revision: (1, 2),
+            layers: vec![Some(3)],
+            onion: None,
+        };
+        let mut packed = PackedFrames::default();
+        packed.insert(4, key.clone(), &image, PACKED_BYTES);
+        assert_eq!(packed.get(4, &key).unwrap().rgba(), image.rgba());
+        // 鍵が違えば使わない。
+        let other = PackedKey {
+            revision: (1, 3),
+            ..key.clone()
+        };
+        assert!(packed.get(4, &other).is_none());
+        assert!(packed.get(5, &key).is_none());
+        // 同じコマを入れ直すと置き換わり、大きさの数え方も合う。
+        packed.insert(4, other.clone(), &image, PACKED_BYTES);
+        assert!(packed.get(4, &key).is_none());
+        assert_eq!(packed.frames.len(), 1);
+        assert_eq!(
+            packed.bytes,
+            packed.frames[&4].bands.iter().map(Vec::len).sum::<usize>()
+        );
+    }
+
+    /// 縮めた控えから戻した表示は、オニオンを重ねて作り直した表示と同じ。設定を変えたら使わない。
+    #[test]
+    fn packed_display_matches_composing_with_onion() {
+        let mut s = Session::empty(8, 8);
+        s.open_document(crate::timeline::sample_document(12, (64, 48)).unwrap())
+            .unwrap();
+        s.timeline.onion = true;
+        let mut first = Vec::new();
+        for frame in 0..6 {
+            s.set_frame(frame).unwrap();
+            first.push(s.display.rgba().to_vec());
+        }
+        assert!(s.cache.packed.frames.len() >= 6);
+        for (frame, expected) in first.iter().enumerate() {
+            assert!(s.packed_ready(frame));
+            s.set_frame(frame).unwrap();
+            assert_eq!(s.display.rgba(), &expected[..], "コマ {frame}");
+        }
+        // 縮めた控えを使わずに作った表示とも同じ。
+        for (frame, expected) in first.iter().enumerate() {
+            s.cache.packed = PackedFrames::default();
+            s.set_frame(frame).unwrap();
+            assert_eq!(s.display.rgba(), &expected[..], "コマ {frame}");
+        }
+        // オニオンの設定を変えると、控えたコマは使わない。
+        crate::onion::set(&mut s, &serde_json::json!({"previous": {"count": 3}})).unwrap();
+        assert!(!s.packed_ready(2));
+        s.set_frame(2).unwrap();
+        let changed = s.display.rgba().to_vec();
+        s.cache.packed = PackedFrames::default();
+        s.set_frame(3).unwrap();
+        s.set_frame(2).unwrap();
+        assert_eq!(s.display.rgba(), &changed[..]);
+        // 絵を変えた（版が進んだ）ら使わない。
+        s.touch_pixels();
+        assert!(!s.packed_ready(2));
+    }
+
+    /// 裏で作って縮めたコマは、表示で作ったコマと1画素も違わない（合成の控えがある・無い、
+    /// 色付きの絵の控えがある・無いのどちらでも）。途中で絵が変わったら入れない。
+    #[test]
+    fn warmed_frames_match_the_display() {
+        let mut s = Session::empty(8, 8);
+        s.open_document(crate::timeline::sample_document(12, (64, 48)).unwrap())
+            .unwrap();
+        crate::onion::set(
+            &mut s,
+            &serde_json::json!({"previous": {"count": 2}, "next": {"count": 1}}),
+        )
+        .unwrap();
+        s.timeline.onion = true;
+        let count = 12;
+        let mut expected = Vec::new();
+        for frame in 0..count {
+            s.forget_packed();
+            s.set_frame(frame).unwrap();
+            expected.push(s.display.rgba().to_vec());
+        }
+        s.set_frame(0).unwrap();
+        // 合成の控えを捨て、半分のコマだけ合成し直しておく。
+        s.cache.clear();
+        for frame in [0, 3, 5, 7] {
+            s.set_frame(frame).unwrap();
+        }
+        s.set_frame(0).unwrap();
+        s.forget_packed();
+        let frames: Vec<usize> = (0..count).collect();
+        let mut jobs = 0;
+        while let Some(warm) = s.warm_plan(&frames) {
+            let done = warm.run();
+            s.warm_store(done);
+            jobs += 1;
+            assert!(jobs <= count, "裏で作るのが終わらない");
+        }
+        assert_eq!(jobs, count);
+        for (frame, expected) in expected.iter().enumerate() {
+            let key = s.packed_key(frame).unwrap();
+            let image = s.cache.packed.get(frame, &key).expect("縮めて控えた");
+            assert_eq!(image.rgba(), &expected[..], "コマ {frame}");
+        }
+        // 作っているあいだに絵が変わったら、作ったものは入れない。
+        s.forget_packed();
+        let warm = s.warm_plan(&frames).unwrap();
+        s.touch_pixels();
+        s.warm_store(warm.run());
+        assert!(s.cache.packed.frames.is_empty());
+    }
 
     #[test]
     fn full_cache_drops_the_oldest_and_keeps_the_rest() {

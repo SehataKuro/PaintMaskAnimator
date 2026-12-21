@@ -421,3 +421,178 @@ fn skipping_transparent_areas_does_not_change_the_composite() {
         }
     }
 }
+
+#[test]
+fn writing_straight_in_place_matches_converting() {
+    let doc = sparse_document();
+    let image = composite(&doc, 0, &DisplayOptions::default(), Background::Transparent).unwrap();
+    let mut out = vec![0; image.pixels().len()];
+    image.write_straight(&mut out);
+    assert_eq!(out, image.to_straight_bytes());
+    let made = RgbaImage::from_rgba_vec(6, 5, out.clone()).unwrap();
+    assert_eq!(made.rgba(), &out[..]);
+    assert!(RgbaImage::from_rgba_vec(6, 4, out).is_err());
+}
+
+/// 大半が透明な絵でも、帯に分けて透明な所を飛ばした色付きのオニオンが、1枚のまま作ったものと同じ。
+#[test]
+fn tinted_onion_skipping_transparent_areas_matches_the_whole_image() {
+    let doc = sparse_document();
+    let sources = layers::Sources::new(&doc).unwrap();
+    let options = DisplayOptions::default();
+    let selected = [(0u8, 255u8, 0u8), (9, 200, 30)];
+    for frame in 0..3 {
+        for (color_enabled, selected, all_layers) in [
+            (true, None, true),
+            (false, None, true),
+            (true, Some(&selected[..]), true),
+            (true, None, false),
+        ] {
+            let make = |banded: bool| {
+                if banded {
+                    onion::tinted_banded(
+                        &doc,
+                        &sources,
+                        frame,
+                        &options,
+                        (200, 40, 90),
+                        color_enabled,
+                        selected,
+                        all_layers,
+                        Some((6, 5)),
+                    )
+                    .unwrap()
+                    .expect("帯に分けて作れる")
+                } else {
+                    onion::tinted_whole(
+                        &doc,
+                        &sources,
+                        frame,
+                        &options,
+                        (200, 40, 90),
+                        color_enabled,
+                        selected,
+                        all_layers,
+                        Some((6, 5)),
+                    )
+                    .unwrap()
+                }
+            };
+            assert_eq!(
+                make(true).pixels(),
+                make(false).pixels(),
+                "コマ {frame} {color_enabled} {all_layers}"
+            );
+        }
+    }
+}
+
+#[test]
+fn drawing_in_parallel_matches_drawing() {
+    let premul = |w: usize, h: usize, seed: usize| {
+        let bytes: Vec<u8> = (0..w * h)
+            .flat_map(|i| {
+                let v = i * 7 + seed * 13;
+                let a = (v * 11 % 256) as u8;
+                pixel::premultiply([(v % 251) as u8, (v * 3 % 253) as u8, (v * 5 % 255) as u8, a])
+            })
+            .collect();
+        PremulImage::from_premultiplied(w, h, bytes).unwrap()
+    };
+    let base = premul(37, 41, 1);
+    let src = premul(13, 9, 2);
+    for (x, y) in [(0, 0), (5, 7), (-4, -3), (30, 36), (40, 0), (-20, 5)] {
+        for opacity in [1.0, 0.6] {
+            let mut expected = base.clone();
+            expected.draw(&src, x, y, opacity);
+            let mut parallel = base.clone();
+            parallel.draw_parallel(&src, x, y, opacity);
+            assert_eq!(parallel, expected, "({x}, {y}) {opacity}");
+        }
+    }
+}
+
+/// 色を付ける前の絵に後から色を付けても、色付きのオニオンと1画素も違わない。
+#[test]
+fn tinting_the_onion_base_matches_the_tinted_onion() {
+    let doc = sparse_document();
+    let options = DisplayOptions::default();
+    let selected = [(0u8, 255u8, 0u8), (9, 200, 30)];
+    for frame in 0..3 {
+        for all_layers in [true, false] {
+            let base = onion::onion_base(&doc, frame, &options, all_layers, Some((6, 5)))
+                .unwrap()
+                .expect("帯に分けて作れる");
+            for (color, color_enabled, selected) in [
+                ((200, 40, 90), true, None),
+                ((10, 90, 250), false, None),
+                ((200, 40, 90), true, Some(&selected[..])),
+            ] {
+                let tinted = onion::tinted_onion_image(
+                    &doc,
+                    frame,
+                    &options,
+                    color,
+                    color_enabled,
+                    selected,
+                    all_layers,
+                    Some((6, 5)),
+                )
+                .unwrap();
+                assert_eq!(
+                    onion::tint_onion(&base, color, color_enabled, selected),
+                    tinted,
+                    "コマ {frame} {all_layers} {color_enabled}"
+                );
+            }
+        }
+    }
+    // 画面用の大きさが違えば作らない。
+    assert!(onion::onion_base(&doc, 0, &options, true, Some((3, 2)))
+        .unwrap()
+        .is_none());
+}
+
+/// 色ごとに覚えて使い回しても、1画素ずつ色を付けたのと同じ。
+#[test]
+fn memoized_onion_tint_matches_tinting_each_pixel() {
+    // 同じ色の面（使い回す）と、同じ升に入る違う色（入れ替わる）を混ぜる。
+    let mut pixels = Vec::new();
+    for i in 0..20_000u32 {
+        let v = if i % 7 < 4 {
+            1234
+        } else {
+            i.wrapping_mul(2_654_435_761)
+        };
+        let a = (v >> 24) as u8;
+        pixels.extend(pixel::premultiply([
+            v as u8,
+            (v >> 8) as u8,
+            (v >> 16) as u8,
+            a,
+        ]));
+    }
+    let image = PremulImage::from_premultiplied(100, 200, pixels).unwrap();
+    let selected = [(10u8, 20u8, 30u8)];
+    for (color, enabled, selected) in [
+        ((200, 40, 90), true, None),
+        ((10, 90, 250), false, None),
+        ((200, 40, 90), true, Some(&selected[..])),
+    ] {
+        let tinted = onion::tint_onion(&image, color, enabled, selected);
+        let set: Option<rustc_hash::FxHashSet<_>> = selected.map(|s| s.iter().copied().collect());
+        for (out, input) in tinted
+            .pixels()
+            .chunks_exact(4)
+            .zip(image.pixels().chunks_exact(4))
+        {
+            let mut expected = [0u8; 4];
+            if input != [0; 4] {
+                let mut straight = pixel::unpremultiply([input[0], input[1], input[2], input[3]]);
+                crate::display::tint_onion_pixel(&mut straight, color, enabled, set.as_ref());
+                expected = pixel::premultiply(straight);
+            }
+            assert_eq!(out, expected);
+        }
+    }
+}

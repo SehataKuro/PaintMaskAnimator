@@ -34,8 +34,8 @@ use crate::Error;
 
 pub use layers::{frame_layers, FrameLayer};
 pub use onion::{
-    draw_onions, onion_draws, onion_frame_indices, onion_target_size, tinted_onion_image,
-    OnionDraw, OnionSettings, OnionSide,
+    draw_onions, onion_base, onion_draws, onion_frame_indices, onion_target_size, tint_onion,
+    tinted_onion_image, OnionDraw, OnionSettings, OnionSide,
 };
 pub use pixel::{const_alpha, premultiply, unpremultiply, Premul, PremulImage};
 pub use planes::{PlaneOptions, Planes};
@@ -197,7 +197,7 @@ pub(crate) fn composite_with(
 }
 
 /// 2つの矩形の重なり。重ならなければ None。
-fn intersect(a: Rect, b: Rect) -> Option<Rect> {
+pub(super) fn intersect(a: Rect, b: Rect) -> Option<Rect> {
     let x = a.x.max(b.x);
     let y = a.y.max(b.y);
     let right = (a.x + a.width).min(b.x + b.width);

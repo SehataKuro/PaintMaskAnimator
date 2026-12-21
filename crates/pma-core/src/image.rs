@@ -12,7 +12,10 @@ static LAST_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// 描いてある範囲（[`RgbaImage::painted_bounds`]）の控え。世代で引く（世代は画素ごとに一つで、
 /// 使い回さないので、同じ世代なら同じ画素）。
-static PAINTED_BOUNDS: OnceLock<Mutex<HashMap<u64, Option<Rect>>>> = OnceLock::new();
+static PAINTED_BOUNDS: OnceLock<Mutex<HashMap<u64, PaintedBounds>>> = OnceLock::new();
+
+/// 1つの世代の描いてある範囲。同時に求められても数えるのは一度だけ（ほかは待つ）。
+type PaintedBounds = Arc<OnceLock<Option<Rect>>>;
 
 /// 控える世代の数の上限。超えたら数え直す（1つ数十バイトなので、上限まで入っても小さい）。
 const PAINTED_BOUNDS_LIMIT: usize = 16 * 1024;
@@ -27,33 +30,45 @@ fn next_generation() -> Result<u64, Error> {
 }
 
 /// アルファが 0 でない画素を囲む矩形を数える（[`RgbaImage::painted_bounds`]）。
+///
+/// 透明な行は、アルファをまとめて OR して一度で飛ばす（セルの絵は大半の行が透明）。
+/// 同じ絵を待つほかのスレッドがあるので、ここでは rayon を使わない（待っているスレッドが
+/// rayon の仕事として同じ絵を数え始めると、自分を待って止まる）。
 fn scan_painted_bounds(pixels: &[u8], width: usize, height: usize) -> Option<Rect> {
     if width == 0 || height == 0 || pixels.len() < width * height * CHANNELS {
         return None;
     }
     let row_len = width * CHANNELS;
-    let painted = |x: usize, row: &[u8]| row[x * CHANNELS + 3] != 0;
-    let (mut left, mut right) = (width, 0);
-    let (mut top, mut bottom) = (None, 0);
+    let mut bounds: Option<(usize, usize, usize, usize)> = None;
     for (y, row) in pixels.chunks_exact(row_len).take(height).enumerate() {
-        let Some(first) = (0..width).find(|&x| painted(x, row)) else {
+        if !row_painted(row) {
             continue;
-        };
-        let last = (first..width)
-            .rev()
-            .find(|&x| painted(x, row))
-            .unwrap_or(first);
-        top.get_or_insert(y);
-        bottom = y;
-        left = left.min(first);
-        right = right.max(last);
+        }
+        let painted = |x: &usize| row[x * CHANNELS + 3] != 0;
+        let first = (0..width).find(painted).unwrap_or(0);
+        let last = (first..width).rev().find(painted).unwrap_or(first);
+        bounds = Some(match bounds {
+            None => (y, y, first, last),
+            Some((top, _, left, right)) => (top, y, left.min(first), right.max(last)),
+        });
     }
-    top.map(|top| Rect {
+    let (top, bottom, left, right) = bounds?;
+    Some(Rect {
         x: left,
         y: top,
         width: right - left + 1,
         height: bottom - top + 1,
     })
+}
+
+/// 行の中にアルファが 0 でない画素があるか。
+fn row_painted(row: &[u8]) -> bool {
+    // 4 画素ずつアルファを OR する（分岐の無い形にして、まとめて読めるようにする）。
+    let mut chunks = row.chunks_exact(16);
+    let any = chunks
+        .by_ref()
+        .fold(0u8, |acc, c| acc | c[3] | c[7] | c[11] | c[15]);
+    any != 0 || chunks.remainder().chunks_exact(CHANNELS).any(|p| p[3] != 0)
 }
 
 fn byte_len(width: usize, height: usize) -> Result<usize, Error> {
@@ -121,6 +136,14 @@ impl RgbaImage {
         Self::new(width, height, clone_pixels(pixels)?)
     }
 
+    /// ストレート RGBA8888 のバイト列をそのまま持つ画像を作る（写さない）。長さは `width * height * 4`。
+    pub fn from_rgba_vec(width: usize, height: usize, pixels: Vec<u8>) -> Result<Self, Error> {
+        if pixels.len() != byte_len(width, height)? {
+            return Err(Error::Image("画像と画素バッファの長さが一致しません"));
+        }
+        Self::new(width, height, pixels)
+    }
+
     fn new(width: usize, height: usize, pixels: Vec<u8>) -> Result<Self, Error> {
         Ok(Self {
             width,
@@ -170,17 +193,15 @@ impl RgbaImage {
     ///
     /// 世代ごとに一度だけ数え、あとは控えから返す（合成でレイヤーの透明な所を飛ばすのに使う）。
     pub fn painted_bounds(&self) -> Option<Rect> {
-        let cache = PAINTED_BOUNDS.get_or_init(Default::default);
-        if let Some(bounds) = cache.lock().unwrap().get(&self.generation) {
-            return *bounds;
-        }
-        let bounds = scan_painted_bounds(&self.pixels, self.width, self.height);
-        let mut cache = cache.lock().unwrap();
-        if cache.len() >= PAINTED_BOUNDS_LIMIT {
-            cache.clear();
-        }
-        cache.insert(self.generation, bounds);
-        bounds
+        let bounds = {
+            let mut cache = PAINTED_BOUNDS.get_or_init(Default::default).lock().unwrap();
+            if cache.len() >= PAINTED_BOUNDS_LIMIT && !cache.contains_key(&self.generation) {
+                cache.clear();
+            }
+            cache.entry(self.generation).or_default().clone()
+        };
+        // ロックの外で数える（帯に分けた合成から同じ絵を同時に求められても一度だけ）。
+        *bounds.get_or_init(|| scan_painted_bounds(&self.pixels, self.width, self.height))
     }
 
     /// 範囲内の矩形を連続した RGBA バイト列で返す。

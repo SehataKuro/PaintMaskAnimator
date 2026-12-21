@@ -712,19 +712,20 @@ impl TimelineUi {
     }
 
     /// 再生の一刻み。進めたら新しい現在コマを返す。世代が変わっていたら Err（止める）。
-    fn playback_tick(
-        &mut self,
-        doc: &mut Document,
-        generation: u64,
-    ) -> Result<Option<Playhead>, ()> {
+    /// 再生の刻みで、時間からはいま何コマ進むはずか（0 なら進まない）。
+    fn playback_due(&self, generation: u64) -> Result<u64, ()> {
         if !self.playing || self.clock.generation != generation {
             return Err(());
         }
-        let steps = timeline_panel::playback_due_steps(
+        Ok(timeline_panel::playback_due_steps(
             self.clock.started.elapsed().as_secs_f64(),
             self.fps,
             self.clock.emitted,
-        );
+        ))
+    }
+
+    /// 今のコマから `steps` コマ進める。
+    fn playback_step(&mut self, doc: &mut Document, steps: u64) -> Result<Option<Playhead>, ()> {
         if steps == 0 {
             return Ok(None);
         }
@@ -1753,12 +1754,36 @@ impl Session {
 
     /// 再生の一刻み。進めたら合成し直し、新しい現在コマを返す。世代が変わっていたら Err。
     pub fn timeline_playback_tick(&mut self, generation: u64) -> Result<Option<Playhead>, ()> {
+        let due = self.timeline.playback_due(generation)?;
+        let steps = self.playback_ready_steps(due);
         let p = self.project.as_mut().ok_or(())?;
-        let tick = self.timeline.playback_tick(&mut p.document, generation)?;
+        let tick = self.timeline.playback_step(&mut p.document, steps)?;
         if tick.is_some() {
             self.recompose().map_err(|_| ())?;
         }
         Ok(tick)
+    }
+
+    /// 再生が遅れて `due` コマ進むはずのとき、実際に進むコマ数。間のコマのうち、先読みで
+    /// 用意のできている一番先のコマまで進む（無ければ `due` コマ）。進まなかった分は時計に
+    /// 残り、次の刻みで追いつく。用意の無いコマへ飛ぶと、そのコマをここで作るあいだに先読みと
+    /// CPU を取り合い、先読みしたコマも飛ばしてしまう。
+    fn playback_ready_steps(&self, due: u64) -> u64 {
+        let Some(doc) = self.document() else {
+            return due;
+        };
+        if due <= 1 {
+            return due;
+        }
+        let bounds = self.timeline.playback_bounds(doc.frame_order().len());
+        let (current, _) = current_index(doc);
+        (1..=due)
+            .rev()
+            .find(|&steps| {
+                let frame = timeline_panel::playback_advance(current, steps as usize, bounds);
+                self.frame_prepared(frame)
+            })
+            .unwrap_or(due)
     }
 
     /// 再生でこれから出すコマ（今のコマの次から `count` コマ、範囲の先頭へ戻る）。
@@ -2242,6 +2267,9 @@ fn playback_loop(app: tauri::AppHandle, generation: u64) {
 /// 止まっているときに先読みするコマ数。
 const IDLE_PREFETCH_FRAMES: usize = 12;
 
+/// 見え方・作品・オニオンの設定が変わってから、裏で全部のコマを作り始めるまで待つ時間。
+const WARM_DELAY: Duration = Duration::from_millis(500);
+
 pub fn start_prefetch(app: tauri::AppHandle) {
     std::thread::spawn(move || prefetch_loop(app));
 }
@@ -2249,10 +2277,14 @@ pub fn start_prefetch(app: tauri::AppHandle) {
 fn prefetch_loop(app: tauri::AppHandle) {
     use tauri::Manager;
     let state = app.state::<Shared>();
+    // 裏で全部のコマを作り始めるのは、見え方・作品・オニオンの設定が変わらずに WARM_DELAY
+    // たってから（描いているあいだや設定をいじっているあいだに、何度も作り直さない）。
+    let mut stable = None;
     loop {
-        let (plan, playing) = {
+        let (plan, warm, playing) = {
             let mut s = state.lock().unwrap();
             let playing = s.timeline.playing;
+            let mut warm = None;
             let plan = if s.wants_prefetch() {
                 // 止まっているときは、再生を始めてすぐの分（約 0.5 秒）だけ。
                 let ahead = if playing {
@@ -2261,14 +2293,30 @@ fn prefetch_loop(app: tauri::AppHandle) {
                     s.prefetch_lookahead().min(IDLE_PREFETCH_FRAMES)
                 };
                 let frames = s.playback_upcoming(ahead);
-                s.prefetch_plan(&frames)
+                let plan = s.prefetch_plan(&frames);
+                let stamp = s.warm_stamp();
+                let since = match &stable {
+                    Some((last, since)) if *last == stamp => *since,
+                    _ => {
+                        let now = Instant::now();
+                        stable = Some((stamp, now));
+                        now
+                    }
+                };
+                // 再生中は作らない（再生の側と CPU を取り合い、1周目が遅くなった）。
+                if plan.is_none() && !playing && since.elapsed() >= WARM_DELAY {
+                    let frames = s.playback_upcoming(usize::MAX);
+                    warm = s.warm_plan(&frames);
+                }
+                plan
             } else {
+                stable = None;
                 None
             };
-            (plan, playing)
+            (plan, warm, playing)
         };
-        match plan {
-            Some(plan) => {
+        match (plan, warm) {
+            (Some(plan), _) => {
                 let done = plan.run();
                 state.lock().unwrap().prefetch_store(done);
                 if !playing {
@@ -2276,7 +2324,14 @@ fn prefetch_loop(app: tauri::AppHandle) {
                     std::thread::sleep(Duration::from_millis(5));
                 }
             }
-            None => std::thread::sleep(Duration::from_millis(if playing { 20 } else { 100 })),
+            (None, Some(warm)) => {
+                let done = warm.run();
+                state.lock().unwrap().warm_store(done);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            (None, None) => {
+                std::thread::sleep(Duration::from_millis(if playing { 20 } else { 100 }))
+            }
         }
     }
 }
@@ -2889,6 +2944,26 @@ mod tests {
         s.timeline_stop_playback();
         assert!(s.timeline_playback_tick(generation).is_err());
         assert!(s.history().undo.is_empty());
+    }
+
+    #[test]
+    fn late_playback_stops_at_the_furthest_prepared_frame_and_catches_up() {
+        let mut s = state_sized(&["1 2 3 4 5 6 7 8"], (16, 8));
+        // コマ 3 だけを先に合成しておく（先読みしたことにする）。
+        s.set_frame(3).unwrap();
+        s.set_frame(0).unwrap();
+        let generation = s.timeline_start_playback().unwrap();
+        let current = s.timeline_view().current;
+        assert!(!s.frame_prepared(current + 4));
+        // 5 コマ分遅れた。間のコマで用意のあるのは 3 だけなので、3 で止まる。
+        s.timeline.clock.started -= Duration::from_millis(5 * 1000 / 24 + 5);
+        let playhead = s.timeline_playback_tick(generation).unwrap().unwrap();
+        assert_eq!(playhead.current, 3);
+        // 時計は進めていないが、残りの 2 コマ分で追いつく（用意が無いので、ここで作る）。
+        let playhead = s.timeline_playback_tick(generation).unwrap().unwrap();
+        assert_eq!(playhead.current, 5);
+        assert!(s.timeline_playback_tick(generation).unwrap().is_none());
+        s.timeline_stop_playback();
     }
 
     #[test]
