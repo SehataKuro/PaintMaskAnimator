@@ -456,7 +456,6 @@ function installStyle() {
   editorStyle = true;
   const css = `
 .cf-dialog { width: min(1040px, 94vw); }
-body.sh-window .cf-dialog { width: 1040px; }
 .cf-body { display: flex; gap: 16px; min-height: 520px; }
 .cf-left { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .cf-right { flex: 2; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -1279,8 +1278,7 @@ async function cutFolderDialog(doc) {
       },
     },
   ];
-  // OS の別の窓に出す（主の窓の外へも動かせる）。
-  const promise = openDialog({ title: tr("カットフォルダーへ書き出し"), body, buttons, className: "cf-dialog", separateWindow: true });
+  const promise = openDialog({ title: tr("カットフォルダーへ書き出し"), body, buttons, className: "cf-dialog" });
   exportButton.element = buttons[1].element;
   refresh();
   const ok = await promise;

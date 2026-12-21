@@ -10,6 +10,7 @@
 // 窓は使用色パネルの「▦」かメニューから開く。開いたまま他の操作もできる（モーダルにしない）。
 import { parseHex, textColor } from "./color_math.js";
 import { tr } from "./i18n.js";
+import { presentWindow } from "./dialogs.js";
 import {
   alertBox,
   chartLoadPmag,
@@ -95,7 +96,8 @@ function createWindow() {
   const tagDialog = (title, name = "", color = "#7F8C8D") => new Promise((resolve) => {
     // 名前と色の窓（Qt の TagEditDialog）。色はカラーピッカーで選ぶ。
     const overlay = el("div", { class: "tl-dialog-overlay" });
-    const box = el("div", { class: "tl-dialog" }, el("div", { class: "tl-dialog-title" }, title));
+    const head = el("div", { class: "tl-dialog-title" }, title);
+    const box = el("div", { class: "tl-dialog" }, head);
     const nameIn = el("input", { type: "text", value: name, class: "cp-text" });
     let current = color;
     const colorBtn = el("button", { class: "cc-tag-color" });
@@ -106,9 +108,7 @@ function createWindow() {
     };
     paint();
     colorBtn.addEventListener("click", async () => {
-      overlay.style.display = "none";
       const c = await pickColor(parseHex(current), { title: tr("タグ色") });
-      overlay.style.display = "";
       if (c) {
         current = `#${c.map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
         paint();
@@ -126,8 +126,8 @@ function createWindow() {
         el("button", { class: "primary", onclick: () => done({ name: nameIn.value.trim(), color: current }) }, "OK")),
     );
     overlay.append(box);
-    document.body.append(overlay);
-    nameIn.focus();
+    // OS の別の窓に出す（dialogs.js）。
+    presentWindow(overlay, { box, head, title, dismiss: () => done(null), focus: () => nameIn });
   });
 
   addTag.addEventListener("click", async () => {

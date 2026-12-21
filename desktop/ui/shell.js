@@ -7,7 +7,7 @@
 // 窓へ出し、どのパネルも受けなければ「まだ移していません」と知らせる。
 
 import { tr, setCatalogue } from "./i18n.js";
-import { message, ask, prompt, newDocumentDialog, memoWindow, updateMemoWindow, aboutDialog, toast, openDialog, el } from "./dialogs.js";
+import { message, ask, prompt, newDocumentDialog, memoWindow, updateMemoWindow, aboutDialog, toast, openDialog, el, useSeparateWindows } from "./dialogs.js";
 import { createKeyHandler, shortcutDialog } from "./shortcuts.js";
 import { setTitleText } from "./titlebar.js";
 import { preferencesDialog } from "./preferences.js";
@@ -72,6 +72,8 @@ export async function initShell({ invoke, listen, hooks, startup }) {
   setCatalogue(info.language, info.catalogue);
   let prefs = info.prefs;
   const selftest = Boolean(startup?.pen_selftest || startup?.playback_selftest || startup?.tools_selftest);
+  // 自己確認は窓を主の document から探すので、窓を OS の別の窓に出さない。
+  if (selftest) useSeparateWindows(false);
   const status = (text) => hooks.status?.(text);
 
   // ---- テーマ ----

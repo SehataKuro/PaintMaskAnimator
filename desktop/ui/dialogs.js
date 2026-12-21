@@ -1,5 +1,6 @@
 // 【アプリの外枠】窓（Qt の QMessageBox・QInputDialog・新規作成・メモ・バージョン情報）。
-// ふだんは画面の中に重ねて出す（大きい窓は OS の別の窓にもできる：separateWindow）。
+// 窓はそれぞれ OS の別の窓に出す（主の窓の外へも動かせる）。別の窓を開けないときや、
+// 自己確認の間は、これまでどおり画面の中に重ねて出す。
 // Esc で閉じる、Enter で既定のボタン。
 
 import { tr } from "./i18n.js";
@@ -31,16 +32,11 @@ export function dialogOpen() {
 
 /// 窓を開く。buttons は [{label, value, primary, escape}]。閉じたら押したボタンの value で解決する。
 /// onKey は窓の中で押したキー（true を返せばそこで止める）。modal が false なら後ろも触れる。
-/// separateWindow なら OS の別の窓に出す（主の窓の外へも動かせる。主の窓は閉じるまで触れない）。
-/// 別の窓が開いている間に開いた窓は、その別の窓の中に出す（主の窓に出すと後ろに隠れる）。
-export function openDialog({ title, body, buttons = [], modal = true, onClose, className = "", initialFocus, separateWindow = false }) {
+/// 窓は OS の別の窓に出す（presentWindow）。separateWindow が false なら画面の中に重ねる。
+export function openDialog({ title, body, buttons = [], modal = true, onClose, className = "", initialFocus, separateWindow = true }) {
   return new Promise((resolve) => {
     if (modal) openCount += 1;
-    // 別の窓に出すときも、中身は主の窓の document で作り、窓が開いたら移す
-    // （呼んだ側が開いてすぐ buttons[i].element を使えるように）。
-    let doc = separateWindow ? null : hostDocument();
-    let host = null;
-    let blocker = null;
+    let doc = null;
     const overlay = el("div", { class: "sh-overlay" });
     if (!modal) {
       overlay.style.background = "transparent";
@@ -58,15 +54,6 @@ export function openDialog({ title, body, buttons = [], modal = true, onClose, c
       if (modal) openCount -= 1;
       overlay.remove();
       doc?.removeEventListener("keydown", onKeydown, true);
-      if (separateWindow) {
-        blocker?.remove();
-        if (host) {
-          const index = hosts.indexOf(host);
-          if (index >= 0) hosts.splice(index, 1);
-          host.closing = true;
-          invoke("close_window", { label: host.label }).catch(() => {});
-        }
-      }
       onClose?.(value);
       resolve(value);
     };
@@ -89,7 +76,7 @@ export function openDialog({ title, body, buttons = [], modal = true, onClose, c
       if (!box.isConnected) return;
       // キーを覚えている欄（ショートカット設定）は Esc・Enter も覚える。
       if (e.target?.classList?.contains("sh-key-edit")) return;
-      // 上に別の窓が重なっていれば、そちらが受ける。
+      // 上に別の窓が重なっていれば（別の窓に出した窓の上を塞ぐ板も）、そちらが受ける。
       const top = [...doc.querySelectorAll(".sh-overlay")].pop();
       if (top !== overlay && top?.style.pointerEvents !== "none") return;
       if (e.key === "Escape") {
@@ -103,61 +90,34 @@ export function openDialog({ title, body, buttons = [], modal = true, onClose, c
         primary.element.click();
       }
     }
-    overlay.append(box);
-    const focusFirst = () => {
-      const focus = initialFocus?.() ?? primary?.element ?? box.querySelector("input, select, textarea, button");
-      focus?.focus();
-      if (focus instanceof HTMLInputElement) focus.select();
-    };
-    box.close = close;
-    if (!separateWindow) {
+    const listen = (next) => {
+      doc?.removeEventListener("keydown", onKeydown, true);
+      doc = next;
       doc.addEventListener("keydown", onKeydown, true);
-      doc.body.append(overlay);
+    };
+    overlay.append(box);
+    const focus = () => initialFocus?.() ?? primary?.element ?? box.querySelector("input, select, textarea, button");
+    box.close = close;
+    if (!separateWindow || !separateWindows) {
+      const d = hostDocument();
+      listen(d);
+      d.body.append(overlay);
       moveInside(head, box);
-      focusFirst();
+      focusIn(box, focus);
       return;
     }
-    // 主の窓は、別の窓を閉じるまで触れないようにする（Qt のモーダルな窓と同じ）。
-    if (modal) {
-      blocker = el("div", { class: "sh-overlay sh-blocker" });
-      // 主の窓を押したら、別の窓を前に出す。
-      blocker.addEventListener("pointerdown", () => {
-        if (host) TauriWindow.Window.getByLabel(host.label).then((win) => win?.setFocus()).catch(() => {});
-      });
-      document.body.append(blocker);
-    }
-    openHost(title)
-      .then(async (opened) => {
-        if (finished) {
-          invoke("close_window", { label: opened.label }).catch(() => {});
-          return;
-        }
-        host = opened;
-        hosts.push(host);
-        doc = host.doc;
-        doc.addEventListener("keydown", onKeydown, true);
-        // OS の操作（Alt+F4 など）で閉じたら、やめたのと同じ。
-        host.window.addEventListener("pagehide", () => {
-          if (!host.closing) close(escapeValue);
-        });
-        doc.body.append(overlay);
-        moveWindow(head, host);
-        // 大きさ・場所を決められなくても、窓はそのまま使える。
-        await fitHost(host, box, title).catch((error) => console.warn("openDialog: fit", error));
-        focusFirst();
-      })
-      .catch((error) => {
-        // 別の窓を開けなければ、これまでどおり主の窓の中に出す。
-        console.warn("openDialog: separate window", error);
-        if (finished) return;
-        separateWindow = false;
-        blocker?.remove();
-        doc = document;
-        doc.addEventListener("keydown", onKeydown, true);
-        doc.body.append(overlay);
-        moveInside(head, box);
-        focusFirst();
-      });
+    presentWindow(overlay, {
+      box,
+      head,
+      title,
+      modal,
+      focus,
+      dismiss: () => close(escapeValue),
+      ready: (d, inWindow) => {
+        listen(d);
+        if (!inWindow) moveInside(head, box);
+      },
+    });
   });
 }
 
@@ -178,11 +138,24 @@ function moveInside(head, box) {
   head.addEventListener("pointerup", () => (drag = null));
 }
 
-// ---- OS の別の窓に出すダイアログ ----
+/// 窓の中の最初の欄（focus() が返すもの）にフォーカスを置く。
+function focusIn(box, focus) {
+  const target = focus?.() ?? box.querySelector("input, select, textarea, button");
+  target?.focus();
+  if (target instanceof HTMLInputElement) target.select();
+}
+
+// ---- OS の別の窓に出す窓 ----
 
 const { invoke } = window.__TAURI__.core;
 const TauriWindow = window.__TAURI__.window;
 const PhysicalPosition = window.__TAURI__.dpi?.PhysicalPosition ?? TauriWindow.PhysicalPosition;
+
+// 窓を OS の別の窓に出すか（自己確認の間は画面の中に出し、主の document から探せるようにする）。
+let separateWindows = true;
+export function useSeparateWindows(on) {
+  separateWindows = Boolean(on);
+}
 
 // 開いている別の窓（開いた順）。{label, window, doc, closing}
 const hosts = [];
@@ -190,6 +163,132 @@ const hosts = [];
 /// 窓を出す document：別の窓が開いていれば、いちばん後に開いた別の窓。
 function hostDocument() {
   return hosts[hosts.length - 1]?.doc ?? document;
+}
+
+/// node が入っている別の窓を前に出す（主の窓の中なら何もしない）。
+export function bringToFront(node) {
+  const host = hosts.find((h) => h.doc === node?.ownerDocument);
+  if (host) TauriWindow.Window.getByLabel(host.label).then((win) => win?.setFocus()).catch(() => {});
+}
+
+/// 窓（overlay の中に box、題名の帯 head）を OS の別の窓に出す。overlay はここで主の窓に
+/// （見えないまま）置き、別の窓が開いたらそこへ移す。overlay を取り除けば別の窓も閉じる。
+/// - modal：閉じるまで、主の窓とほかの別の窓を触れなくする（押すとこの窓が前に出る）。
+///   overlay に picking（スポイトで色を拾っている）が付いている間は触れる。
+/// - dismiss：OS の操作（Alt+F4 など）で閉じたとき。既定は overlay を取り除く。
+/// - ready(doc, inWindow)：窓を出した document。別の窓を開けなければ、これまでどおり
+///   主の窓（別の窓が開いていればいちばん上の窓）の中に出し、inWindow は false。
+/// - focus：出したあとにフォーカスを置く欄を返す関数。
+export function presentWindow(overlay, { box, head, title, modal = true, dismiss, ready, focus }) {
+  if (!separateWindows) {
+    const doc = hostDocument();
+    doc.body.append(overlay);
+    ready?.(doc, false);
+    focusIn(box, focus);
+    return;
+  }
+  overlay.classList.add("sh-pending");
+  document.body.append(overlay);
+  const parent = hosts[hosts.length - 1] ?? null;
+  let host = null;
+  let finished = false;
+  const front = () => {
+    if (host) TauriWindow.Window.getByLabel(host.label).then((win) => win?.setFocus()).catch(() => {});
+  };
+  const blockers = [];
+  if (modal) {
+    for (const doc of [document, ...hosts.map((h) => h.doc)]) {
+      const blocker = doc.createElement("div");
+      blocker.className = "sh-overlay sh-blocker";
+      blocker.addEventListener("pointerdown", front);
+      doc.body.append(blocker);
+      blockers.push(blocker);
+    }
+  }
+  const unblock = () => {
+    for (const blocker of blockers) blocker.remove();
+    blockers.length = 0;
+  };
+  // スポイトの間は、主の窓のキャンバスを押せるようにする。
+  const picking = new MutationObserver(() => {
+    const on = overlay.classList.contains("picking");
+    for (const blocker of blockers) blocker.style.display = on ? "none" : "";
+  });
+  picking.observe(overlay, { attributes: true, attributeFilter: ["class"] });
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    picking.disconnect();
+    unblock();
+    if (host) {
+      const index = hosts.indexOf(host);
+      if (index >= 0) hosts.splice(index, 1);
+      host.closing = true;
+      invoke("close_window", { label: host.label }).catch(() => {});
+    }
+  };
+  // 別の窓が開く前に閉じられたら、開いた窓をすぐ閉じる。
+  const early = new MutationObserver(() => {
+    if (!overlay.isConnected) finish();
+  });
+  early.observe(document.body, { childList: true });
+  openHost(title)
+    .then(async (opened) => {
+      early.disconnect();
+      if (finished || !overlay.isConnected) {
+        finish();
+        invoke("close_window", { label: opened.label }).catch(() => {});
+        return;
+      }
+      host = opened;
+      hosts.push(host);
+      // 大きさは主の窓で測る（窓の大きさに合わせて縮む欄も、主の窓で見たときの大きさにする）。
+      const size = measure(box);
+      overlay.classList.remove("sh-pending");
+      overlay.classList.add("sh-in-window");
+      box.classList.add("sh-window-box", "sh-fitted");
+      host.doc.body.append(overlay);
+      new host.window.MutationObserver(() => {
+        if (!overlay.isConnected) finish();
+      }).observe(host.doc.body, { childList: true });
+      // OS の操作（Alt+F4 など）で閉じたら、やめたのと同じ。
+      host.window.addEventListener("pagehide", () => {
+        if (host.closing) return;
+        host.closing = true;
+        dismiss?.();
+        overlay.remove();
+        finish();
+      });
+      // 何も選んでいないときのキー（Esc など）も、窓が受けるようにする。
+      host.doc.addEventListener("keydown", (e) => {
+        if (e.target !== host.doc.body && e.target !== host.doc.documentElement) return;
+        const copy = new KeyboardEvent("keydown", {
+          key: e.key, code: e.code, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
+          bubbles: true, cancelable: true,
+        });
+        box.dispatchEvent(copy);
+        if (copy.defaultPrevented) e.preventDefault();
+      });
+      if (head) moveWindow(head, host);
+      ready?.(host.doc, true);
+      // 大きさ・場所を決められなくても、窓はそのまま使える。
+      await placeHost(host, size, title, parent).catch((error) => console.warn("presentWindow: place", error));
+      focusIn(box, focus);
+    })
+    .catch((error) => {
+      // 別の窓を開けなければ、これまでどおり画面の中に出す。
+      console.warn("presentWindow: separate window", error);
+      early.disconnect();
+      picking.disconnect();
+      unblock();
+      if (finished || !overlay.isConnected) return;
+      finished = true;
+      overlay.classList.remove("sh-pending");
+      const doc = hostDocument();
+      if (doc !== document) doc.body.append(overlay);
+      ready?.(doc, false);
+      focusIn(box, focus);
+    });
 }
 
 /// 別の窓を開き、中身を入れられるようになるまで待つ。窓は Rust の on_new_window が
@@ -219,29 +318,40 @@ async function openHost(title) {
   return { label, window: child, doc, closing: false };
 }
 
-/// 別の窓を中身の大きさにし、主の窓の中央（画面からはみ出すなら画面の中）へ置く。
-/// 中身が画面より大きければ画面の大きさまでにし、中身の欄をスクロールにする。
-async function fitHost(host, box, title) {
+/// 窓の大きさ（CSS の px）を、主の窓に出したときの大きさで測る。中の欄のうち、窓の大きさ
+/// （vw・vh）で決まる幅・高さを書いた欄は、測った大きさに固める（別の窓は小さいので縮まないように）。
+function measure(box) {
+  for (const node of [box, ...box.querySelectorAll("[style]")]) {
+    for (const prop of ["width", "height", "maxWidth", "maxHeight", "minWidth", "minHeight"]) {
+      if (!/v[wh]\b/.test(node.style[prop])) continue;
+      const r = node.getBoundingClientRect();
+      node.style[prop] = `${Math.round(prop.toLowerCase().endsWith("width") ? r.width : r.height)}px`;
+    }
+  }
+  const r = box.getBoundingClientRect();
+  return { width: Math.ceil(r.width), height: Math.ceil(r.height) };
+}
+
+/// 別の窓を中身の大きさにし、開いた元の窓（別の窓から開いたならその窓、ほかは主の窓）の
+/// 中央（画面からはみ出すなら画面の中）へ置く。中身が画面より大きければ画面の大きさまでにする。
+async function placeHost(host, size, title, parent) {
   const win = await TauriWindow.Window.getByLabel(host.label);
-  const main = TauriWindow.getCurrentWindow();
-  const [origin, size, scale, monitor] = await Promise.all([
-    main.outerPosition(), main.outerSize(), main.scaleFactor(), TauriWindow.currentMonitor(),
+  const from = (parent && (await TauriWindow.Window.getByLabel(parent.label))) || TauriWindow.getCurrentWindow();
+  const [origin, outer, scale, monitor] = await Promise.all([
+    from.outerPosition(), from.outerSize(), from.scaleFactor(), TauriWindow.currentMonitor(),
   ]);
   const area = monitor ? (monitor.workArea ?? { position: monitor.position, size: monitor.size }) : null;
-  const r = box.getBoundingClientRect();
-  let width = Math.ceil(r.width);
-  let height = Math.ceil(r.height);
+  let { width, height } = size;
   if (area) {
     width = Math.min(width, Math.floor(area.size.width / scale));
     height = Math.min(height, Math.floor(area.size.height / scale));
   }
-  box.classList.add("sh-fitted");
   await invoke("shape_window", { label: host.label, width, height, title: `${title} — PaintMaskAnimator` });
   if (!win) return;
   const w = width * scale;
   const h = height * scale;
-  let x = origin.x + (size.width - w) / 2;
-  let y = origin.y + (size.height - h) / 2;
+  let x = origin.x + (outer.width - w) / 2;
+  let y = origin.y + (outer.height - h) / 2;
   if (area) {
     x = Math.min(Math.max(x, area.position.x), area.position.x + area.size.width - w);
     y = Math.min(Math.max(y, area.position.y), area.position.y + area.size.height - h);
@@ -251,10 +361,12 @@ async function fitHost(host, box, title) {
 }
 
 /// 題名をドラッグして、別の窓そのものを動かす（窓に枠が無いので、題名が題名の帯）。
+/// 窓の中で題名を動かす処理（画面の中に出すときのもの）は止める。
 function moveWindow(head, host) {
   head.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
+    e.stopImmediatePropagation();
     head.setPointerCapture(e.pointerId);
     const start = { x: e.screenX, y: e.screenY };
     let info = null;
@@ -288,7 +400,7 @@ function moveWindow(head, host) {
     head.addEventListener("pointermove", move);
     head.addEventListener("pointerup", up);
     head.addEventListener("pointercancel", up);
-  });
+  }, true);
 }
 
 /// 知らせ・確かめ（QMessageBox）。buttons は [[label, value, primary?]]。最後のボタンが Esc。
@@ -381,6 +493,7 @@ export async function newDocumentDialog({ width, height, papers, lastPaper }) {
 let memoBox = null;
 export function memoWindow({ text, onChange }) {
   if (memoBox?.isConnected) {
+    bringToFront(memoBox);
     memoBox.querySelector("textarea").focus();
     return;
   }

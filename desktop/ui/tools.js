@@ -8,6 +8,7 @@ import { setTip, hideTip } from "./tooltip.js";
 import { PressureEditor } from "./pressure.js";
 import { displayKey } from "./shortcuts.js";
 import { tr } from "./i18n.js";
+import { presentWindow } from "./dialogs.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -263,7 +264,8 @@ export function openDialog(title, content, buttons) {
     e.stopPropagation();
     if (e.key === "Escape") close();
   });
-  document.body.appendChild(overlay);
+  // OS の別の窓に出す（dialogs.js）。
+  presentWindow(overlay, { box: dialog, head, title, dismiss: close });
   return { overlay, dialog, close };
 }
 
