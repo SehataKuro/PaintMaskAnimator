@@ -71,6 +71,17 @@ macOSでは、実装のフォルダーを`PMAN_CLIP_VECTOR`に渡して
 PMAN_CLIP_VECTOR=<実装のフォルダー> packaging/macos/build_tauri_app.sh
 ```
 
+リリース（`.github/workflows/release.yml`の`tauri-windows`と`tauri-macos`）では、実装を
+Actionsのシークレットから取ってきて、Windows・macOSのどちらもこの差し替えで組みます。
+
+- `CLIP_VECTOR_REPOSITORY`：実装のリポジトリ（`owner/name`）。
+- `CLIP_VECTOR_DEPLOY_KEY`：そのリポジトリに読み取り専用で登録したデプロイキーの秘密鍵。
+
+タグからのリリースは、この2つが無ければ失敗します（セルを描けない配布版を出さないため）。
+タグを付けずに手で動かしたときは、無ければ窓口のまま組みます。フォークやプルリクエストには
+シークレットが渡らないので、いつも窓口のまま組みます。実装を組んだものは、ビルドの
+キャッシュに残しません。
+
 ## 対応範囲
 
 - 選択されたタイムラインのFPS・開始／終了フレーム・セル指定を読み込みます。
