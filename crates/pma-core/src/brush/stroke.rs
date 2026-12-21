@@ -31,7 +31,8 @@ pub struct MaskColorFilter {
 }
 
 impl MaskColorFilter {
-    fn allows(&self, pixel: &[u8]) -> bool {
+    /// 下地の画素 `pixel`（RGBA）の上に描いてよいか。
+    pub fn allows(&self, pixel: &[u8]) -> bool {
         // 色も背景も選んでいなければ何も描かない（背景だけ選んだときは透明と白にだけ描く）。
         if self.colors.is_empty() && !self.background {
             return false;
