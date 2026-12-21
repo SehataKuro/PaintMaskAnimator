@@ -31,6 +31,7 @@ import { installExport } from "./export.js"; // 書き出し（export.js）。
 // 読み込み（imports.js）。
 import { installImports, handleDrop } from "./imports.js"; // 【Group B】handleDrop
 import { installEditOps } from "./edit_ops.js"; // 【Group B】編集・初期状態・線整え
+import { installNumberFields } from "./number_field.js"; // 【Group B】数の欄（式・矢印・ドラッグ）
 import { installTimeRemap } from "./time_remap.js"; // 【タイムリマップの貼り付け】
 import { installTween } from "./tween.js"; // 【トゥイーン】
 import { runToolsSelftest } from "./tools_selftest.js";
@@ -162,7 +163,8 @@ const canvasTools = createCanvasTools({ canvas, viewer, overlay, applyRect });
 installPaintOps({ host: canvasPanel, viewer, applyRect }); // paint_ops.js
 installExport(); // 書き出し（export.js）。
 installImports({ save: () => shell?.run("a_save_project"), openProject }); // imports.js（CLIP の置き換えの前に保存する・【Group B】落とした .pman）
-installEditOps({ applyRect }); // 【Group B】edit_ops.js
+installEditOps({ applyRect, viewer });
+installNumberFields(); // 【Group B】edit_ops.js
 installTimeRemap(); // 【タイムリマップの貼り付け】time_remap.js
 installTween(); // 【トゥイーン】tween.js
 

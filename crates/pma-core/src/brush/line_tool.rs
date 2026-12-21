@@ -188,6 +188,9 @@ pub struct Overlay {
     height: usize,
     /// プレマルチプライの (R, G, B, A)。
     pixels: Vec<[u8; 4]>,
+    /// 何か置いた画素を囲む範囲 [left, top, right, bottom)（右・下は含まない）。
+    /// 確定・見た目はこの中だけを調べる。
+    painted: Option<[usize; 4]>,
 }
 
 /// `qt_div_255` を使う `BYTE_MUL` の 1 成分。
@@ -203,7 +206,18 @@ impl Overlay {
             width,
             height,
             pixels: vec![[0; 4]; width * height],
+            painted: None,
         }
+    }
+
+    /// 何か置いた画素を囲む矩形。何も置いていなければ None。
+    fn painted_rect(&self) -> Option<Rect> {
+        self.painted.map(|[left, top, right, bottom]| Rect {
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
+        })
     }
 
     /// SourceOver で色 `rgb` を不透明度 `coverage` で置く。
@@ -211,7 +225,12 @@ impl Overlay {
         if x < 0 || y < 0 || x >= self.width as i64 || y >= self.height as i64 {
             return;
         }
-        let pixel = &mut self.pixels[y as usize * self.width + x as usize];
+        let (ux, uy) = (x as usize, y as usize);
+        self.painted = Some(match self.painted {
+            None => [ux, uy, ux + 1, uy + 1],
+            Some([l, t, r, b]) => [l.min(ux), t.min(uy), r.max(ux + 1), b.max(uy + 1)],
+        });
+        let pixel = &mut self.pixels[uy * self.width + ux];
         if coverage == 255 {
             *pixel = [rgb[0], rgb[1], rgb[2], 255];
             return;
@@ -302,25 +321,41 @@ impl Overlay {
         palette: &[[u8; 3]],
         selection: Option<&Selection>,
     ) -> Option<(Rect, Vec<u8>)> {
-        let full = Rect {
-            x: 0,
-            y: 0,
-            width: self.width,
-            height: self.height,
-        };
-        let clip = selection.and_then(|selection| selection.mask_for(full));
-        let mut colors: Vec<Option<[u8; 3]>> = vec![None; self.pixels.len()];
+        let (rect, colors) = self.written(palette, selection)?;
+        let mut out = vec![0; rect.width * rect.height * 4];
+        for (at, rgb) in colors.iter().enumerate() {
+            if let Some(rgb) = rgb {
+                out[at * 4..at * 4 + 4].copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+            }
+        }
+        Some((rect, out))
+    }
+
+    /// 確定で書く画素：それを囲む最小の矩形と、その矩形の中の色（行優先。書かない画素は
+    /// None）。何か置いた範囲の中だけを調べる。書く画素が無ければ None。
+    fn written(
+        &self,
+        palette: &[[u8; 3]],
+        selection: Option<&Selection>,
+    ) -> Option<(Rect, Vec<Option<[u8; 3]>>)> {
+        let area = self.painted_rect()?;
+        let clip = selection.and_then(|selection| selection.mask_for(area));
+        let mut found: Vec<Option<[u8; 3]>> = vec![None; area.width * area.height];
         let (mut left, mut top, mut right, mut bottom) = (usize::MAX, usize::MAX, 0, 0);
-        for y in 0..self.height {
-            for x in 0..self.width {
-                if self.pixels[y * self.width + x][3] < 128
+        for y in area.y..area.y + area.height {
+            for x in area.x..area.x + area.width {
+                let index = y * self.width + x;
+                if self.pixels[index][3] < 128
                     || clip
                         .as_ref()
                         .is_some_and(|clip| !clip.get(x as i64, y as i64))
                 {
                     continue;
                 }
-                colors[y * self.width + x] = self.binary_color(y * self.width + x, palette);
+                let Some(rgb) = self.binary_color(index, palette) else {
+                    continue;
+                };
+                found[(y - area.y) * area.width + x - area.x] = Some(rgb);
                 left = left.min(x);
                 top = top.min(y);
                 right = right.max(x + 1);
@@ -336,16 +371,14 @@ impl Overlay {
             width: right - left,
             height: bottom - top,
         };
-        let mut out = vec![0; rect.width * rect.height * 4];
-        for row in 0..rect.height {
-            for column in 0..rect.width {
-                if let Some(rgb) = colors[(rect.y + row) * self.width + rect.x + column] {
-                    let at = (row * rect.width + column) * 4;
-                    out[at..at + 4].copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
-                }
-            }
+        let mut colors = Vec::with_capacity(rect.width * rect.height);
+        for y in rect.y..rect.y + rect.height {
+            let row = (y - area.y) * area.width;
+            colors.extend_from_slice(
+                &found[row + rect.x - area.x..row + rect.x - area.x + rect.width],
+            );
         }
-        Some((rect, out))
+        Some((rect, colors))
     }
 }
 
@@ -548,52 +581,19 @@ pub fn paint_overlay(
     if overlay.width != width || overlay.height != height {
         return Err(Error::Invalid("overlay size must match the layer".into()));
     }
-    let full = Rect {
-        x: 0,
-        y: 0,
-        width,
-        height,
-    };
-    let clip = selection.and_then(|selection| selection.mask_for(full));
-    let mut color_at: Vec<Option<[u8; 3]>> = vec![None; width * height];
-    let (mut left, mut top, mut right, mut bottom) = (usize::MAX, usize::MAX, 0, 0);
-    for y in 0..height {
-        for x in 0..width {
-            if clip
-                .as_ref()
-                .is_some_and(|clip| !clip.get(x as i64, y as i64))
-            {
-                continue;
-            }
-            let Some(rgb) = overlay.binary_color(y * width + x, palette) else {
-                continue;
-            };
-            color_at[y * width + x] = Some(rgb);
-            left = left.min(x);
-            top = top.min(y);
-            right = right.max(x + 1);
-            bottom = bottom.max(y + 1);
-        }
-    }
     let mut image = layer.clone();
-    if left == usize::MAX {
+    let Some((rect, color_at)) = overlay.written(palette, selection) else {
         return Ok(ToolResult {
             image,
             undo: None,
             colors: Vec::new(),
         });
-    }
-    let rect = Rect {
-        x: left,
-        y: top,
-        width: right - left,
-        height: bottom - top,
     };
     let before = layer.copy_rgba_rect(rect)?;
     let mut after = before.clone();
     for row in 0..rect.height {
         for column in 0..rect.width {
-            let Some(rgb) = color_at[(rect.y + row) * width + rect.x + column] else {
+            let Some(rgb) = color_at[row * rect.width + column] else {
                 continue;
             };
             let value = if rgb == ERASER_RGB {

@@ -7,6 +7,7 @@
 
 use crate::compose::PremulImage;
 use crate::export::cut_folder::{exposure_keys, CutFolderContents, INVALID_NAME_CHARS};
+use crate::export::cut_folder_rules::split_retake;
 use crate::export::py;
 use crate::export::timesheet::{parse_timesheet, ColumnGroup};
 use crate::import::clip::{check_frames, AnimationLayer, CelKey, ClipAnimation};
@@ -74,6 +75,33 @@ fn replaced_key(name: &str) -> String {
         })
         .collect();
     py::casefold(py::strip_chars(&replaced, " ."))
+}
+
+/// タイムシートの列名 `column_name` に合うフォルダーの列の鍵と、レイヤーの名前。
+///
+/// フォルダーの `A_r` は列 `A` のリテイクとして読む（`scan_cut_folder`）ので、タイムシートの
+/// 列名がリテイク記号付き（`A_r`）でその名前の列が無ければ、記号を除いた列（`A`）に合わせる。
+fn column_key(contents: &CutFolderContents, column_name: &str) -> (String, String) {
+    let name = py::strip(column_name).to_string();
+    let found = |key: &str| contents.cels.iter().any(|(k, _)| k == key);
+    let key = py::casefold(&name);
+    if found(&key) {
+        return (key, name);
+    }
+    let replaced = replaced_key(&name);
+    if found(&replaced) {
+        return (replaced, name);
+    }
+    let (base, mark) = split_retake(&name, false);
+    if mark.is_some() {
+        let base = py::strip(base).to_string();
+        for key in [py::casefold(&base), replaced_key(&base)] {
+            if found(&key) {
+                return (key, base);
+            }
+        }
+    }
+    (replaced, name)
 }
 
 /// タイムシートのファイル名から拡張子を除いた名前。
@@ -178,11 +206,7 @@ pub fn read_cut_folder(
     let mut column_keys: Vec<(String, String)> = Vec::new();
     for sheet in &sheets {
         for (column_name, _) in &sheet.columns {
-            let name = py::strip(column_name).to_string();
-            let mut key = py::casefold(&name);
-            if contents.column(&key).is_none() {
-                key = replaced_key(&name);
-            }
+            let (key, name) = column_key(contents, column_name);
             if !column_keys.iter().any(|(k, _)| *k == key) {
                 column_keys.push((key, name));
             }
@@ -198,10 +222,10 @@ pub fn read_cut_folder(
         let cels = column_images(drawings)?;
         for (sheet, out) in sheets.iter().zip(&mut sheet_keys) {
             let mut keys = Vec::new();
-            let states = sheet.columns.iter().find(|(column_name, _)| {
-                let n = py::strip(column_name);
-                py::casefold(n) == *key || replaced_key(n) == *key
-            });
+            let states = sheet
+                .columns
+                .iter()
+                .find(|(column_name, _)| column_key(contents, column_name).0 == *key);
             for (frame, number) in states.map(|(_, s)| exposure_keys(s)).into_iter().flatten() {
                 let mut tag = number.map(|n| n.to_string()).unwrap_or_default();
                 if !tag.is_empty() && !cels.iter().any(|(t, _)| *t == tag) {
@@ -411,6 +435,31 @@ mod tests {
         assert_eq!(a.timeline_name, "cut");
         assert!(read.notes[0].contains("A5"));
         assert!(a.layers[2].keys.is_empty());
+    }
+
+    #[test]
+    fn a_retake_column_name_in_the_sheet_reads_the_retake_folder() {
+        // リテイクで書き出したカット：フォルダーもタイムシートの列名も `A_r`。
+        let entries = vec![
+            file("cut.xdts"),
+            dir("A_r", vec![file("A_r_0001.png"), file("A_r_0002.png")]),
+            dir("Ashadw", vec![file("Ashadw_0001.png")]),
+        ];
+        let sheet = xdts(&[
+            ("A_r", &[Some(1), Some(2)]),
+            ("Ashadw", &[Some(1), Some(1)]),
+        ]);
+        let read = read(entries, sheet, &|_| (4, 3)).unwrap();
+        let a = &read.animation;
+        let names: Vec<&str> = a.layers.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["A", "Ashadw"]);
+        let tags: Vec<&str> = a.layers[0].keys.iter().map(|k| k.tag.as_str()).collect();
+        assert_eq!(tags, ["1", "2"]);
+        assert!(
+            read.notes.iter().all(|n| !n.contains("A_r")),
+            "{:?}",
+            read.notes
+        );
     }
 
     #[test]

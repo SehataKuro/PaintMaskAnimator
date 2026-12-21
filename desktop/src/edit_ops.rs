@@ -8,6 +8,7 @@
 
 use crate::i18n::{t, tf};
 use crate::session::{current_index, Session, Shared};
+use pma_core::document::import_commands::Anchor;
 use pma_core::image_ops::line_tidy::{self, band::BandOptions, PreviewOptions};
 use pma_core::image_ops::MaskRef;
 use pma_core::reference_scan::Progress;
@@ -27,9 +28,15 @@ fn err(e: impl ToString) -> String {
 /// Qt の DocUndo（push_doc_undo）の名前。
 const DOC_LABEL: &str = "全体編集";
 
-/// キャンバスの大きさを変える（左上をそろえ、はみ出す分は切る）。Undo 1回「全体編集」。
-/// Qt の replace_doc(preserve=True) と同じく、今のコマ・レイヤーは先頭に戻し、選択範囲を解く。
-pub fn resize_canvas(s: &mut Session, width: usize, height: usize) -> Result<bool, String> {
+/// キャンバスの大きさを変える（元の絵を `anchor` の位置に置き、はみ出す分は切る）。
+/// Undo 1回「全体編集」。Qt の replace_doc(preserve=True) と同じく、今のコマ・レイヤーは
+/// 先頭に戻し、選択範囲を解く。
+pub fn resize_canvas(
+    s: &mut Session,
+    width: usize,
+    height: usize,
+    anchor: Anchor,
+) -> Result<bool, String> {
     let max = pma_core::import::image::MAX_IMAGE_DIMENSION;
     if !(64..=max).contains(&width) || !(64..=max).contains(&height) {
         return Err(tf(
@@ -38,7 +45,7 @@ pub fn resize_canvas(s: &mut Session, width: usize, height: usize) -> Result<boo
         ));
     }
     let changed = s.edit_with(Some(DOC_LABEL), |doc, _| {
-        let resized = doc.resize_canvas(width, height).map_err(err)?;
+        let resized = doc.resize_canvas_at(width, height, anchor).map_err(err)?;
         let moved = current_index(doc) != (0, 0);
         if doc.track_order().is_empty() || doc.frame_order().is_empty() {
             return Ok((resized, resized));
@@ -51,8 +58,16 @@ pub fn resize_canvas(s: &mut Session, width: usize, height: usize) -> Result<boo
 }
 
 #[tauri::command]
-pub fn edit_resize_canvas(app: AppHandle, width: usize, height: usize) -> Result<bool, String> {
-    crate::with_session(&app, "edit", |s| resize_canvas(s, width, height))
+/// `anchor` は [横, 縦]（0 が左・上、1 が中央、2 が右・下）。無ければ左上。
+pub fn edit_resize_canvas(
+    app: AppHandle,
+    width: usize,
+    height: usize,
+    anchor: Option<[u8; 2]>,
+) -> Result<bool, String> {
+    let [x, y] = anchor.unwrap_or([0, 0]);
+    let anchor = Anchor::new(x, y).ok_or_else(|| t("基準の位置が不正です。"))?;
+    crate::with_session(&app, "edit", |s| resize_canvas(s, width, height, anchor))
 }
 
 /// 今のキャンバスの大きさ（窓の初めの値）。
@@ -352,11 +367,11 @@ mod tests {
     #[test]
     fn resize_canvas_records_one_undo_and_rejects_small_sizes() {
         let mut s = sample();
-        assert!(resize_canvas(&mut s, 10, 70).is_err());
-        assert!(resize_canvas(&mut s, 100, 64).unwrap());
+        assert!(resize_canvas(&mut s, 10, 70, Anchor::TOP_LEFT).is_err());
+        assert!(resize_canvas(&mut s, 100, 64, Anchor::TOP_LEFT).unwrap());
         assert_eq!(s.project.as_ref().unwrap().document.size(), (100, 64));
         assert_eq!(s.history().undo.len(), 1);
-        assert!(!resize_canvas(&mut s, 100, 64).unwrap());
+        assert!(!resize_canvas(&mut s, 100, 64, Anchor::TOP_LEFT).unwrap());
         assert_eq!(s.history().undo.len(), 1);
         s.undo().unwrap();
         assert_eq!(s.project.as_ref().unwrap().document.size(), (80, 70));

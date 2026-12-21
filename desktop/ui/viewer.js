@@ -26,9 +26,11 @@ uniform mat3 toClip;       // 画像の座標 → クリップ座標
 uniform vec2 checkerOrigin; // 市松模様：画像の中心の、回転前の画面の座標（CSS の px）
 uniform vec2 checkerScale;  // 市松模様：画像の 1 画素の、回転前の画面の大きさ（反転で負）
 out vec2 uv;
+out vec2 pixel;
 out vec2 checkerPos;
 void main() {
   uv = corner;
+  pixel = corner * imageSize;
   checkerPos = checkerOrigin + (corner - 0.5) * imageSize * checkerScale;
   vec3 p = toClip * vec3(corner * imageSize, 1.0);
   gl_Position = vec4(p.xy, 0.0, 1.0);
@@ -37,13 +39,25 @@ void main() {
 const FRAGMENT = `#version 300 es
 precision mediump float;
 in vec2 uv;
+in vec2 pixel;
 in vec2 checkerPos;
 uniform sampler2D image;
 uniform bool checker;
+// キャンバスサイズの変更のプレビュー：描く大きさ（imageSize）の中で、画像を置く左上と画像の大きさ。
+uniform bool resizing;
+uniform vec2 sourceOffset;
+uniform vec2 sourceSize;
 out vec4 color;
 void main() {
   // 画像はストレートアルファ。背景（窓の色）の上に普通に重ねる。
   vec4 c = texture(image, uv);
+  if (resizing) {
+    vec2 at = (pixel - sourceOffset) / sourceSize;
+    // 足される所は何も無い紙（市松模様のときは透明、ほかは白）。
+    c = all(greaterThanEqual(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))
+      ? texture(image, at)
+      : (checker ? vec4(0.0) : vec4(1.0));
+  }
   if (checker) {
     // Qt の 16px の升目（240 の地に、左上と右下の 8px が 192）の上に重ねる。
     vec2 tile = floor(checkerPos / 8.0);
@@ -84,6 +98,9 @@ export class Viewer {
       checkerOrigin: gl.getUniformLocation(program, "checkerOrigin"),
       checkerScale: gl.getUniformLocation(program, "checkerScale"),
       checker: gl.getUniformLocation(program, "checker"),
+      resizing: gl.getUniformLocation(program, "resizing"),
+      sourceOffset: gl.getUniformLocation(program, "sourceOffset"),
+      sourceSize: gl.getUniformLocation(program, "sourceSize"),
     };
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -113,6 +130,8 @@ export class Viewer {
     this.smooth = false; // スムージング表示
     this._mipmapStale = true;
     this.pan = { x: 0, y: 0 };
+    // キャンバスサイズの変更のプレビュー {width, height, dx, dy}（null で普段どおり）。
+    this.resizePreview = null;
     this.background = [0.17, 0.17, 0.17];
     this.onchange = null;
     this._frame = 0;
@@ -244,6 +263,19 @@ export class Viewer {
     this._changed();
   }
 
+  /// キャンバスサイズの変更を、文書を変えずに表示だけで見せる。新しい大きさ width×height の
+  /// キャンバスに、今の画像の左上を (dx, dy) に置いて描く。null で戻す。
+  setResizePreview(preview) {
+    this.resizePreview = preview ?? null;
+    this.requestDraw();
+  }
+
+  /// 描く大きさ（プレビュー中は新しいキャンバスの大きさ）。
+  _drawSize() {
+    const p = this.resizePreview;
+    return p ? { width: p.width, height: p.height } : { width: this.width, height: this.height };
+  }
+
   /// 画像の座標 → 画面の座標の変換（2×3 の行列 [a, b, c, d, e, f]：x' = a x + c y + e）。
   _imageToScreenMatrix() {
     const r = (this.rotation * Math.PI) / 180;
@@ -252,8 +284,9 @@ export class Viewer {
     const fx = this.flipped ? -1 : 1;
     const fy = this.flippedV ? -1 : 1;
     // 画像の中心を原点にし、反転・拡大・回転のあと pan へ動かす。
-    const cx = this.width / 2;
-    const cy = this.height / 2;
+    const size = this._drawSize();
+    const cx = size.width / 2;
+    const cy = size.height / 2;
     const a = cos * fx;
     const b = sin * fx;
     const c = -sin * fy;
@@ -325,14 +358,19 @@ export class Viewer {
     ]);
     gl.useProgram(this.program);
     gl.bindVertexArray(this.vao);
-    gl.uniform2f(this.uniforms.imageSize, this.width, this.height);
+    const size = this._drawSize();
+    const preview = this.resizePreview;
+    gl.uniform2f(this.uniforms.imageSize, size.width, size.height);
+    gl.uniform1i(this.uniforms.resizing, preview ? 1 : 0);
+    gl.uniform2f(this.uniforms.sourceOffset, preview?.dx ?? 0, preview?.dy ?? 0);
+    gl.uniform2f(this.uniforms.sourceSize, this.width, this.height);
     gl.uniformMatrix3fv(this.uniforms.toClip, false, m);
     gl.uniform2f(this.uniforms.checkerOrigin, this.pan.x, this.pan.y);
     gl.uniform2f(this.uniforms.checkerScale, this.zoom * (this.flipped ? -1 : 1), this.zoom * (this.flippedV ? -1 : 1));
     gl.uniform1i(this.uniforms.checker, this.checker ? 1 : 0);
     gl.activeTexture(gl.TEXTURE0);
     // スムージング表示のときは「線を残す」の画像を使わず、元の画像を補間して描く。
-    const want = this.useShrunk && !this.smooth ? this.shrinkSize() : null;
+    const want = this.useShrunk && !this.smooth && !preview ? this.shrinkSize() : null;
     const shrunk = want && this.shrunk && this.shrunk.width === want.width && this.shrunk.height === want.height;
     gl.bindTexture(gl.TEXTURE_2D, shrunk ? this.shrunkTexture : this.texture);
     if (!shrunk && this.smooth && this._mipmapStale) {

@@ -244,8 +244,9 @@ button:hover { background: var(--hover); }
 .tl-col-head.tl-col-name { justify-content: flex-start; }
 .tl-col-head + .tl-col-head { border-left: 1px solid var(--border); }
 .tl-col-head.dragging { opacity: 0.5; }
-.tl-col-solo { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.tl-col-label { width: 9px; height: 9px; border: 1px solid currentColor; border-radius: 1px; transform: rotate(45deg) scale(0.85); }
+/* 見出しの枠には列の id から tl-col-solo・tl-col-label が付くので、中の印は別の名前にする（同じ名前だと枠が印の形に潰れる）。 */
+.tl-col-solo-mark { flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.tl-col-label-mark { flex: none; box-sizing: border-box; width: 9px; height: 9px; border: 1px solid currentColor; border-radius: 1px; transform: rotate(45deg) scale(0.85); }
 .tl-col-marker { position: absolute; top: 2px; bottom: 2px; width: 2px; background: var(--accent); pointer-events: none; }
 .tl-menu-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 .tl-rename {
@@ -426,7 +427,7 @@ button:hover { background: var(--hover); }
 .pma-small-note { font-size: 10px; color: var(--text-muted); }
 .pma-range { width: 100%; margin: 0; accent-color: var(--accent); }
 .pma-range.inverted { direction: rtl; }
-.pma-combo, .pma-spin, .pma-props select, .pma-dialog select, .pma-dialog input[type=number], .pma-dialog input[type=text] {
+.pma-combo, .pma-spin, .pma-props select, .pma-dialog select, .pma-dialog input[type=number], .pma-dialog input.pma-number, .pma-dialog input[type=text] {
   background: var(--surface-alt);
   color: var(--text);
   border: 1px solid var(--border);
@@ -515,9 +516,9 @@ button:hover { background: var(--hover); }
 .pma-onion-side { display: flex; flex-direction: column; gap: 4px; min-width: 220px; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
 .pma-onion-row { display: flex; align-items: center; gap: 6px; }
 .pma-onion-row > span:first-child { min-width: 64px; }
-.pma-onion input[type="number"] { width: 64px; }
+.pma-onion input[type="number"], .pma-onion input.pma-number { width: 64px; }
 .pma-onion-levels { display: flex; flex-wrap: wrap; gap: 2px; }
-.pma-onion-levels input[type="number"] { width: 46px; }
+.pma-onion-levels input[type="number"], .pma-onion-levels input.pma-number { width: 46px; }
 .pma-onion button.active { outline: 2px solid var(--accent); }
 /* ---- 色のパネル（color_state.js・color_wheel.js・color_sliders.js・used_colors.js・color_chart.js） ---- */
 footer.error { color: var(--error); }
@@ -536,7 +537,7 @@ body.eyedropping .canvas-panel canvas { cursor: copy; }
   font: inherit;
   padding: 3px 6px;
 }
-input[type="number"], .cw-code, .cp-hex {
+input[type="number"], input.pma-number, .cw-code, .cp-hex {
   background: var(--window);
   color: var(--text);
   border: 1px solid var(--border);

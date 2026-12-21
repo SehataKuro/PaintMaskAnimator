@@ -106,6 +106,11 @@ const HOLD_ZOOM: &[&str] = &["Alt+Space"];
 #[cfg(not(target_os = "macos"))]
 const HOLD_ZOOM: &[&str] = &["Ctrl+Space"];
 
+/// 短く押して離すと再生／停止するキー（canvas_tools.js）。押し続けると「ハンド」なので、
+/// 押している間の操作と同じキーでも重なりとして扱わない（この操作とこのキーの組だけ）。
+/// 再生／停止を別のキーに変えると、このキーを短く押しても再生しない。
+pub const TAP_PLAY: (&str, &str) = ("a_tl_play", "Space");
+
 /// 全部の操作。ショートカット設定の各タブはこの順に並ぶ（Qt の各一覧の順に合わせた）。
 pub const ACTIONS: &[Action] = &[
     // ---- ファイル・編集（file_edit_actions の順） ----
@@ -460,7 +465,7 @@ pub const ACTIONS: &[Action] = &[
     a("a_tl_previous_key", "タイムライン：前のコマ", &["A"])
         .tab(Timeline, "前のコマ")
         .wired(),
-    a("a_tl_play", "タイムライン：再生／停止", &[])
+    a("a_tl_play", "タイムライン：再生／停止", &[TAP_PLAY.1])
         .tab(Timeline, "再生／停止")
         .wired(),
     a("a_tl_next_key", "タイムライン：次のコマ", &["S"])

@@ -259,31 +259,81 @@ impl Document {
     }
 }
 
-/// 左上をそろえて大きさを変えた絵（はみ出す分は切り、足りない分は透明）。
-fn resized(image: &RgbaImage, width: usize, height: usize) -> Result<RgbaImage, Error> {
+/// キャンバスの大きさを変えるときに、元の絵を置く位置（9 マス）。`x`・`y` は 0 が左・上、
+/// 1 が中央、2 が右・下。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Anchor {
+    pub x: u8,
+    pub y: u8,
+}
+
+impl Anchor {
+    pub const TOP_LEFT: Self = Self { x: 0, y: 0 };
+
+    /// 0〜2 でなければ None。
+    pub fn new(x: u8, y: u8) -> Option<Self> {
+        (x <= 2 && y <= 2).then_some(Self { x, y })
+    }
+
+    /// 元の大きさ `from` から `to` にしたとき、元の絵の左上が来る位置。中央で割り切れない
+    /// 1 画素は、広げるときも狭めるときも右・下の側で足し引きする。
+    fn offset(position: u8, from: usize, to: usize) -> i64 {
+        let grow = to as i64 - from as i64;
+        match position {
+            0 => 0,
+            1 => grow / 2,
+            _ => grow,
+        }
+    }
+}
+
+/// 大きさを変えた絵。元の絵の左上を (`dx`, `dy`) に置き、はみ出す分は切り、足りない分は透明。
+fn resized(
+    image: &RgbaImage,
+    width: usize,
+    height: usize,
+    dx: i64,
+    dy: i64,
+) -> Result<RgbaImage, Error> {
     let mut out = vec![0u8; width * height * 4];
-    let (w, h) = (image.width().min(width), image.height().min(height));
+    let (iw, ih) = (image.width() as i64, image.height() as i64);
+    let (left, right) = (dx.max(0), (iw + dx).min(width as i64));
     let source = image.rgba();
-    for y in 0..h {
-        let from = y * image.width() * 4;
-        let to = y * width * 4;
-        out[to..to + w * 4].copy_from_slice(&source[from..from + w * 4]);
+    if left < right {
+        let len = (right - left) as usize * 4;
+        for y in dy.max(0)..(ih + dy).min(height as i64) {
+            let from = (((y - dy) * iw + (left - dx)) * 4) as usize;
+            let to = ((y * width as i64 + left) * 4) as usize;
+            out[to..to + len].copy_from_slice(&source[from..from + len]);
+        }
     }
     Ok(RgbaImage::from_rgba(width, height, &out)?.with_tag(image.tag()))
 }
 
 impl Document {
-    /// キャンバスの大きさを変える（Qt の `replace_doc(w, h, preserve=True)`）。
-    ///
-    /// 絵は左上をそろえて写し、はみ出す分は切る。同じ絵を共有していた所は共有したまま。
-    /// Qt は初期状態の絵を写さない（大きさが合わなくなる）が、ここでは同じように写す。
+    /// キャンバスの大きさを変える（Qt の `replace_doc(w, h, preserve=True)`）。左上をそろえる。
     pub fn resize_canvas(&mut self, width: usize, height: usize) -> Result<bool, Error> {
+        self.resize_canvas_at(width, height, Anchor::TOP_LEFT)
+    }
+
+    /// キャンバスの大きさを変え、元の絵を `anchor` の位置に置く。
+    ///
+    /// はみ出す分は切る。同じ絵を共有していた所は共有したまま。
+    /// Qt は初期状態の絵を写さない（大きさが合わなくなる）が、ここでは同じように写す。
+    pub fn resize_canvas_at(
+        &mut self,
+        width: usize,
+        height: usize,
+        anchor: Anchor,
+    ) -> Result<bool, Error> {
         if width == 0 || height == 0 {
             return Err(invalid("キャンバスの大きさが 0"));
         }
         if (width, height) == (self.width, self.height) {
             return Ok(false);
         }
+        let dx = Anchor::offset(anchor.x, self.width, width);
+        let dy = Anchor::offset(anchor.y, self.height, height);
         let mut done: BTreeMap<u64, RgbaImage> = BTreeMap::new();
         let mut resize = |image: &mut RgbaImage| -> Result<(), Error> {
             if image.width() == 0 || image.height() == 0 {
@@ -292,7 +342,7 @@ impl Document {
             let new = match done.get(&image.generation()) {
                 Some(new) => new.clone(),
                 None => {
-                    let new = resized(image, width, height)?;
+                    let new = resized(image, width, height, dx, dy)?;
                     done.insert(image.generation(), new.clone());
                     new
                 }
@@ -340,6 +390,76 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 1 画素ごとに赤の値が番号（1 から）の絵。
+    fn numbered(w: usize, h: usize) -> RgbaImage {
+        let mut px = Vec::new();
+        for i in 0..w * h {
+            px.extend_from_slice(&[i as u8 + 1, 0, 0, 255]);
+        }
+        RgbaImage::from_rgba(w, h, &px).unwrap()
+    }
+
+    fn reds(image: &RgbaImage) -> Vec<u8> {
+        image.rgba().chunks(4).map(|p| p[0]).collect()
+    }
+
+    #[test]
+    fn resized_places_the_picture_at_the_anchor() {
+        // 2x2（1 2 / 3 4）を 4x3 に広げる。
+        let image = numbered(2, 2);
+        let at = |x, y| {
+            reds(
+                &resized(
+                    &image,
+                    4,
+                    3,
+                    Anchor::offset(x, 2, 4),
+                    Anchor::offset(y, 2, 3),
+                )
+                .unwrap(),
+            )
+        };
+        assert_eq!(at(0, 0), [1, 2, 0, 0, 3, 4, 0, 0, 0, 0, 0, 0]);
+        // 中央：横は 1 ずつ、縦の余り 1 は下へ。
+        assert_eq!(at(1, 1), [0, 1, 2, 0, 0, 3, 4, 0, 0, 0, 0, 0]);
+        assert_eq!(at(2, 2), [0, 0, 0, 0, 0, 0, 1, 2, 0, 0, 3, 4]);
+        // 3x3（1..9）を 2x2 に狭める：右下なら 5 6 / 8 9、中央なら余り 1 を右・下で切る。
+        let image = numbered(3, 3);
+        let at = |x, y| {
+            reds(
+                &resized(
+                    &image,
+                    2,
+                    2,
+                    Anchor::offset(x, 3, 2),
+                    Anchor::offset(y, 3, 2),
+                )
+                .unwrap(),
+            )
+        };
+        assert_eq!(at(2, 2), [5, 6, 8, 9]);
+        assert_eq!(at(1, 1), [1, 2, 4, 5]);
+        assert_eq!(at(0, 2), [4, 5, 7, 8]);
+        // まったく重ならなければ透明。
+        assert_eq!(reds(&resized(&image, 2, 2, 5, 0).unwrap()), [0, 0, 0, 0]);
+        assert_eq!(Anchor::new(3, 0), None);
+    }
+
+    #[test]
+    fn canvas_resize_moves_every_cell_to_the_anchor() {
+        let mut doc = Document::new_blank(2, 2).unwrap();
+        let images = vec![numbered(2, 2)];
+        doc.import_image_tracks(1, vec![ImportedTrack::new("B", images)])
+            .unwrap();
+        let tid = doc.track_order()[1];
+        assert!(doc
+            .resize_canvas_at(4, 2, Anchor::new(2, 1).unwrap())
+            .unwrap());
+        assert_eq!(doc.size(), (4, 2));
+        let cell = doc.track(tid).unwrap().cells.values().next().unwrap();
+        assert_eq!(reds(&cell.image), [0, 0, 1, 2, 0, 0, 3, 4]);
+    }
 
     fn image(doc: &Document, value: u8) -> RgbaImage {
         let (w, h) = doc.size();
