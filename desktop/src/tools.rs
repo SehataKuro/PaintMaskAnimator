@@ -1033,15 +1033,7 @@ fn write_active(
         Some(d) => d.plan.filter_image(&d.before, &pixels, rect)?,
         None => pixels,
     };
-    s.edit_with(Some(&label), |doc, _| {
-        // 番号の無いコマなら、描く前に次の番号の絵にする（issue #167）。
-        doc.number_for_drawing(frame, layer)
-            .map_err(crate::i18n::err)?;
-        doc.write_drawing_patch_with_content(frame, layer, rect, &pixels, true)
-            .map_err(crate::i18n::err)?;
-        Ok(((), true))
-    })?;
-    s.touch_pixels();
+    s.write_drawing_patch(&label, frame, layer, rect, &pixels)?;
     Ok(Some(rect))
 }
 
