@@ -545,15 +545,36 @@ fn tint_premultiplied(
     color_enabled: bool,
     selected: Option<&rustc_hash::FxHashSet<Rgb>>,
 ) {
+    // セルは同じ色の広い面が多いので、色付けした結果を色ごとに少し覚えて使い回す
+    // （同じ画素からは同じ結果になるので、画素は変わらない）。0 は透明で覚えない。
+    const SLOTS: usize = 256;
+    let mut memo = [(0u32, [0u8; 4]); SLOTS];
     for pixel in pixels.chunks_exact_mut(4) {
+        let key = u32::from_le_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]);
         // 透明な画素は、色を付けても乗算済みでは 0 のまま。
-        if pixel == [0; 4] {
+        if key == 0 {
             continue;
         }
-        let mut straight = unpremultiply([pixel[0], pixel[1], pixel[2], pixel[3]]);
-        tint_onion_pixel(&mut straight, color, color_enabled, selected);
-        pixel.copy_from_slice(&premultiply(straight));
+        let slot = (key.wrapping_mul(0x9E37_79B1) >> 24) as usize;
+        let (seen, out) = &mut memo[slot];
+        if *seen != key {
+            *seen = key;
+            *out = tint_premultiplied_pixel(pixel, color, color_enabled, selected);
+        }
+        pixel.copy_from_slice(out);
     }
+}
+
+/// 乗算済みの1画素に色を付けた結果（[`tint_premultiplied`] の1画素分）。
+fn tint_premultiplied_pixel(
+    pixel: &[u8],
+    color: Rgb,
+    color_enabled: bool,
+    selected: Option<&rustc_hash::FxHashSet<Rgb>>,
+) -> [u8; 4] {
+    let mut straight = unpremultiply([pixel[0], pixel[1], pixel[2], pixel[3]]);
+    tint_onion_pixel(&mut straight, color, color_enabled, selected);
+    premultiply(straight)
 }
 
 /// 色を付けたオニオンを1枚の絵のまま作る（`_tinted_onion_image`）。

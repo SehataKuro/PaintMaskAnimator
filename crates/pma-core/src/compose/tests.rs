@@ -552,3 +552,47 @@ fn tinting_the_onion_base_matches_the_tinted_onion() {
         .unwrap()
         .is_none());
 }
+
+/// 色ごとに覚えて使い回しても、1画素ずつ色を付けたのと同じ。
+#[test]
+fn memoized_onion_tint_matches_tinting_each_pixel() {
+    // 同じ色の面（使い回す）と、同じ升に入る違う色（入れ替わる）を混ぜる。
+    let mut pixels = Vec::new();
+    for i in 0..20_000u32 {
+        let v = if i % 7 < 4 {
+            1234
+        } else {
+            i.wrapping_mul(2_654_435_761)
+        };
+        let a = (v >> 24) as u8;
+        pixels.extend(pixel::premultiply([
+            v as u8,
+            (v >> 8) as u8,
+            (v >> 16) as u8,
+            a,
+        ]));
+    }
+    let image = PremulImage::from_premultiplied(100, 200, pixels).unwrap();
+    let selected = [(10u8, 20u8, 30u8)];
+    for (color, enabled, selected) in [
+        ((200, 40, 90), true, None),
+        ((10, 90, 250), false, None),
+        ((200, 40, 90), true, Some(&selected[..])),
+    ] {
+        let tinted = onion::tint_onion(&image, color, enabled, selected);
+        let set: Option<rustc_hash::FxHashSet<_>> = selected.map(|s| s.iter().copied().collect());
+        for (out, input) in tinted
+            .pixels()
+            .chunks_exact(4)
+            .zip(image.pixels().chunks_exact(4))
+        {
+            let mut expected = [0u8; 4];
+            if input != [0; 4] {
+                let mut straight = pixel::unpremultiply([input[0], input[1], input[2], input[3]]);
+                crate::display::tint_onion_pixel(&mut straight, color, enabled, set.as_ref());
+                expected = pixel::premultiply(straight);
+            }
+            assert_eq!(out, expected);
+        }
+    }
+}
