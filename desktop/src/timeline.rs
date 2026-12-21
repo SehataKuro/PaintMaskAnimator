@@ -712,19 +712,20 @@ impl TimelineUi {
     }
 
     /// 再生の一刻み。進めたら新しい現在コマを返す。世代が変わっていたら Err（止める）。
-    fn playback_tick(
-        &mut self,
-        doc: &mut Document,
-        generation: u64,
-    ) -> Result<Option<Playhead>, ()> {
+    /// 再生の刻みで、時間からはいま何コマ進むはずか（0 なら進まない）。
+    fn playback_due(&self, generation: u64) -> Result<u64, ()> {
         if !self.playing || self.clock.generation != generation {
             return Err(());
         }
-        let steps = timeline_panel::playback_due_steps(
+        Ok(timeline_panel::playback_due_steps(
             self.clock.started.elapsed().as_secs_f64(),
             self.fps,
             self.clock.emitted,
-        );
+        ))
+    }
+
+    /// 今のコマから `steps` コマ進める。
+    fn playback_step(&mut self, doc: &mut Document, steps: u64) -> Result<Option<Playhead>, ()> {
         if steps == 0 {
             return Ok(None);
         }
@@ -1753,12 +1754,36 @@ impl Session {
 
     /// 再生の一刻み。進めたら合成し直し、新しい現在コマを返す。世代が変わっていたら Err。
     pub fn timeline_playback_tick(&mut self, generation: u64) -> Result<Option<Playhead>, ()> {
+        let due = self.timeline.playback_due(generation)?;
+        let steps = self.playback_ready_steps(due);
         let p = self.project.as_mut().ok_or(())?;
-        let tick = self.timeline.playback_tick(&mut p.document, generation)?;
+        let tick = self.timeline.playback_step(&mut p.document, steps)?;
         if tick.is_some() {
             self.recompose().map_err(|_| ())?;
         }
         Ok(tick)
+    }
+
+    /// 再生が遅れて `due` コマ進むはずのとき、実際に進むコマ数。間のコマのうち、先読みで
+    /// 用意のできている一番先のコマまで進む（無ければ `due` コマ）。進まなかった分は時計に
+    /// 残り、次の刻みで追いつく。用意の無いコマへ飛ぶと、そのコマをここで作るあいだに先読みと
+    /// CPU を取り合い、先読みしたコマも飛ばしてしまう。
+    fn playback_ready_steps(&self, due: u64) -> u64 {
+        let Some(doc) = self.document() else {
+            return due;
+        };
+        if due <= 1 {
+            return due;
+        }
+        let bounds = self.timeline.playback_bounds(doc.frame_order().len());
+        let (current, _) = current_index(doc);
+        (1..=due)
+            .rev()
+            .find(|&steps| {
+                let frame = timeline_panel::playback_advance(current, steps as usize, bounds);
+                self.frame_prepared(frame)
+            })
+            .unwrap_or(due)
     }
 
     /// 再生でこれから出すコマ（今のコマの次から `count` コマ、範囲の先頭へ戻る）。
@@ -2889,6 +2914,26 @@ mod tests {
         s.timeline_stop_playback();
         assert!(s.timeline_playback_tick(generation).is_err());
         assert!(s.history().undo.is_empty());
+    }
+
+    #[test]
+    fn late_playback_stops_at_the_furthest_prepared_frame_and_catches_up() {
+        let mut s = state_sized(&["1 2 3 4 5 6 7 8"], (16, 8));
+        // コマ 3 だけを先に合成しておく（先読みしたことにする）。
+        s.set_frame(3).unwrap();
+        s.set_frame(0).unwrap();
+        let generation = s.timeline_start_playback().unwrap();
+        let current = s.timeline_view().current;
+        assert!(!s.frame_prepared(current + 4));
+        // 5 コマ分遅れた。間のコマで用意のあるのは 3 だけなので、3 で止まる。
+        s.timeline.clock.started -= Duration::from_millis(5 * 1000 / 24 + 5);
+        let playhead = s.timeline_playback_tick(generation).unwrap().unwrap();
+        assert_eq!(playhead.current, 3);
+        // 時計は進めていないが、残りの 2 コマ分で追いつく（用意が無いので、ここで作る）。
+        let playhead = s.timeline_playback_tick(generation).unwrap().unwrap();
+        assert_eq!(playhead.current, 5);
+        assert!(s.timeline_playback_tick(generation).unwrap().is_none());
+        s.timeline_stop_playback();
     }
 
     #[test]

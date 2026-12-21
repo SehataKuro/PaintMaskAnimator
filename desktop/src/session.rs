@@ -1407,6 +1407,11 @@ impl Session {
         self.project.is_some() && self.active.is_none()
     }
 
+    /// コマ `frame` を、合成し直さずに出せるか（表示とオニオンが控えにある）。
+    pub fn frame_prepared(&self, frame: usize) -> bool {
+        self.cache.by_frame.contains_key(&frame) && crate::onion::prepared(self, frame)
+    }
+
     /// 先読みで何コマ先まで控えておけるか（表示とオニオンの控えの半分まで）。
     pub fn prefetch_lookahead(&self) -> usize {
         let Some((w, h)) = self.project.as_ref().map(|p| p.document.size()) else {

@@ -748,6 +748,25 @@ fn store_tints(ui: &mut OnionUi, keep: usize, items: Vec<(TintKey, Tint)>) {
     }
 }
 
+/// コマ `frame` のオニオンを、色付きの絵を作らずに出せるか（出していなければ true）。
+pub fn prepared(s: &Session, frame: usize) -> bool {
+    if !s.timeline.onion {
+        return true;
+    }
+    let Some(doc) = s.project.as_ref().map(|p| &p.document) else {
+        return true;
+    };
+    let settings = effective_settings(s);
+    let (_, layer) = current_index(doc);
+    let Ok(draws) = onion_draws(doc, frame, &DisplayOptions::default(), &settings) else {
+        return false;
+    };
+    draws.iter().all(|d| {
+        let k = tint_key(doc, &settings, layer, doc.size(), d.frame, d.direction);
+        s.tools.onion.tints.iter().any(|(t, _)| *t == k)
+    })
+}
+
 /// 先読みで、色を付けた前後の絵を作るための材料（ロックの外で作る）。
 pub struct Prefetch {
     settings: OnionSettings,
