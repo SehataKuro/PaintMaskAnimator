@@ -542,11 +542,7 @@ impl ToolState {
         size: (usize, usize),
     ) -> BrushSettings {
         let s = &self.settings;
-        let alpha_lock = doc
-            .track_order()
-            .get(layer)
-            .and_then(|t| doc.track(*t))
-            .is_some_and(|t| t.settings.alpha_locked);
+        let alpha_lock = alpha_locked(doc, layer);
         BrushSettings {
             size: tool.size.unwrap_or(s.brush_size),
             color: tool.color.unwrap_or_else(|| s.paint_rgb()),
@@ -1332,6 +1328,46 @@ fn tool_selection(s: &Session, size: (usize, usize)) -> Option<brush::Selection>
         .map(|sel| brush_selection(sel, size.0, size.1))
 }
 
+/// 選択レイヤーの透明部分の保護（レイヤーの鍵）。
+fn alpha_locked(doc: &Document, layer: usize) -> bool {
+    doc.track_order()
+        .get(layer)
+        .and_then(|t| doc.track(*t))
+        .is_some_and(|t| t.settings.alpha_locked)
+}
+
+/// 直線・図形が描いてよい画素の絞り（ブラシと同じ：使用色の選択・鍵によるマスク色と、
+/// 透明部分の保護）。
+struct DrawLimit {
+    mask_colors: Option<MaskColorFilter>,
+    alpha_lock: bool,
+}
+
+impl DrawLimit {
+    fn of(s: &Session, layer: usize) -> Self {
+        let alpha_lock = s
+            .project
+            .as_ref()
+            .is_some_and(|p| alpha_locked(&p.document, layer));
+        Self {
+            mask_colors: s.tools.mask_filter.clone(),
+            alpha_lock,
+        }
+    }
+
+    /// 下地 `base`（RGBA）の上に描いて（`erase` なら消して）よいか。
+    fn allows(&self, base: &[u8], erase: bool) -> bool {
+        if self.alpha_lock && (erase || base[3] == 0) {
+            return false;
+        }
+        self.mask_colors.as_ref().is_none_or(|f| f.allows(base))
+    }
+
+    fn is_open(&self) -> bool {
+        self.mask_colors.is_none() && !self.alpha_lock
+    }
+}
+
 /// 描画先を選択レイヤーへ書いて履歴に積む（`_blend_overlay_into_active_layer`）。
 fn commit_drawn(s: &mut Session, drawn: &Drawn) -> Result<Option<Rect>, String> {
     let (image, frame, layer) = active_image(s)?;
@@ -1339,10 +1375,56 @@ fn commit_drawn(s: &mut Session, drawn: &Drawn) -> Result<Option<Rect>, String> 
     let result =
         line_tool::paint_overlay(&image, &drawn.overlay, &drawn.palette, selection.as_ref())
             .map_err(crate::i18n::err)?;
-    match result.undo {
-        Some(undo) => write_active(s, frame, layer, undo.rect, undo.after),
-        None => Ok(None),
+    let Some(mut undo) = result.undo else {
+        return Ok(None);
+    };
+    let limit = DrawLimit::of(s, layer);
+    if !limit.is_open() {
+        let mut changed = false;
+        for (a, b) in undo
+            .after
+            .chunks_exact_mut(4)
+            .zip(undo.before.chunks_exact(4))
+        {
+            if a == b {
+                continue;
+            }
+            if limit.allows(b, a[3] == 0) {
+                changed = true;
+            } else {
+                a.copy_from_slice(b);
+            }
+        }
+        if !changed {
+            return Ok(None);
+        }
     }
+    write_active(s, frame, layer, undo.rect, undo.after)
+}
+
+/// 確定前の見た目（書かない画素は透明、消しゴムの画素は白）から、描けない画素を除く。
+fn limit_preview(
+    limit: &DrawLimit,
+    before: &RgbaImage,
+    rect: Rect,
+    mut rgba: Vec<u8>,
+) -> Result<Option<Vec<u8>>, String> {
+    if limit.is_open() {
+        return Ok(Some(rgba));
+    }
+    let base = before.copy_rgba_rect(rect).map_err(crate::i18n::err)?;
+    let mut any = false;
+    for (p, b) in rgba.chunks_exact_mut(4).zip(base.chunks_exact(4)) {
+        if p[3] == 0 {
+            continue;
+        }
+        if limit.allows(b, p[..3] == brush::ERASER_RGB) {
+            any = true;
+        } else {
+            p.copy_from_slice(&[0, 0, 0, 0]);
+        }
+    }
+    Ok(any.then_some(rgba))
 }
 
 fn document_size(s: &Session) -> Result<(usize, usize), String> {
@@ -1421,7 +1503,7 @@ pub fn line_preview(s: &Session, args: &PreviewArgs) -> Result<Option<(Rect, Vec
     } else {
         s.tools.settings.tool.as_str()
     };
-    let (before, _, _) = active_image(s)?;
+    let (before, _, layer) = active_image(s)?;
     let (paint, plan) = crate::draw_mode::prepare(&s.tools, tool, &[&before]);
     let settings = &paint;
     let drawn = if args.kind == "shape" {
@@ -1440,9 +1522,15 @@ pub fn line_preview(s: &Session, args: &PreviewArgs) -> Result<Option<(Rect, Vec
         )
     };
     let selection = tool_selection(s, size);
-    let preview = drawn
+    let preview = match drawn
         .overlay
-        .preview_within(&drawn.palette, selection.as_ref());
+        .preview_within(&drawn.palette, selection.as_ref())
+    {
+        Some((rect, rgba)) => {
+            limit_preview(&DrawLimit::of(s, layer), &before, rect, rgba)?.map(|p| (rect, p))
+        }
+        None => None,
+    };
     match preview {
         Some((rect, rgba)) if !plan.is_identity() => {
             Ok(filtered_preview(&plan, &before, rect, &rgba)?.map(|p| (rect, p)))
@@ -2478,6 +2566,84 @@ mod tests {
         let poly = [[w * 0.2, h * 0.2], [w * 0.8, h * 0.2], [w * 0.5, h * 0.8]];
         assert_eq!(lasso_fill(&mut s, &poly).unwrap(), None);
         assert!(s.history().undo.is_empty());
+    }
+
+    #[test]
+    fn line_and_shape_respect_mask_colors_and_alpha_lock() {
+        let mut s = big();
+        let (w, h) = size(&s);
+        s.tools.settings.color_main = [5, 6, 7];
+        s.tools.settings.shape_fill_inside = true;
+        let (a, b) = ([w * 0.2, h * 0.2], [w * 0.8, h * 0.8]);
+        let shape_args = PreviewArgs {
+            kind: "shape".into(),
+            start: a,
+            end: b,
+            control: None,
+            brush_line: false,
+        };
+        // 下地：左半分だけ [1, 2, 3] で塗っておく。
+        s.tools.settings.color_main = [1, 2, 3];
+        lasso_fill(
+            &mut s,
+            &[[0.0, 0.0], [w * 0.5, 0.0], [w * 0.5, h], [0.0, h]],
+        )
+        .unwrap()
+        .unwrap();
+        // 右半分は消して透明にする。
+        s.tools.settings.color_main = brush::ERASER_RGB;
+        lasso_fill(&mut s, &[[w * 0.5, 0.0], [w, 0.0], [w, h], [w * 0.5, h]])
+            .unwrap()
+            .unwrap();
+        s.tools.settings.color_main = [5, 6, 7];
+        let (left, right, mid) = ((w * 0.3) as usize, (w * 0.7) as usize, (h * 0.5) as usize);
+        assert_eq!(pixel(&s, right, mid)[3], 0);
+        // 何も選んでいないマスク色：図形も直線も描かず、見た目も出さない。
+        s.tools.mask_filter = Some(MaskColorFilter {
+            colors: vec![],
+            background: false,
+        });
+        assert_eq!(line_preview(&s, &shape_args).unwrap(), None);
+        assert_eq!(shape(&mut s, a, b).unwrap(), None);
+        assert_eq!(line(&mut s, a, b, None, false).unwrap(), None);
+        assert_eq!(s.history().undo.len(), 2);
+        // [1, 2, 3] だけを選ぶ：その上だけに描く。
+        s.tools.mask_filter = Some(MaskColorFilter {
+            colors: vec![[1, 2, 3]],
+            background: false,
+        });
+        let (rect, preview) = line_preview(&s, &shape_args).unwrap().unwrap();
+        let at = |x: usize, y: usize| {
+            let i = ((y - rect.y) * rect.width + x - rect.x) * 4;
+            [preview[i], preview[i + 1], preview[i + 2], preview[i + 3]]
+        };
+        assert_eq!(at(left, mid), [5, 6, 7, 255]);
+        assert_eq!(at(right, mid)[3], 0);
+        shape(&mut s, a, b).unwrap().unwrap();
+        assert_eq!(pixel(&s, left, mid), [5, 6, 7, 255]);
+        assert_eq!(pixel(&s, right, mid)[3], 0);
+        // 透明部分の保護：透明な所には描かず、消しゴムも使わない。
+        s.tools.mask_filter = None;
+        let layer = crate::session::current_index(&s.project.as_ref().unwrap().document).1;
+        s.project
+            .as_mut()
+            .unwrap()
+            .document
+            .set_track_properties(
+                &[layer],
+                &[pma_core::document::commands::TrackProperty::AlphaLocked(
+                    true,
+                )],
+                false,
+            )
+            .unwrap();
+        s.tools.settings.color_main = [8, 8, 8];
+        shape(&mut s, a, b).unwrap().unwrap();
+        assert_eq!(pixel(&s, left, mid), [8, 8, 8, 255]);
+        assert_eq!(pixel(&s, right, mid)[3], 0);
+        s.tools.settings.color_main = brush::ERASER_RGB;
+        assert_eq!(shape(&mut s, a, b).unwrap(), None);
+        assert_eq!(pixel(&s, left, mid), [8, 8, 8, 255]);
     }
 
     #[test]
