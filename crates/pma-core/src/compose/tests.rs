@@ -320,3 +320,104 @@ fn banded_tinted_onion_matches_the_whole_image() {
         );
     }
 }
+
+/// 大半が透明な絵（透明な画素の RGB にも値が入っている）の2列・3コマ。
+fn sparse_document() -> Document {
+    let sparse = |painted: &[(usize, usize, [u8; 4])]| {
+        let (w, h) = (6, 5);
+        let mut bytes = [9, 200, 30, 0].repeat(w * h);
+        for &(x, y, pixel) in painted {
+            bytes[(y * w + x) * 4..][..4].copy_from_slice(&pixel);
+        }
+        RgbaImage::from_rgba(w, h, &bytes).unwrap()
+    };
+    let images = vec![
+        sparse(&[(1, 1, [255, 0, 0, 255]), (2, 3, [0, 0, 255, 90])]),
+        sparse(&[(4, 0, [0, 255, 0, 200]), (5, 4, [0, 255, 0, 255])]),
+        sparse(&[]),
+    ];
+    let cell = |image: usize| json!({"image": image, "initial_image": null, "cell_name": null});
+    let value = json!({
+        "width": 6, "height": 5, "current_frame": 0, "active_layer": 1,
+        "tracks": [
+            {"settings": settings("A", 1.0), "hints": [], "cells": [[1, cell(0)]]},
+            {"settings": settings("B", 0.6), "hints": [],
+             "cells": [[1, cell(1)], [2, cell(2)]]},
+        ],
+        "frames": [
+            {"duration": 1, "positions": [position(Some(1)), position(Some(1))]},
+            {"duration": 1, "positions": [position(Some(1)), position(None)]},
+            {"duration": 1, "positions": [position(Some(1)), position(Some(2))]},
+        ],
+    });
+    Document::from_graph(&value, &images).unwrap()
+}
+
+#[test]
+fn painted_bounds_cover_only_the_painted_pixels() {
+    let doc = sparse_document();
+    let image = |layer: usize, frame: usize| {
+        frame_layers(&doc, frame).unwrap()[layer]
+            .unwrap()
+            .image
+            .unwrap()
+            .clone()
+    };
+    let rect = |x, y, width, height| Rect {
+        x,
+        y,
+        width,
+        height,
+    };
+    assert_eq!(image(0, 0).painted_bounds(), Some(rect(1, 1, 2, 3)));
+    assert_eq!(image(1, 0).painted_bounds(), Some(rect(4, 0, 2, 5)));
+    assert_eq!(image(1, 2).painted_bounds(), None);
+    // 2回目は控えから（同じ値）。
+    assert_eq!(image(0, 0).painted_bounds(), Some(rect(1, 1, 2, 3)));
+}
+
+/// 透明な所を飛ばした合成が、レイヤーの全体を重ねたものと同じ。
+#[test]
+fn skipping_transparent_areas_does_not_change_the_composite() {
+    let doc = sparse_document();
+    let all = |frame: usize, options: &DisplayOptions, background: Background| {
+        let mut result = PremulImage::filled(6, 5, background.pixel()).unwrap();
+        for layer in 0..2 {
+            if let Some(image) = layer_image(&doc, frame, layer, options).unwrap() {
+                result.draw(&image.image, image.x as i64, image.y as i64, image.opacity);
+            }
+        }
+        result
+    };
+    let cases = [
+        DisplayOptions::default(),
+        DisplayOptions {
+            silhouette: true,
+            ..DisplayOptions::default()
+        },
+        DisplayOptions {
+            color_remap: vec![((9, 200, 30), (1, 2, 3)), ((0, 255, 0), (7, 7, 7))],
+            ..DisplayOptions::default()
+        },
+        DisplayOptions {
+            visible_colors: Some(vec![(9, 200, 30)]),
+            ..DisplayOptions::default()
+        },
+    ];
+    for options in &cases {
+        for background in [Background::White, Background::Transparent] {
+            for frame in 0..3 {
+                let shown = composite(&doc, frame, options, background).unwrap();
+                assert_eq!(shown, all(frame, options, background), "コマ {frame}");
+                let rect = Rect {
+                    x: 2,
+                    y: 1,
+                    width: 3,
+                    height: 4,
+                };
+                let part = composite_rect(&doc, frame, options, background, rect).unwrap();
+                assert_eq!(part, shown.crop(rect).unwrap(), "コマ {frame} の一部");
+            }
+        }
+    }
+}

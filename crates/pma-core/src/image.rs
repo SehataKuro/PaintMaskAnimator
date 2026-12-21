@@ -1,13 +1,21 @@
 //! 行優先のストレート RGBA8888 画像。
 
 use crate::Error;
+use std::collections::HashMap;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    Arc,
+    Arc, Mutex, OnceLock,
 };
 
 const CHANNELS: usize = 4;
 static LAST_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// 描いてある範囲（[`RgbaImage::painted_bounds`]）の控え。世代で引く（世代は画素ごとに一つで、
+/// 使い回さないので、同じ世代なら同じ画素）。
+static PAINTED_BOUNDS: OnceLock<Mutex<HashMap<u64, Option<Rect>>>> = OnceLock::new();
+
+/// 控える世代の数の上限。超えたら数え直す（1つ数十バイトなので、上限まで入っても小さい）。
+const PAINTED_BOUNDS_LIMIT: usize = 16 * 1024;
 
 fn next_generation() -> Result<u64, Error> {
     LAST_GENERATION
@@ -16,6 +24,36 @@ fn next_generation() -> Result<u64, Error> {
         })
         .map(|previous| previous + 1)
         .map_err(|_| Error::ImageGenerationExhausted)
+}
+
+/// アルファが 0 でない画素を囲む矩形を数える（[`RgbaImage::painted_bounds`]）。
+fn scan_painted_bounds(pixels: &[u8], width: usize, height: usize) -> Option<Rect> {
+    if width == 0 || height == 0 || pixels.len() < width * height * CHANNELS {
+        return None;
+    }
+    let row_len = width * CHANNELS;
+    let painted = |x: usize, row: &[u8]| row[x * CHANNELS + 3] != 0;
+    let (mut left, mut right) = (width, 0);
+    let (mut top, mut bottom) = (None, 0);
+    for (y, row) in pixels.chunks_exact(row_len).take(height).enumerate() {
+        let Some(first) = (0..width).find(|&x| painted(x, row)) else {
+            continue;
+        };
+        let last = (first..width)
+            .rev()
+            .find(|&x| painted(x, row))
+            .unwrap_or(first);
+        top.get_or_insert(y);
+        bottom = y;
+        left = left.min(first);
+        right = right.max(last);
+    }
+    top.map(|top| Rect {
+        x: left,
+        y: top,
+        width: right - left + 1,
+        height: bottom - top + 1,
+    })
 }
 
 fn byte_len(width: usize, height: usize) -> Result<usize, Error> {
@@ -126,6 +164,23 @@ impl RgbaImage {
     /// 画素の状態を識別するプロセス内で再利用されない世代を返す。
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// アルファが 0 でない画素をすべて囲む最小の矩形。全部透明なら None。
+    ///
+    /// 世代ごとに一度だけ数え、あとは控えから返す（合成でレイヤーの透明な所を飛ばすのに使う）。
+    pub fn painted_bounds(&self) -> Option<Rect> {
+        let cache = PAINTED_BOUNDS.get_or_init(Default::default);
+        if let Some(bounds) = cache.lock().unwrap().get(&self.generation) {
+            return *bounds;
+        }
+        let bounds = scan_painted_bounds(&self.pixels, self.width, self.height);
+        let mut cache = cache.lock().unwrap();
+        if cache.len() >= PAINTED_BOUNDS_LIMIT {
+            cache.clear();
+        }
+        cache.insert(self.generation, bounds);
+        bounds
     }
 
     /// 範囲内の矩形を連続した RGBA バイト列で返す。

@@ -159,21 +159,32 @@ pub(crate) fn composite_with(
             continue;
         }
         let replaced;
-        let source = match planes::plane_image(&source, options)? {
-            planes::PlaneImage::Keep => source,
+        let (source, kept) = match planes::plane_image(&source, options)? {
+            planes::PlaneImage::Keep => (source, true),
             planes::PlaneImage::Hide => continue,
             planes::PlaneImage::Replace(image) => {
                 replaced = image;
-                FrameLayer {
+                let source = FrameLayer {
                     image: Some(&replaced),
                     ..source
-                }
+                };
+                (source, false)
             }
         };
         let Some(image) = source.image else { continue };
-        let Some(area) = overlap(image, rect) else {
+        let Some(mut area) = overlap(image, rect) else {
             continue;
         };
+        // 描いてある範囲の外は透明。表示の変換（使用色の絞り込み・置換・シルエット）は透明な
+        // 画素を透明のまま残し、透明な画素を重ねても下は変わらないので、合成しなくても同じ。
+        // セルの絵は大半が透明なので、大きいキャンバスでレイヤーが多いと効く。
+        // 主線・彩色の分け（Replace）はその都度作る絵なので、数える手間をかけない。
+        if kept {
+            let Some(painted) = image.painted_bounds().and_then(|b| intersect(area, b)) else {
+                continue;
+            };
+            area = painted;
+        }
         let pixels = display_pixels(&source, image, area, layer == active, options)?;
         result.draw(
             &pixels,
@@ -183,6 +194,20 @@ pub(crate) fn composite_with(
         );
     }
     Ok(result)
+}
+
+/// 2つの矩形の重なり。重ならなければ None。
+fn intersect(a: Rect, b: Rect) -> Option<Rect> {
+    let x = a.x.max(b.x);
+    let y = a.y.max(b.y);
+    let right = (a.x + a.width).min(b.x + b.width);
+    let bottom = (a.y + a.height).min(b.y + b.height);
+    (x < right && y < bottom).then(|| Rect {
+        x,
+        y,
+        width: right - x,
+        height: bottom - y,
+    })
 }
 
 /// コマ `frame` の全レイヤーを重ねた画像（`PaintCanvas.composite`）。
