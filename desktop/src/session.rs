@@ -27,7 +27,7 @@ use pma_core::project::archive::{self, OpenedProject, PngCache, SaveOptions};
 use pma_core::project::json::Json;
 use pma_core::project::zip::ZipTime;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -148,12 +148,14 @@ struct FrameCache {
     by_frame: HashMap<usize, RgbaImage>,
     /// 各レイヤーの絵の世代（絵が無ければ None）の並びで引く。
     by_key: HashMap<Vec<Option<u64>>, RgbaImage>,
+    /// `by_key` に入れた順（上限を超えたら古いものから捨てる）。
+    order: VecDeque<Vec<Option<u64>>>,
     bytes: usize,
-    /// 捨てるたびに増える番号（先読みで作ったものが古くないかを確かめる）。
+    /// 全部捨てるたびに増える番号（先読みで作ったものが古くないかを確かめる）。
     epoch: u64,
 }
 
-/// 控えの上限（1920×1080 で 64 枚ほど）。超えたら控えを捨てて数え直す。
+/// 控えの上限（1920×1080 で 64 枚ほど）。超えたら古いものから捨てる。
 const CACHE_BYTES: usize = 512 * 1024 * 1024;
 
 impl FrameCache {
@@ -165,12 +167,33 @@ impl FrameCache {
     }
 
     fn insert(&mut self, frame: usize, key: Vec<Option<u64>>, image: RgbaImage) {
+        self.insert_within(frame, key, image, CACHE_BYTES);
+    }
+
+    fn insert_within(
+        &mut self,
+        frame: usize,
+        key: Vec<Option<u64>>,
+        image: RgbaImage,
+        limit: usize,
+    ) {
         if !self.by_key.contains_key(&key) {
             let size = image.width() * image.height() * 4;
-            if self.bytes + size > CACHE_BYTES {
-                self.clear();
+            // 全部は捨てない（大きいキャンバスで、先読みしたこれから出すコマまで捨てて、
+            // 再生のたびに合成し直すことになる）。先に入れたものから捨てる。
+            while self.bytes + size > limit {
+                let Some(old) = self.order.pop_front() else {
+                    break;
+                };
+                if let Some(evicted) = self.by_key.remove(&old) {
+                    self.bytes -= evicted.width() * evicted.height() * 4;
+                    let generation = evicted.generation();
+                    self.by_frame
+                        .retain(|_, image| image.generation() != generation);
+                }
             }
             self.bytes += size;
+            self.order.push_back(key.clone());
             self.by_key.insert(key, image.clone());
         }
         self.by_frame.insert(frame, image);
@@ -1221,10 +1244,62 @@ fn compose_frame(
     view: &mut crate::view::ViewState,
     settings: &crate::tools::Settings,
 ) -> Result<RgbaImage, String> {
+    let (w, h) = doc.size();
+    let bands = compose_bands(w, h);
+    // 見え方のプレビュー（塗り分けなど）は画面全体を順に見て色を決めるので、分けない。
+    if bands > 1 && !view.active() {
+        return compose_frame_in_bands(doc, frame, colors, view, settings, bands);
+    }
     let image = crate::view::compose_display(doc, frame, colors, view, settings, None)
         .map_err(crate::i18n::err)?;
     let (w, h) = (image.width(), image.height());
     RgbaImage::from_rgba(w, h, &image.to_straight_bytes()).map_err(crate::i18n::err)
+}
+
+/// この画素数より小さいキャンバスは分けずに合成する（分ける手間のほうが大きい）。
+const BAND_MIN_PIXELS: usize = 1024 * 1024;
+
+/// 1コマを横の帯に分けて合成するときの帯の数（CPU の数。小さいキャンバスは 1）。
+fn compose_bands(width: usize, height: usize) -> usize {
+    if width * height < BAND_MIN_PIXELS {
+        return 1;
+    }
+    rayon::current_num_threads().clamp(1, height.max(1))
+}
+
+/// 1コマを横の帯に分け、帯ごとに CPU を分けて合成する。結果は全体を一度に合成したものと同じ
+/// （`compose::composite_rect` は全体を合成して切り出したものと同じ）。大きいキャンバスで
+/// 1コマの合成が再生に間に合わないのを、CPU の数だけ速くする。
+fn compose_frame_in_bands(
+    doc: &Document,
+    frame: usize,
+    colors: &pma_core::compose::DisplayOptions,
+    view: &crate::view::ViewState,
+    settings: &crate::tools::Settings,
+    bands: usize,
+) -> Result<RgbaImage, String> {
+    use rayon::prelude::*;
+    let (w, h) = doc.size();
+    let rows = h.div_ceil(bands);
+    let mut bytes = vec![0u8; w * h * 4];
+    bytes
+        .par_chunks_mut(rows * w * 4)
+        .enumerate()
+        .try_for_each(|(index, chunk)| {
+            let rect = Rect {
+                x: 0,
+                y: index * rows,
+                width: w,
+                height: chunk.len() / (w * 4),
+            };
+            let mut view = view.clone();
+            let image =
+                crate::view::compose_display(doc, frame, colors, &mut view, settings, Some(rect))
+                    .map_err(crate::i18n::err)?;
+            chunk.copy_from_slice(&image.to_straight_bytes());
+            Ok::<(), String>(())
+        })?;
+    RgbaImage::from_rgba(w, h, &bytes).map_err(crate::i18n::err)
 }
 
 /// 再生中の先読み：これから出すコマの表示と、オニオンの色付きの絵を先に作っておく。
@@ -1661,5 +1736,50 @@ mod tests {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(civil_from_days(20_000), (2024, 10, 4));
         assert!(zip_time_now().0 >= 2024);
+    }
+}
+
+#[cfg(test)]
+mod frame_cache_tests {
+    use super::*;
+
+    #[test]
+    fn full_cache_drops_the_oldest_and_keeps_the_rest() {
+        let image = |v: u8| RgbaImage::from_rgba(2, 2, &[v; 16]).unwrap();
+        let mut cache = FrameCache::default();
+        // 1枚 16 バイト、上限 48 バイトで 4 枚入れる。
+        for frame in 0..4 {
+            cache.insert_within(frame, vec![Some(frame as u64)], image(frame as u8), 48);
+        }
+        assert_eq!(cache.bytes, 48);
+        assert_eq!(cache.epoch, 0, "全部は捨てない");
+        let mut frames: Vec<usize> = cache.by_frame.keys().copied().collect();
+        frames.sort();
+        assert_eq!(frames, [1, 2, 3]);
+        assert!(!cache.by_key.contains_key(&vec![Some(0)]));
+        // 同じ絵を共有するコマも一緒に捨てる。
+        let shared = cache.by_key[&vec![Some(1)]].clone();
+        cache.by_frame.insert(9, shared);
+        cache.insert_within(4, vec![Some(4)], image(4), 48);
+        assert!(!cache.by_frame.contains_key(&1));
+        assert!(!cache.by_frame.contains_key(&9));
+        assert!(cache.by_frame.contains_key(&4));
+    }
+
+    #[test]
+    fn composing_in_bands_matches_composing_at_once() {
+        let doc = crate::timeline::sample_document(12, (1100, 1000)).unwrap();
+        assert!(compose_bands(1100, 1000) > 1 || rayon::current_num_threads() == 1);
+        let colors = pma_core::compose::DisplayOptions::default();
+        let settings = crate::tools::Settings::default();
+        for frame in [0, 5, 11] {
+            let mut view = crate::view::ViewState::default();
+            let banded = compose_frame(&doc, frame, &colors, &mut view, &settings).unwrap();
+            let whole =
+                crate::view::compose_display(&doc, frame, &colors, &mut view, &settings, None)
+                    .unwrap()
+                    .to_straight_bytes();
+            assert_eq!(banded.rgba(), &whole[..], "コマ {frame}");
+        }
     }
 }

@@ -2772,6 +2772,7 @@ dependencies = [
  "pma-clip-import",
  "pma-core",
  "pma-io",
+ "rayon",
  "rfd",
  "serde",
  "serde_json",
