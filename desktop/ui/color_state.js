@@ -12,6 +12,7 @@
 import { clamp, fromHsv, hex, parseHex, toHsv } from "./color_math.js";
 import { toolStore } from "./tools.js";
 import { tr } from "./i18n.js";
+import { presentWindow } from "./dialogs.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -291,24 +292,42 @@ export function dialog(title, build, { modal = true, className = "" } = {}) {
     });
     head.addEventListener("pointerup", () => (drag = null));
     let done = false;
+    // キーを受ける窓（OS の別の窓に出したら、その窓）。
+    let keys = window;
     const close = (value) => {
       if (done) return;
       done = true;
       overlay.remove();
-      window.removeEventListener("keydown", onKey, true);
+      keys.removeEventListener("keydown", onKey, true);
       resolve(value);
     };
     const onKey = (e) => {
-      if (e.key === "Escape" && !eyedrop.waiting()) {
-        e.preventDefault();
-        e.stopPropagation();
-        box.dispatchEvent(new CustomEvent("dialog-cancel"));
-      }
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      // スポイトの間の Esc はスポイトだけやめる（別の窓では主の窓の Esc の受け手に届かない）。
+      if (eyedrop.waiting()) eyedrop.cancel();
+      else box.dispatchEvent(new CustomEvent("dialog-cancel"));
     };
-    window.addEventListener("keydown", onKey, true);
+    keys.addEventListener("keydown", onKey, true);
     build(box, close);
-    document.body.append(overlay);
-    box.querySelector("input")?.focus();
+    // OS の別の窓に出す（dialogs.js）。
+    presentWindow(overlay, {
+      box,
+      head,
+      title,
+      modal,
+      focus: () => box.querySelector("input"),
+      dismiss: () => {
+        eyedrop.cancel();
+        box.dispatchEvent(new CustomEvent("dialog-cancel"));
+      },
+      ready: (doc) => {
+        keys.removeEventListener("keydown", onKey, true);
+        keys = doc.defaultView;
+        keys.addEventListener("keydown", onKey, true);
+      },
+    });
   });
 }
 

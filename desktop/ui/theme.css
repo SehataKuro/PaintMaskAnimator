@@ -112,6 +112,16 @@ button:disabled { color: var(--text-muted); opacity: 0.6; }
 .sh-dialog-title { padding: 10px 16px; font-weight: 600; border-bottom: 1px solid var(--border); cursor: move; user-select: none; -webkit-user-select: none; }
 .sh-dialog-body { padding: 14px 16px; overflow: auto; min-height: 0; flex: 1; }
 .sh-dialog-buttons { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 16px; border-top: 1px solid var(--border); }
+/* OS の別の窓に出した窓（dialogs.js の presentWindow）。開くまでは主の窓に見えないまま置いて
+   大きさを測る（sh-pending）。窓そのものが枠なので、影・角丸は付けず、窓いっぱいに広げる。 */
+.sh-pending { visibility: hidden !important; pointer-events: none !important; }
+/* 別の窓に出した窓が閉じるまで、後ろの窓を塞ぐ板（どの窓の中身よりも上）。 */
+.sh-blocker { z-index: 100000; }
+body.sh-window .sh-in-window { position: absolute; inset: auto; left: 0; top: 0; display: block; background: none; }
+body.sh-window .sh-window-box { position: absolute; left: 0; top: 0; margin: 0; min-width: 0; max-width: none; max-height: none; border: none; border-radius: 0; box-shadow: none; }
+body.sh-window .sh-window-box.sh-fitted { width: 100vw; height: 100vh; box-sizing: border-box; }
+/* 窓の大きさ（vh）で高さを決めていた欄は、別の窓では窓いっぱいまで使う。 */
+body.sh-window .sh-prefs, body.sh-window .sh-shortcuts { max-height: none; }
 .sh-dialog-buttons button, .sh-dialog button { padding: 4px 14px; border-radius: 5px; border: 1px solid var(--border); font: inherit; cursor: pointer; }
 .sh-dialog button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .sh-message { white-space: pre-wrap; line-height: 1.5; max-width: 520px; }

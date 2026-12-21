@@ -13,6 +13,7 @@
 // 再生ヘッドだけを描き直す（#107。キャンバスも同じ事件で今のコマを表示する）。
 
 import { tr } from "./i18n.js";
+import { presentWindow } from "./dialogs.js";
 import { iconNode, setIcon } from "./icons.js";
 import { pasteOnTimeline } from "./time_remap.js"; // 【タイムリマップの貼り付け】
 import { enableTween, editTween, cancelTween, pendingTween } from "./tween.js"; // 【トゥイーン】
@@ -1921,9 +1922,9 @@ export function createTimelinePanel({ invoke }) {
 
   // ---- 小さな確認画面 ----
   function dialog(title, content, buttons) {
-    const doc = panel.ownerDocument;
     const overlay = el("div", { class: "tl-dialog-overlay" });
-    const box = el("div", { class: "tl-dialog" }, el("div", { class: "tl-dialog-title" }, title), content);
+    const head = el("div", { class: "tl-dialog-title" }, title);
+    const box = el("div", { class: "tl-dialog" }, head, content);
     const row = el("div", { class: "tl-dialog-buttons" });
     const close = () => overlay.remove();
     for (const [label, action, primary] of buttons) {
@@ -1938,8 +1939,8 @@ export function createTimelinePanel({ invoke }) {
       if (e.key === "Escape") close();
       if (e.key === "Enter") row.querySelector(".primary")?.click();
     });
-    doc.body.append(overlay);
-    (box.querySelector("input") ?? row.querySelector(".primary"))?.focus();
+    // OS の別の窓に出す（dialogs.js）。
+    presentWindow(overlay, { box, head, title, dismiss: close, focus: () => box.querySelector("input") ?? row.querySelector(".primary") });
     return close;
   }
 

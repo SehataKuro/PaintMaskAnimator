@@ -165,7 +165,8 @@ export async function toggleOnionSettings(viewer) {
     }, tr("表示をリセット"));
     refreshers.push(() => {
       const s = view[key];
-      const focused = document.activeElement;
+      // 設定の窓は OS の別の窓に出すので、その窓の document で見る。
+      const focused = count.ownerDocument.activeElement;
       const put = (input, value) => {
         if (input !== focused) input.value = String(value);
       };
@@ -248,7 +249,7 @@ export async function toggleOnionSettings(viewer) {
     },
   }, tr("キャンバスを中央位置へ"));
   refreshers.push(() => {
-    const focused = document.activeElement;
+    const focused = centerSlider.ownerDocument.activeElement;
     const value = String(Math.round(view.center_percent));
     if (centerSlider !== focused) centerSlider.value = value;
     if (centerValue !== focused) centerValue.value = value;
@@ -257,7 +258,7 @@ export async function toggleOnionSettings(viewer) {
   refreshers.push(() => {
     enabled.checked = view.enabled;
     selectedOnly.checked = view.selected_colors_only;
-    if (document.activeElement !== canvasRotation) canvasRotation.value = String(Math.round(viewer.rotation * 10) / 10);
+    if (canvasRotation.ownerDocument.activeElement !== canvasRotation) canvasRotation.value = String(Math.round(viewer.rotation * 10) / 10);
     position.classList.toggle("active", view.interaction === "canvas");
   });
   const body = el("div", { class: "pma-onion" },

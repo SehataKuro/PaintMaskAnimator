@@ -28,7 +28,7 @@ export function attachDrag(target, { get, set, step = 1, input = null, always = 
   let start = null;
   target.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || input?.disabled) return;
-    if (!always && input && document.activeElement === input) return;
+    if (!always && input && input.ownerDocument.activeElement === input) return;
     e.preventDefault();
     start = { x: e.clientX, value: get(), rate: dragRate(e), moved: false };
     target.setPointerCapture?.(e.pointerId);
@@ -169,7 +169,7 @@ const enhanced = new WeakSet();
 export function enhanceNumberInput(input) {
   if (enhanced.has(input)) return;
   enhanced.add(input);
-  const focused = document.activeElement === input;
+  const focused = input.ownerDocument.activeElement === input;
   input.type = "text";
   input.inputMode = "decimal";
   input.autocomplete = "off";
@@ -243,12 +243,19 @@ export function attachLabelDrag(label, input) {
   });
 }
 
-let installed = false;
+// 数の欄を作り替えている document（主の窓と、別の窓に出したダイアログ）。
+const installed = new WeakSet();
 
 /// 画面に出るすべての数の欄を作り替える（後から作った欄にも）。
 export function installNumberFields(root = document.body) {
-  if (installed) return;
-  installed = true;
+  watchNumberFields(root.ownerDocument ?? document, root);
+}
+
+/// `doc` の数の欄を作り替える（後から作った欄にも）。別の窓に出したダイアログの
+/// document でも呼ぶ（dialogs.js）。同じ document には一度だけ。
+export function watchNumberFields(doc, root = doc.body) {
+  if (installed.has(doc)) return;
+  installed.add(doc);
   const scan = (node) => {
     if (node instanceof HTMLInputElement) {
       if (node.type === "number") enhanceNumberInput(node);
@@ -261,7 +268,7 @@ export function installNumberFields(root = document.body) {
     for (const r of records) for (const node of r.addedNodes) scan(node);
   }).observe(root, { childList: true, subtree: true });
   // 式を書いた欄の Enter は計算だけにする（窓の Enter より先に受ける）。
-  document.addEventListener(
+  doc.addEventListener(
     "keydown",
     (e) => {
       const input = e.target;

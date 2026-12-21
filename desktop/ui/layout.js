@@ -12,6 +12,7 @@
 import { tr } from "./i18n.js";
 import { setIcon } from "./icons.js";
 import { showMenu } from "./color_state.js";
+import { nextPopoutLabel } from "./popout.js";
 
 const DV = window["dockview-core"];
 const { invoke } = window.__TAURI__.core;
@@ -112,7 +113,6 @@ function closeAction(group) {
 
 let api = null;
 const popoutLabels = new Map();
-let popoutCount = 0;
 // 「フロート表示」を選んだパネルの、主の窓の中での場所（CSS の px）。
 let popoutFrom = null;
 
@@ -170,10 +170,10 @@ export function createLayout(host, panels) {
       return { element, init: () => {} };
     },
   });
-  // 別の窓の label は、Rust が開いた順に popout-1, popout-2, … と付ける（dockview が開く順と同じ）。
+  // 別の窓の label は、Rust が開いた順に popout-1, popout-2, … と付ける（dockview が開く順と同じ。
+  // 別の窓に出すダイアログと数を共有する：popout.js）。
   api.onDidAddPopoutGroup((e) => {
-    popoutCount++;
-    const label = `popout-${popoutCount}`;
+    const label = nextPopoutLabel();
     popoutLabels.set(e.group, label);
     syncPopoutTheme(e.group);
     const names = e.group.panels.map((p) => p.title).join("・");
