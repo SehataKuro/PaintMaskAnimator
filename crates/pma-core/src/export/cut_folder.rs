@@ -1079,6 +1079,43 @@ impl CutFolderContents {
     }
 }
 
+/// セルのフォルダー `name` の列名。末尾のリテイク記号（`A_r1`）は除くが、記号に見えるだけの
+/// 列の名前（レイヤー `A_r`）は残す。`folders` は同じカットフォルダーのセルのフォルダー。
+///
+/// - 記号を除いた名前のフォルダー（`A`）がほかにあれば、`A_r` は別の列。リテイクで書き出すと
+///   前の版の `A` は `_old/A` へ移るので、本当のリテイクなら `A` と `A_r1` は並ばない。
+/// - 同じ列のリテイクに見えるフォルダーがほかにもあれば（`A_r1` と `A_r`）、記号が数字で
+///   終わるものだけをリテイクとみなす（書き出しが付ける記号は `r1`・`r2`…）。
+fn folder_column<'a>(name: &'a str, folders: &[&str]) -> &'a str {
+    use super::cut_folder_rules::{column_of_folder, split_retake};
+    let column = column_of_folder(name);
+    if column == name {
+        return name;
+    }
+    let key = py::casefold(column);
+    if folders.iter().any(|folder| py::casefold(folder) == key) {
+        return name;
+    }
+    let numbered = |folder: &str| {
+        split_retake(folder, false)
+            .1
+            .is_some_and(|mark| mark.mark.ends_with(|c: char| c.is_ascii_digit()))
+    };
+    let rivals: Vec<&str> = folders
+        .iter()
+        .copied()
+        .filter(|folder| {
+            *folder != name
+                && column_of_folder(folder) != *folder
+                && py::casefold(column_of_folder(folder)) == key
+        })
+        .collect();
+    if !numbered(name) && rivals.iter().any(|folder| numbered(folder)) {
+        return name;
+    }
+    column
+}
+
 const SHEET_SUFFIXES: [&str; 3] = [".xdts", ".xtds", ".tdts"];
 const IMAGE_SUFFIXES: [&str; 2] = [".png", ".tga"];
 
@@ -1092,6 +1129,13 @@ pub fn scan_cut_folder(entries: &[ListedEntry]) -> CutFolderContents {
     let mut contents = CutFolderContents::default();
     let mut sorted: Vec<&ListedEntry> = entries.iter().collect();
     sorted.sort_by_key(|entry| py::casefold(&entry.name));
+    let folders: Vec<&str> = sorted
+        .iter()
+        .filter(|entry| {
+            entry.is_dir && !entry.name.starts_with('_') && !entry.name.starts_with('.')
+        })
+        .map(|entry| entry.name.as_str())
+        .collect();
     for entry in sorted {
         if entry.name.starts_with('.') {
             continue;
@@ -1111,7 +1155,7 @@ pub fn scan_cut_folder(entries: &[ListedEntry]) -> CutFolderContents {
         }
         let skipped = entry.name.starts_with('_') || entry.name.starts_with('.');
         // リテイクで名前に記号を付けた列のフォルダー（`A_r1`）も、同じ列（`A`）として読む。
-        let column = super::cut_folder_rules::column_of_folder(&entry.name);
+        let column = folder_column(&entry.name, &folders);
         let mut children: Vec<&ListedEntry> = entry.children.iter().collect();
         children.sort_by_key(|child| py::casefold(&child.name));
         for child in children {
@@ -1335,6 +1379,42 @@ mod tests {
         assert_eq!(contents.column("c").unwrap()[&2], "C_0002.png");
         assert_eq!(contents.name_of("b"), Some("b"));
         assert!(contents.column("x").is_none());
+    }
+
+    #[test]
+    fn retake_like_layer_names_stay_their_own_columns() {
+        let file = |name: &str| ListedEntry {
+            name: name.into(),
+            is_file: true,
+            is_dir: false,
+            children: vec![],
+        };
+        let dir = |name: &str, files: &[&str]| ListedEntry {
+            name: name.into(),
+            is_file: false,
+            is_dir: true,
+            children: files.iter().map(|f| file(f)).collect(),
+        };
+        // レイヤー A と A_r：A_r は A のリテイクではない。
+        let contents = scan_cut_folder(&[
+            dir("A", &["A_0001.png", "A_0002.png"]),
+            dir("A_r", &["A_r_0001.png"]),
+        ]);
+        assert_eq!(contents.column("A").unwrap()[&1], "A/A_0001.png");
+        assert_eq!(contents.column("A_r").unwrap()[&1], "A_r/A_r_0001.png");
+        assert_eq!(contents.name_of("a_r"), Some("A_r"));
+        // A をリテイクしたあと（A は _old へ）：A_r1 が A、A_r はそのまま。
+        let contents = scan_cut_folder(&[
+            dir("_old", &[]),
+            dir("A_r", &["A_r_0001.png"]),
+            dir("A_r1", &["A_r1_0001.png"]),
+        ]);
+        assert_eq!(contents.column("A").unwrap()[&1], "A_r1/A_r1_0001.png");
+        assert_eq!(contents.column("A_r").unwrap()[&1], "A_r/A_r_0001.png");
+        // A_r だけなら、これまでどおり A のリテイク。
+        let contents = scan_cut_folder(&[dir("A_r", &["A_r_0001.png"])]);
+        assert_eq!(contents.column("A").unwrap()[&1], "A_r/A_r_0001.png");
+        assert!(contents.column("A_r").is_none());
     }
 
     #[test]
