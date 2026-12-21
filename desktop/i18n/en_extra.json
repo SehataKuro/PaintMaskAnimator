@@ -612,6 +612,7 @@
   "表示：目のアイコンで表示／非表示を切替（上下になぞると一括）。": "Visibility: click the eye to show or hide the layer (drag up or down to set several at once).",
   "ラベル：クリックでレイヤーの色を選びます（選んだレイヤーにまとめて付けます）。": "Label: click to pick a color for the layer (applies to all selected layers).",
   "三角でサムネイルと主線・彩色プレーンを開閉、ダブルクリックでレイヤー名を変更。": "Click the triangle to show or hide thumbnails and the line/paint planes; double-click to rename the layer.",
+  "タイムライン「{name}」は読み込めなかったので外しました：{reason}": "Timeline \"{name}\" could not be read and was left out: {reason}",
   "基準": "Anchor",
   "左上": "Top left",
   "上": "Top",

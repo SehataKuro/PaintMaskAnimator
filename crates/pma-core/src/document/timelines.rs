@@ -87,6 +87,15 @@ impl Document {
         names
     }
 
+    /// 今のタイムラインを、一覧の `index` 番目に並べ替える（ほかの並びは保つ）。
+    pub fn move_active_timeline(&mut self, index: usize) -> Result<(), Error> {
+        if index >= self.timeline_count() {
+            return Err(invalid("範囲外のタイムライン"));
+        }
+        self.timelines.active = index;
+        Ok(())
+    }
+
     /// 今のタイムラインの名前を付け替える。
     pub fn set_active_timeline_name(&mut self, name: &str) {
         self.timelines.active_name = name.to_string();

@@ -44,6 +44,9 @@ fn animation(fps: f64) -> ClipAnimation {
                 cels: vec![("x".into(), cel(8, 6, 40))],
             },
         ],
+        timelines: Vec::new(),
+        timeline_position: 0,
+        notes: Vec::new(),
     }
 }
 
@@ -105,4 +108,34 @@ fn whole_fps_has_no_note_and_is_clamped() {
     assert_eq!(display_fps(0.2), 1);
     // Python の round は偶数へ丸める。
     assert_eq!(display_fps(12.5), 12);
+}
+
+#[test]
+fn other_timelines_open_in_clip_order_with_the_open_one_active() {
+    // CLIP の並びは「タイムライン0」「タイムライン1」（開いていた）。置かれていない「3」は
+    // 「タイムライン0」に置かれるので、連番に残すセルは無い。
+    let mut parsed = animation(24.0);
+    parsed.timelines = vec![pma_core::import::clip::ClipTimeline {
+        name: "タイムライン0".into(),
+        start_frame: 0,
+        end_frame: 2,
+        keys: vec![vec![key(0, "3")], vec![key(0, "")]],
+    }];
+    parsed.timeline_position = 1;
+    parsed.notes = vec!["タイムライン「x」は読み込めなかったので外しました：理由".into()];
+    let mut s = Session::empty(16, 9);
+    let message = replace_with_clip(&mut s, &parsed).unwrap();
+    assert!(!message.contains("未配置セル"), "{message}");
+    assert!(
+        message.ends_with("\nタイムライン「x」は読み込めなかったので外しました：理由"),
+        "{message}"
+    );
+    let doc = &s.project.as_ref().unwrap().document;
+    assert_eq!(doc.timeline_names(), vec!["タイムライン0", "タイムライン1"]);
+    assert_eq!(doc.active_timeline(), 1);
+    assert_eq!(doc.frame_order().len(), 4);
+    // もう一方へ切り替えると、そのタイムシート（3コマ）になる。
+    let mut doc = doc.clone();
+    doc.switch_timeline(0).unwrap();
+    assert_eq!(doc.frame_order().len(), 3);
 }
