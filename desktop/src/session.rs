@@ -191,22 +191,51 @@ struct PackedFrame {
 /// 縮めた表示の控えの上限。
 const PACKED_BYTES: usize = 256 << 20;
 
-impl PackedFrames {
-    /// コマ `frame` の表示を縮めて入れる（同じコマの古いものは置き換える）。
-    fn insert(&mut self, frame: usize, key: PackedKey, image: &RgbaImage) {
+impl PackedFrame {
+    /// 表示を横の帯ごとに同時に縮める。
+    fn pack(key: PackedKey, image: &RgbaImage) -> Option<Self> {
         use rayon::prelude::*;
         let (width, height) = (image.width(), image.height());
         if width == 0 || height == 0 {
-            return;
+            return None;
         }
         let rows = height.div_ceil(rayon::current_num_threads() * 2).max(1);
-        let bands: Vec<Vec<u8>> = image
+        let bands = image
             .rgba()
             .par_chunks(rows * width * 4)
             .map(lz4_flex::block::compress)
             .collect();
-        let size: usize = bands.iter().map(Vec::len).sum();
+        Some(Self {
+            key,
+            width,
+            height,
+            rows,
+            bands,
+        })
+    }
+
+    fn size(&self) -> usize {
+        self.bands.iter().map(Vec::len).sum()
+    }
+}
+
+impl PackedFrames {
+    /// コマ `frame` の表示を縮めて入れる（同じコマの古いものは置き換え、入りきらなければ
+    /// 古いものから捨てる）。
+    fn insert(&mut self, frame: usize, key: PackedKey, image: &RgbaImage) {
+        if let Some(packed) = PackedFrame::pack(key, image) {
+            self.insert_packed(frame, packed, true);
+        }
+    }
+
+    /// 縮めたコマを入れる。`evict` が false なら、入りきらないときは入れずに false を返す
+    /// （裏で作るコマのために、再生で見たコマを押し出さない）。
+    fn insert_packed(&mut self, frame: usize, packed: PackedFrame, evict: bool) -> bool {
+        let size = packed.size();
         self.remove(frame);
+        if !evict && self.bytes + size > PACKED_BYTES {
+            return false;
+        }
         while self.bytes + size > PACKED_BYTES {
             let Some(old) = self.order.pop_front() else {
                 break;
@@ -215,21 +244,13 @@ impl PackedFrames {
         }
         self.bytes += size;
         self.order.push_back(frame);
-        self.frames.insert(
-            frame,
-            PackedFrame {
-                key,
-                width,
-                height,
-                rows,
-                bands,
-            },
-        );
+        self.frames.insert(frame, packed);
+        true
     }
 
     fn remove(&mut self, frame: usize) {
         if let Some(old) = self.frames.remove(&frame) {
-            self.bytes -= old.bands.iter().map(Vec::len).sum::<usize>();
+            self.bytes -= old.size();
             self.order.retain(|&f| f != frame);
         }
     }
@@ -1480,6 +1501,59 @@ fn compose_frame_in_bands(
     RgbaImage::from_rgba_vec(w, h, bytes).map_err(crate::i18n::err)
 }
 
+/// 止まっているあいだに、裏でコマの表示（オニオンを重ねた後）を作って縮めて控える材料。
+/// 縮めた控えには長いカットの全部のコマが入るので、ループ再生の1周目から作り直さずに出せる。
+pub struct Warm {
+    frame: usize,
+    key: PackedKey,
+    document: Document,
+    colors: pma_core::compose::DisplayOptions,
+    view: crate::view::ViewState,
+    settings: crate::tools::Settings,
+    /// 合成の控えにあった、そのコマの合成。
+    composed: Option<RgbaImage>,
+    onion: Option<crate::onion::Warm>,
+}
+
+/// 裏で作ったコマ。
+pub struct Warmed {
+    frame: usize,
+    packed: Option<PackedFrame>,
+    onion: Option<crate::onion::Prefetched>,
+}
+
+impl Warm {
+    /// ロックの外で作る。表示を作る [`Session::recompose`] と同じ合成・同じオニオンの重ね方。
+    pub fn run(mut self) -> Warmed {
+        let frame = self.frame;
+        let composed = match self.composed.take() {
+            Some(image) => Some(image),
+            None => compose_frame(
+                &self.document,
+                frame,
+                &self.colors,
+                &mut self.view,
+                &self.settings,
+            )
+            .ok(),
+        };
+        let (image, onion) = match (composed, &self.onion) {
+            (Some(image), Some(onion)) => {
+                match crate::onion::warm_apply(&self.document, onion, frame, image) {
+                    Ok((image, made)) => (Some(image), Some(made)),
+                    Err(_) => (None, None),
+                }
+            }
+            (image, _) => (image, None),
+        };
+        Warmed {
+            frame,
+            packed: image.and_then(|image| PackedFrame::pack(self.key, &image)),
+            onion,
+        }
+    }
+}
+
 /// 先読みで一度に作るコマの数。2 コマずつにすると、オニオンを出した再生で遅れたときに
 /// 再生の側と同じコマを作り合い、かえって遅くなった（19 レイヤー・2320×3303 で 13〜14fps 対
 /// 10〜13fps）。
@@ -1540,6 +1614,61 @@ impl Prefetch {
 }
 
 impl Session {
+    /// 裏で作るかを決める印（見え方・作品・オニオンの設定）。変わったら、少し待ってから作る。
+    pub fn warm_stamp(
+        &self,
+    ) -> (
+        u64,
+        (u64, u64),
+        Option<(pma_core::compose::onion::OnionSettings, usize)>,
+    ) {
+        (
+            self.cache.epoch,
+            self.content_revision(),
+            crate::onion::signature(self),
+        )
+    }
+
+    /// `frames`（作る順）のうち、まだ縮めた控えに無い最初のコマを裏で作る材料。全部あるか、
+    /// 控えの上限に近ければ None（裏で作るコマのために、見たコマを押し出さない）。
+    pub fn warm_plan(&self, frames: &[usize]) -> Option<Warm> {
+        let doc = &self.project.as_ref()?.document;
+        if self.cache.packed.bytes > PACKED_BYTES / 4 * 3 {
+            return None;
+        }
+        let frame = frames.iter().copied().find(|&f| !self.packed_ready(f))?;
+        let key = self.packed_key(frame)?;
+        let shared = !self.view.show_initial_state;
+        let composed = self.cache.by_frame.get(&frame).cloned().or_else(|| {
+            let layers = frame_key(doc, frame).ok()?;
+            self.cache.by_key.get(&layers).filter(|_| shared).cloned()
+        });
+        Some(Warm {
+            frame,
+            key,
+            document: doc.clone(),
+            colors: self.colors.display.clone(),
+            view: self.view.clone(),
+            settings: self.tools.settings.clone(),
+            composed,
+            onion: crate::onion::warm_plan(self),
+        })
+    }
+
+    /// 裏で作ったコマを控えへ入れる（作っているあいだに何か変わっていたら捨てる）。
+    pub fn warm_store(&mut self, done: Warmed) {
+        let Some(packed) = done.packed else {
+            return;
+        };
+        if self.packed_key(done.frame).as_ref() != Some(&packed.key) {
+            return;
+        }
+        if let Some(onion) = done.onion {
+            crate::onion::prefetch_store(self, onion);
+        }
+        self.cache.packed.insert_packed(done.frame, packed, false);
+    }
+
     /// 先読みをするか：作品を開いていて、線を描いていないとき。
     pub fn wants_prefetch(&self) -> bool {
         self.project.is_some() && self.active.is_none()
@@ -2033,6 +2162,56 @@ mod frame_cache_tests {
         // 絵を変えた（版が進んだ）ら使わない。
         s.touch_pixels();
         assert!(!s.packed_ready(2));
+    }
+
+    /// 裏で作って縮めたコマは、表示で作ったコマと1画素も違わない（合成の控えがある・無い、
+    /// 色付きの絵の控えがある・無いのどちらでも）。途中で絵が変わったら入れない。
+    #[test]
+    fn warmed_frames_match_the_display() {
+        let mut s = Session::empty(8, 8);
+        s.open_document(crate::timeline::sample_document(12, (64, 48)).unwrap())
+            .unwrap();
+        crate::onion::set(
+            &mut s,
+            &serde_json::json!({"previous": {"count": 2}, "next": {"count": 1}}),
+        )
+        .unwrap();
+        s.timeline.onion = true;
+        let count = 12;
+        let mut expected = Vec::new();
+        for frame in 0..count {
+            s.forget_packed();
+            s.set_frame(frame).unwrap();
+            expected.push(s.display.rgba().to_vec());
+        }
+        s.set_frame(0).unwrap();
+        // 合成の控えを捨て、半分のコマだけ合成し直しておく。
+        s.cache.clear();
+        for frame in [0, 3, 5, 7] {
+            s.set_frame(frame).unwrap();
+        }
+        s.set_frame(0).unwrap();
+        s.forget_packed();
+        let frames: Vec<usize> = (0..count).collect();
+        let mut jobs = 0;
+        while let Some(warm) = s.warm_plan(&frames) {
+            let done = warm.run();
+            s.warm_store(done);
+            jobs += 1;
+            assert!(jobs <= count, "裏で作るのが終わらない");
+        }
+        assert_eq!(jobs, count);
+        for (frame, expected) in expected.iter().enumerate() {
+            let key = s.packed_key(frame).unwrap();
+            let image = s.cache.packed.get(frame, &key).expect("縮めて控えた");
+            assert_eq!(image.rgba(), &expected[..], "コマ {frame}");
+        }
+        // 作っているあいだに絵が変わったら、作ったものは入れない。
+        s.forget_packed();
+        let warm = s.warm_plan(&frames).unwrap();
+        s.touch_pixels();
+        s.warm_store(warm.run());
+        assert!(s.cache.packed.frames.is_empty());
     }
 
     #[test]

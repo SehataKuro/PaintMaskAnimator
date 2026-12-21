@@ -757,6 +757,81 @@ pub fn signature(s: &Session) -> Option<(OnionSettings, usize)> {
     Some((effective_settings(s), current_index(doc).1))
 }
 
+/// 裏でコマの表示を作るための、オニオンの材料（ロックの外で使う）。
+pub struct Warm {
+    settings: OnionSettings,
+    layer: usize,
+    revision: (u64, u64),
+    tints: Vec<(TintKey, Arc<Tint>)>,
+    bases: Vec<(BaseKey, Arc<Tint>)>,
+}
+
+/// 裏で作る材料。オニオンを出していなければ None。
+pub fn warm_plan(s: &Session) -> Option<Warm> {
+    if !s.timeline.onion {
+        return None;
+    }
+    let doc = &s.project.as_ref()?.document;
+    Some(Warm {
+        settings: effective_settings(s),
+        layer: current_index(doc).1,
+        revision: s.content_revision(),
+        tints: s.tools.onion.tints.clone(),
+        bases: s.tools.onion.bases.clone(),
+    })
+}
+
+/// コマ `frame` の合成 `shown` にオニオンを重ねた表示を作る（ロックの外で）。[`apply`] と同じ
+/// 画素になる（同じ色付きの絵・同じ層の作り方・同じ重ね方）。作った色付きの絵も返す。
+pub fn warm_apply(
+    doc: &Document,
+    w: &Warm,
+    frame: usize,
+    shown: pma_core::image::RgbaImage,
+) -> Result<(pma_core::image::RgbaImage, Prefetched), pma_core::Error> {
+    let size = doc.size();
+    let draws = onion_draws(doc, frame, &DisplayOptions::default(), &w.settings)?;
+    let mut missing: Vec<TintKey> = Vec::new();
+    for d in &draws {
+        let k = tint_key(doc, &w.settings, w.layer, size, d.frame, d.direction);
+        if !w.tints.iter().any(|(t, _)| *t == k) && !missing.contains(&k) {
+            missing.push(k);
+        }
+    }
+    let (made, bases) = make_tints(doc, &missing, &w.bases)?;
+    let items: Vec<(TintKey, Tint)> = missing.into_iter().zip(made).collect();
+    let found = |k: &TintKey| {
+        w.tints
+            .iter()
+            .find(|(t, _)| t == k)
+            .map(|(_, t)| t.as_ref())
+            .or_else(|| items.iter().find(|(t, _)| t == k).map(|(_, t)| t))
+    };
+    let layer = build_overlay(doc, &w.settings, frame, w.layer, &draws, found)?;
+    let image = match layer {
+        Some(layer) if (layer.width(), layer.height()) == (shown.width(), shown.height()) => {
+            let (width, height) = (shown.width(), shown.height());
+            let rect = Rect {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            };
+            let pixels = blend_rect(&shown, &layer, rect);
+            pma_core::image::RgbaImage::from_rgba_vec(width, height, pixels)?
+        }
+        _ => shown,
+    };
+    Ok((
+        image,
+        Prefetched {
+            revision: w.revision,
+            items,
+            bases,
+        },
+    ))
+}
+
 /// コマ `frame` のオニオンを、色付きの絵を作らずに出せるか（出していなければ true）。
 pub fn prepared(s: &Session, frame: usize) -> bool {
     if !s.timeline.onion {
@@ -875,8 +950,25 @@ pub fn apply(s: &mut Session, rect: Option<Rect>) -> Result<(), String> {
         width: w,
         height: h,
     });
+    let pixels = blend_rect(&s.display, &layer, rect);
+    if (rect.width, rect.height) == (w, h) {
+        // 全体なら、重ねた画素をそのまま新しい表示にする（控えと共有している表示へ書き戻すと、
+        // もう一度全体を写すことになる）。
+        s.display =
+            pma_core::image::RgbaImage::from_rgba_vec(w, h, pixels).map_err(crate::i18n::err)?;
+        return Ok(());
+    }
+    s.display
+        .write_rgba(rect, &pixels)
+        .map_err(crate::i18n::err)
+}
+
+/// 表示 `shown` の `rect` の範囲に、同じ大きさのオニオンの層 `layer` を重ねた画素
+/// （`rect` の大きさのストレート RGBA）。
+fn blend_rect(shown: &pma_core::image::RgbaImage, layer: &PremulImage, rect: Rect) -> Vec<u8> {
+    let w = shown.width();
     let mut pixels = vec![0u8; rect.width * rect.height * 4];
-    let shown = s.display.rgba();
+    let shown = shown.rgba();
     let src = layer.pixels();
     let stride = rect.width * 4;
     // 行の束ごとに並べて、今の表示を写しながら重ねる（先に全体を写さない）。
@@ -908,16 +1000,7 @@ pub fn apply(s: &mut Session, rect: Option<Rect>) -> Result<(), String> {
             });
         }
     });
-    if (rect.width, rect.height) == (w, h) {
-        // 全体なら、重ねた画素をそのまま新しい表示にする（控えと共有している表示へ書き戻すと、
-        // もう一度全体を写すことになる）。
-        s.display =
-            pma_core::image::RgbaImage::from_rgba_vec(w, h, pixels).map_err(crate::i18n::err)?;
-        return Ok(());
-    }
-    s.display
-        .write_rgba(rect, &pixels)
-        .map_err(crate::i18n::err)
+    pixels
 }
 
 // ---------------------------------------------------------------------------

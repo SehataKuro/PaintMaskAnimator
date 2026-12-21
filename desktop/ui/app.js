@@ -619,7 +619,7 @@ function zoomCenter(factor) {
 // 再生の自己確認：再生して、キャンバスが何 fps で今のコマを表示できたかを測る。
 // 1) 再生（Rust の時計の fps どおりに進む）で、キャンバスに出せたコマの速さ。
 // 2) 最速：コマを変えて全体を読み込むのを続けたときの速さ（再生の上限の目安）。
-async function runPlaybackSelftest(count, onion = false) {
+async function runPlaybackSelftest(count, onion = false, startWait = null) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await wait(500);
   const view = await invoke("timeline_view");
@@ -629,12 +629,10 @@ async function runPlaybackSelftest(count, onion = false) {
     return;
   }
   // オニオンを付けてから少し待つ（止まっているあいだの先読みの分。ふだんはオニオンを付けて
-  // しばらくしてから再生する）。
-  const onionWait = 1000;
-  if (onion) {
-    await invoke("timeline_set_options", { onion: true });
-    await wait(onionWait);
-  }
+  // しばらくしてから再生する）。startWait があれば、その分待つ（裏で全部のコマを作る分）。
+  const onionWait = startWait ?? (onion ? 1000 : 0);
+  if (onion) await invoke("timeline_set_options", { onion: true });
+  await wait(onionWait);
   const shown = [];
   onCanvasShown = (frame) => shown.push({ t: performance.now(), frame });
   reloadTimes.length = 0;
@@ -668,7 +666,7 @@ async function runPlaybackSelftest(count, onion = false) {
   const ok = shown.length >= count && rate(steady) >= fps * 0.9;
   await invoke("report", {
     line: `再生の自己確認：${ok ? "成功" : "失敗"}（${summary.width}×${summary.height}、${n} コマ、${fps}fps）\n` +
-      `  オニオンスキン：${onion ? `あり（付けて ${onionWait}ms 後に再生）` : "なし"}\n` +
+      `  オニオンスキン：${onion ? "あり" : "なし"}（${onionWait}ms 待ってから再生）\n` +
       `  再生：${shown.length} コマを表示、全体 ${rate(shown).toFixed(1)}fps、後半 ${rate(steady).toFixed(1)}fps、飛ばしたコマ ${skipped}\n` +
       `  読み直し1回：中央値 ${median(playTimes).toFixed(2)}ms、最大 ${Math.max(0, ...playTimes).toFixed(2)}ms\n` +
       `  最速（コマを変えて全体を読む）：${max.toFixed(1)}fps`,
@@ -713,7 +711,9 @@ async function main() {
   if (info.native_pen) await useNativePen();
   else usePointerEvents();
   if (info.pen_selftest) await runPenSelftest();
-  if (info.playback_selftest) await runPlaybackSelftest(info.playback_selftest, info.playback_onion);
+  if (info.playback_selftest) {
+    await runPlaybackSelftest(info.playback_selftest, info.playback_onion, info.playback_wait ?? null);
+  }
   if (info.colors_selftest != null) {
     // 色のパネルの自己確認（color_selftest.js）。普段は読み込まない。
     const { runColorsSelftest } = await import("./color_selftest.js");

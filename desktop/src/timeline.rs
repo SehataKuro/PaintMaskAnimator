@@ -2267,6 +2267,9 @@ fn playback_loop(app: tauri::AppHandle, generation: u64) {
 /// 止まっているときに先読みするコマ数。
 const IDLE_PREFETCH_FRAMES: usize = 12;
 
+/// 見え方・作品・オニオンの設定が変わってから、裏で全部のコマを作り始めるまで待つ時間。
+const WARM_DELAY: Duration = Duration::from_secs(1);
+
 pub fn start_prefetch(app: tauri::AppHandle) {
     std::thread::spawn(move || prefetch_loop(app));
 }
@@ -2274,10 +2277,14 @@ pub fn start_prefetch(app: tauri::AppHandle) {
 fn prefetch_loop(app: tauri::AppHandle) {
     use tauri::Manager;
     let state = app.state::<Shared>();
+    // 裏で全部のコマを作り始めるのは、見え方・作品・オニオンの設定が変わらずに WARM_DELAY
+    // たってから（描いているあいだや設定をいじっているあいだに、何度も作り直さない）。
+    let mut stable = None;
     loop {
-        let (plan, playing) = {
+        let (plan, warm, playing) = {
             let mut s = state.lock().unwrap();
             let playing = s.timeline.playing;
+            let mut warm = None;
             let plan = if s.wants_prefetch() {
                 // 止まっているときは、再生を始めてすぐの分（約 0.5 秒）だけ。
                 let ahead = if playing {
@@ -2286,14 +2293,30 @@ fn prefetch_loop(app: tauri::AppHandle) {
                     s.prefetch_lookahead().min(IDLE_PREFETCH_FRAMES)
                 };
                 let frames = s.playback_upcoming(ahead);
-                s.prefetch_plan(&frames)
+                let plan = s.prefetch_plan(&frames);
+                let stamp = s.warm_stamp();
+                let since = match &stable {
+                    Some((last, since)) if *last == stamp => *since,
+                    _ => {
+                        let now = Instant::now();
+                        stable = Some((stamp, now));
+                        now
+                    }
+                };
+                // 再生中は作らない（再生の側と CPU を取り合い、1周目が遅くなった）。
+                if plan.is_none() && !playing && since.elapsed() >= WARM_DELAY {
+                    let frames = s.playback_upcoming(usize::MAX);
+                    warm = s.warm_plan(&frames);
+                }
+                plan
             } else {
+                stable = None;
                 None
             };
-            (plan, playing)
+            (plan, warm, playing)
         };
-        match plan {
-            Some(plan) => {
+        match (plan, warm) {
+            (Some(plan), _) => {
                 let done = plan.run();
                 state.lock().unwrap().prefetch_store(done);
                 if !playing {
@@ -2301,7 +2324,14 @@ fn prefetch_loop(app: tauri::AppHandle) {
                     std::thread::sleep(Duration::from_millis(5));
                 }
             }
-            None => std::thread::sleep(Duration::from_millis(if playing { 20 } else { 100 })),
+            (None, Some(warm)) => {
+                let done = warm.run();
+                state.lock().unwrap().warm_store(done);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            (None, None) => {
+                std::thread::sleep(Duration::from_millis(if playing { 20 } else { 100 }))
+            }
         }
     }
 }
