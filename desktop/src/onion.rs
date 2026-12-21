@@ -748,6 +748,15 @@ fn store_tints(ui: &mut OnionUi, keep: usize, items: Vec<(TintKey, Tint)>) {
     }
 }
 
+/// 表示に重ねるオニオンを決めるもの（出していなければ None）。絵の中身は作品の版で見分ける。
+pub fn signature(s: &Session) -> Option<(OnionSettings, usize)> {
+    if !s.timeline.onion {
+        return None;
+    }
+    let doc = &s.project.as_ref()?.document;
+    Some((effective_settings(s), current_index(doc).1))
+}
+
 /// コマ `frame` のオニオンを、色付きの絵を作らずに出せるか（出していなければ true）。
 pub fn prepared(s: &Session, frame: usize) -> bool {
     if !s.timeline.onion {
@@ -1377,6 +1386,8 @@ mod tests {
         s.timeline_stop_playback();
         s.timeline_start_playback().unwrap();
         s.tools.onion.tints.clear();
+        // 再生したコマは縮めた控えから戻せて先読みしないので、それも捨てる。
+        s.forget_packed();
         let frames = s.playback_upcoming(s.prefetch_lookahead());
         let plan = s.prefetch_plan(&frames).unwrap();
         s.touch_pixels();

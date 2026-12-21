@@ -24,6 +24,8 @@ tauri-plugin-dialog = "2.8"
 pma-core = { path = "../crates/pma-core", features = ["parallel"] }
 # 大きいキャンバスの1コマを横の帯に分けて同時に合成する（session.rs。pma-core と同じ rayon）。
 rayon = "1.12"
+# 表示したコマを縮めてメモリに控える（session.rs の PackedFrames）。速さ優先の LZ4。MIT。
+lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-decode", "safe-encode"] }
 # 使用色パネル（colors.rs）：PMAG・置換色のファイルを選ぶ窓。
 rfd = "0.17"
 # 書き出しのファイル操作（連番・カットフォルダー・影素材・PSD、export.rs）。
