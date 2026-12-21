@@ -421,3 +421,68 @@ fn skipping_transparent_areas_does_not_change_the_composite() {
         }
     }
 }
+
+#[test]
+fn writing_straight_in_place_matches_converting() {
+    let doc = sparse_document();
+    let image = composite(&doc, 0, &DisplayOptions::default(), Background::Transparent).unwrap();
+    let mut out = vec![0; image.pixels().len()];
+    image.write_straight(&mut out);
+    assert_eq!(out, image.to_straight_bytes());
+    let made = RgbaImage::from_rgba_vec(6, 5, out.clone()).unwrap();
+    assert_eq!(made.rgba(), &out[..]);
+    assert!(RgbaImage::from_rgba_vec(6, 4, out).is_err());
+}
+
+/// 大半が透明な絵でも、帯に分けて透明な所を飛ばした色付きのオニオンが、1枚のまま作ったものと同じ。
+#[test]
+fn tinted_onion_skipping_transparent_areas_matches_the_whole_image() {
+    let doc = sparse_document();
+    let sources = layers::Sources::new(&doc).unwrap();
+    let options = DisplayOptions::default();
+    let selected = [(0u8, 255u8, 0u8), (9, 200, 30)];
+    for frame in 0..3 {
+        for (color_enabled, selected, all_layers) in [
+            (true, None, true),
+            (false, None, true),
+            (true, Some(&selected[..]), true),
+            (true, None, false),
+        ] {
+            let make = |banded: bool| {
+                if banded {
+                    onion::tinted_banded(
+                        &doc,
+                        &sources,
+                        frame,
+                        &options,
+                        (200, 40, 90),
+                        color_enabled,
+                        selected,
+                        all_layers,
+                        Some((6, 5)),
+                    )
+                    .unwrap()
+                    .expect("帯に分けて作れる")
+                } else {
+                    onion::tinted_whole(
+                        &doc,
+                        &sources,
+                        frame,
+                        &options,
+                        (200, 40, 90),
+                        color_enabled,
+                        selected,
+                        all_layers,
+                        Some((6, 5)),
+                    )
+                    .unwrap()
+                }
+            };
+            assert_eq!(
+                make(true).pixels(),
+                make(false).pixels(),
+                "コマ {frame} {color_enabled} {all_layers}"
+            );
+        }
+    }
+}

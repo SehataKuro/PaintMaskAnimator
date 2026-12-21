@@ -397,6 +397,7 @@ impl Session {
         self.touch_pixels();
         if let Some(p) = &self.project {
             self.timeline.select_current(&p.document);
+            warm_painted_bounds(p.document.clone());
         }
         self.recompose()
     }
@@ -1253,18 +1254,49 @@ fn compose_frame(
     let image = crate::view::compose_display(doc, frame, colors, view, settings, None)
         .map_err(crate::i18n::err)?;
     let (w, h) = (image.width(), image.height());
-    RgbaImage::from_rgba(w, h, &image.to_straight_bytes()).map_err(crate::i18n::err)
+    RgbaImage::from_rgba_vec(w, h, image.to_straight_bytes()).map_err(crate::i18n::err)
+}
+
+/// 開いた作品のすべての絵の描いてある範囲を、別のスレッドで先に数えておく（初めての再生で、
+/// 合成が数える分だけ遅れてコマを飛ばさないように）。文書の写しは画素を共有するので軽い。
+fn warm_painted_bounds(document: Document) {
+    std::thread::spawn(move || {
+        use rayon::prelude::*;
+        let mut seen = std::collections::HashSet::new();
+        let mut images = Vec::new();
+        for frame in 0..document.frame_order().len() {
+            let Ok(layers) = pma_core::compose::frame_layers(&document, frame) else {
+                continue;
+            };
+            for image in layers.iter().flatten().filter_map(|l| l.image) {
+                if seen.insert(image.generation()) {
+                    images.push(image.clone());
+                }
+            }
+        }
+        images.par_iter().for_each(|image| {
+            image.painted_bounds();
+        });
+    });
 }
 
 /// この画素数より小さいキャンバスは分けずに合成する（分ける手間のほうが大きい）。
 const BAND_MIN_PIXELS: usize = 1024 * 1024;
 
-/// 1コマを横の帯に分けて合成するときの帯の数（CPU の数。小さいキャンバスは 1）。
+/// CPU 1つあたりの帯の数。絵はキャンバスの真ん中に寄っていることが多く、CPU の数で
+/// 等分すると帯ごとの手間が偏るので、細かく分けて空いた CPU が次の帯を取れるようにする
+/// （1コマの合成、2320×3303・8 コア。見本 3 レイヤーで 1倍 29.7ms・4倍 27.3ms・8倍 26.4ms、
+/// 制作素材 19 レイヤーで 1倍 13.2ms・4倍 10.4ms・8倍 10.9ms）。
+const BANDS_PER_THREAD: usize = 4;
+/// 帯の高さの下限（細かすぎると帯ごとの準備の手間が勝つ）。
+const BAND_MIN_ROWS: usize = 32;
+
+/// 1コマを横の帯に分けて合成するときの帯の数（小さいキャンバスは 1）。
 fn compose_bands(width: usize, height: usize) -> usize {
     if width * height < BAND_MIN_PIXELS {
         return 1;
     }
-    rayon::current_num_threads().clamp(1, height.max(1))
+    (rayon::current_num_threads() * BANDS_PER_THREAD).clamp(1, (height / BAND_MIN_ROWS).max(1))
 }
 
 /// 1コマを横の帯に分け、帯ごとに CPU を分けて合成する。結果は全体を一度に合成したものと同じ
@@ -1280,6 +1312,14 @@ fn compose_frame_in_bands(
 ) -> Result<RgbaImage, String> {
     use rayon::prelude::*;
     let (w, h) = doc.size();
+    // 各レイヤーの絵の描いてある範囲を先に、レイヤーごとに同時に数えておく（初めて見る絵で、
+    // どの帯も同じ絵を数え終わるのを待つことにならないように）。
+    if let Ok(layers) = pma_core::compose::frame_layers(doc, frame) {
+        let images: Vec<&RgbaImage> = layers.iter().flatten().filter_map(|l| l.image).collect();
+        images.par_iter().for_each(|image| {
+            image.painted_bounds();
+        });
+    }
     let rows = h.div_ceil(bands);
     let mut bytes = vec![0u8; w * h * 4];
     bytes
@@ -1296,10 +1336,10 @@ fn compose_frame_in_bands(
             let image =
                 crate::view::compose_display(doc, frame, colors, &mut view, settings, Some(rect))
                     .map_err(crate::i18n::err)?;
-            chunk.copy_from_slice(&image.to_straight_bytes());
+            image.write_straight(chunk);
             Ok::<(), String>(())
         })?;
-    RgbaImage::from_rgba(w, h, &bytes).map_err(crate::i18n::err)
+    RgbaImage::from_rgba_vec(w, h, bytes).map_err(crate::i18n::err)
 }
 
 /// 再生中の先読み：これから出すコマの表示と、オニオンの色付きの絵を先に作っておく。

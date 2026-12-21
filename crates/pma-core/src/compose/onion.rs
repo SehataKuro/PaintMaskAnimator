@@ -411,7 +411,10 @@ pub(super) fn tinted_banded(
             if (image.width(), image.height()) != (width, height) {
                 return Ok(None);
             }
-            layers.push((source, image, opacity.clamp(0.0, 1.0)));
+            // 描いてある範囲の外は透明で、重ねても色を付けても透明のまま（合成と同じ）。
+            if let Some(painted) = image.painted_bounds() {
+                layers.push((source, image, opacity.clamp(0.0, 1.0), painted));
+            }
         }
     }
     let selected: Option<rustc_hash::FxHashSet<Rgb>> =
@@ -428,9 +431,12 @@ pub(super) fn tinted_banded(
             height: count,
         };
         let mut part = PremulImage::transparent(width, count)?;
-        for (source, image, opacity) in &layers {
-            let pixels = display_pixels(source, image, rect, source.layer == active, options)?;
-            part.draw(&pixels, 0, 0, *opacity);
+        for (source, image, opacity, painted) in &layers {
+            let Some(area) = super::intersect(rect, *painted) else {
+                continue;
+            };
+            let pixels = display_pixels(source, image, area, source.layer == active, options)?;
+            part.draw(&pixels, area.x as i64, (area.y - top) as i64, *opacity);
         }
         let mut pixels = part.into_pixels();
         tint_premultiplied(&mut pixels, color, color_enabled, selected.as_ref());
@@ -451,6 +457,10 @@ fn tint_premultiplied(
     selected: Option<&rustc_hash::FxHashSet<Rgb>>,
 ) {
     for pixel in pixels.chunks_exact_mut(4) {
+        // 透明な画素は、色を付けても乗算済みでは 0 のまま。
+        if pixel == [0; 4] {
+            continue;
+        }
         let mut straight = unpremultiply([pixel[0], pixel[1], pixel[2], pixel[3]]);
         tint_onion_pixel(&mut straight, color, color_enabled, selected);
         pixel.copy_from_slice(&premultiply(straight));

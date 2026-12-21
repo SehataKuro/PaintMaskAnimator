@@ -297,6 +297,43 @@ impl PremulImage {
         }
     }
 
+    /// 同じ大きさの `src` を (0, 0) へ重ねる。[`Self::draw`] と同じ値で、行を分けて CPU の数だけ
+    /// 同時に重ねる（大きいキャンバスのオニオンを1枚ずつ重ねるのに使う）。
+    pub fn draw_same_size(&mut self, src: &PremulImage, opacity: f64) {
+        if (src.width, src.height) != (self.width, self.height) {
+            self.draw(src, 0, 0, opacity);
+            return;
+        }
+        let alpha = const_alpha(opacity);
+        if alpha == 0 || self.pixels.is_empty() {
+            return;
+        }
+        let blend_rows = |dst: &mut [u8], src: &[u8]| {
+            for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+                blend(d, [s[0], s[1], s[2], s[3]], alpha);
+            }
+        };
+        #[cfg(feature = "parallel")]
+        {
+            use rayon::prelude::*;
+            let rows = self.height.div_ceil(crate::par::width() * 4).max(1);
+            let chunk = rows * self.width * 4;
+            self.pixels
+                .par_chunks_mut(chunk)
+                .zip(src.pixels.par_chunks(chunk))
+                .for_each(|(dst, src)| blend_rows(dst, src));
+        }
+        #[cfg(not(feature = "parallel"))]
+        blend_rows(&mut self.pixels, &src.pixels);
+    }
+
+    /// ストレートに戻した画素を `out` へ書く（[`Self::to_straight_bytes`] と同じ値。長さは同じこと）。
+    pub fn write_straight(&self, out: &mut [u8]) {
+        for (out, pixel) in out.chunks_exact_mut(4).zip(self.pixels.chunks_exact(4)) {
+            out.copy_from_slice(&unpremultiply([pixel[0], pixel[1], pixel[2], pixel[3]]));
+        }
+    }
+
     /// 左右・上下に反転した画像を返す（QImage::mirrored と同じ）。
     pub fn mirrored(&self, horizontal: bool, vertical: bool) -> Self {
         let mut out = self.clone();

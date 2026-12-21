@@ -413,7 +413,7 @@ fn onion_layer(s: &mut Session, stale_ok: bool) -> Result<Option<PremulImage>, S
             };
             if is_plain(side, (w, h), onion) {
                 // ずらし・回転・拡大が無ければ、変形せずにそのまま重ねる（同じ画素になる）。
-                image.draw(onion, 0, 0, draw.opacity);
+                image.draw_same_size(onion, draw.opacity);
             } else {
                 let mut device = Device::new(&mut image);
                 draw_onion(&mut device, &base, work, side, 1.0, onion, draw.opacity);
@@ -616,17 +616,22 @@ pub fn apply(s: &mut Session, rect: Option<Rect>) -> Result<(), String> {
         width: w,
         height: h,
     });
-    let mut pixels = s.display.copy_rgba_rect(rect).map_err(crate::i18n::err)?;
+    let mut pixels = vec![0u8; rect.width * rect.height * 4];
+    let shown = s.display.rgba();
     let src = layer.pixels();
     let stride = rect.width * 4;
-    // 行の束ごとに並べて重ねる。
-    let rows_per_part = rect.height.div_ceil(pma_core::par::width().max(1)).max(1);
+    // 行の束ごとに並べて、今の表示を写しながら重ねる（先に全体を写さない）。
+    let rows_per_part = rect
+        .height
+        .div_ceil(pma_core::par::width().max(1) * 4)
+        .max(1);
     std::thread::scope(|scope| {
         for (part, chunk) in pixels.chunks_mut(rows_per_part * stride.max(1)).enumerate() {
             scope.spawn(move || {
                 for (offset, line) in chunk.chunks_exact_mut(stride.max(1)).enumerate() {
                     let row = part * rows_per_part + offset;
                     let at = ((rect.y + row) * w + rect.x) * 4;
+                    line.copy_from_slice(&shown[at..at + stride]);
                     let source = &src[at..at + stride];
                     for (d, o) in line.chunks_exact_mut(4).zip(source.chunks_exact(4)) {
                         let a = u32::from(o[3]);
@@ -644,6 +649,13 @@ pub fn apply(s: &mut Session, rect: Option<Rect>) -> Result<(), String> {
             });
         }
     });
+    if (rect.width, rect.height) == (w, h) {
+        // 全体なら、重ねた画素をそのまま新しい表示にする（控えと共有している表示へ書き戻すと、
+        // もう一度全体を写すことになる）。
+        s.display =
+            pma_core::image::RgbaImage::from_rgba_vec(w, h, pixels).map_err(crate::i18n::err)?;
+        return Ok(());
+    }
     s.display
         .write_rgba(rect, &pixels)
         .map_err(crate::i18n::err)

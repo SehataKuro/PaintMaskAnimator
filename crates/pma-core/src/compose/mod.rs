@@ -197,7 +197,7 @@ pub(crate) fn composite_with(
 }
 
 /// 2つの矩形の重なり。重ならなければ None。
-fn intersect(a: Rect, b: Rect) -> Option<Rect> {
+pub(super) fn intersect(a: Rect, b: Rect) -> Option<Rect> {
     let x = a.x.max(b.x);
     let y = a.y.max(b.y);
     let right = (a.x + a.width).min(b.x + b.width);
