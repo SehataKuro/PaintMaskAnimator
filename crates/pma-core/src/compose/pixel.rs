@@ -297,34 +297,50 @@ impl PremulImage {
         }
     }
 
-    /// 同じ大きさの `src` を (0, 0) へ重ねる。[`Self::draw`] と同じ値で、行を分けて CPU の数だけ
-    /// 同時に重ねる（大きいキャンバスのオニオンを1枚ずつ重ねるのに使う）。
-    pub fn draw_same_size(&mut self, src: &PremulImage, opacity: f64) {
-        if (src.width, src.height) != (self.width, self.height) {
-            self.draw(src, 0, 0, opacity);
-            return;
-        }
+    /// `src` を (x, y) へ重ねる。[`Self::draw`] と同じ値で、重なる行を分けて CPU の数だけ
+    /// 同時に重ねる（大きいキャンバスでオニオンを重ねるのに使う）。
+    pub fn draw_parallel(&mut self, src: &PremulImage, x: i64, y: i64, opacity: f64) {
         let alpha = const_alpha(opacity);
-        if alpha == 0 || self.pixels.is_empty() {
+        if alpha == 0 {
             return;
         }
-        let blend_rows = |dst: &mut [u8], src: &[u8]| {
-            for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
-                blend(d, [s[0], s[1], s[2], s[3]], alpha);
+        let clip = |offset: i64, size: usize, dst: usize| {
+            let start = offset.max(0);
+            let end = (offset + size as i64).min(dst as i64);
+            (start as usize, end.max(start) as usize)
+        };
+        let (x0, x1) = clip(x, src.width, self.width);
+        let (y0, y1) = clip(y, src.height, self.height);
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let stride = self.width * 4;
+        let rows = &mut self.pixels[y0 * stride..y1 * stride];
+        let blend_rows = |first: usize, dst: &mut [u8]| {
+            for (offset, dst_row) in dst.chunks_exact_mut(stride).enumerate() {
+                let sy = (first + offset) as i64 - y;
+                let src_row = &src.pixels[sy as usize * src.width * 4..][..src.width * 4];
+                for dx in x0..x1 {
+                    let sx = (dx as i64 - x) as usize;
+                    let s = &src_row[sx * 4..sx * 4 + 4];
+                    blend(
+                        &mut dst_row[dx * 4..dx * 4 + 4],
+                        [s[0], s[1], s[2], s[3]],
+                        alpha,
+                    );
+                }
             }
         };
         #[cfg(feature = "parallel")]
         {
             use rayon::prelude::*;
-            let rows = self.height.div_ceil(crate::par::width() * 4).max(1);
-            let chunk = rows * self.width * 4;
-            self.pixels
-                .par_chunks_mut(chunk)
-                .zip(src.pixels.par_chunks(chunk))
-                .for_each(|(dst, src)| blend_rows(dst, src));
+            let per = (y1 - y0).div_ceil(crate::par::width() * 4).max(1);
+            rows.par_chunks_mut(per * stride)
+                .enumerate()
+                .for_each(|(part, chunk)| blend_rows(y0 + part * per, chunk));
         }
         #[cfg(not(feature = "parallel"))]
-        blend_rows(&mut self.pixels, &src.pixels);
+        blend_rows(y0, rows);
     }
 
     /// ストレートに戻した画素を `out` へ書く（[`Self::to_straight_bytes`] と同じ値。長さは同じこと）。

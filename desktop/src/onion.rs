@@ -15,8 +15,8 @@
 use crate::i18n;
 use crate::session::{current_index, Changed, Session};
 use pma_core::compose::onion::{
-    draw_onion, draw_onion_outline, onion_draws, onion_frame_indices, onion_target_size,
-    tinted_onion_image, OnionSettings, OnionSide,
+    draw_onion, draw_onion_outline, onion_base, onion_draws, onion_frame_indices,
+    onion_target_size, tint_onion, tinted_onion_image, OnionSettings, OnionSide,
 };
 use pma_core::compose::painter::{Device, RectF, Transform};
 use pma_core::compose::{frame_layers, DisplayOptions, PremulImage};
@@ -29,6 +29,7 @@ use pma_core::tools::onion::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::Arc;
 use tauri::Emitter;
 
 /// オニオンの状態（設定・合わせる操作の途中・描いたオニオンの控え）。
@@ -41,7 +42,82 @@ pub struct OnionUi {
     layers: Vec<(CacheKey, Option<PremulImage>)>,
     /// 前後のコマに色を付けた絵の控え（新しいものが後ろ）。となりのコマへ移ったとき、
     /// 重なる前後のコマを作り直さない。
-    tints: Vec<(TintKey, PremulImage)>,
+    tints: Vec<(TintKey, Arc<Tint>)>,
+    /// 前後のコマの、色を付ける前の絵の控え（新しいものが後ろ）。同じコマを前（の色）と
+    /// 後ろ（の色）で出すとき、重ねるのを1回で済ませる。
+    bases: Vec<(BaseKey, Arc<Tint>)>,
+}
+
+/// 色を付ける前の絵の鍵（[`TintKey`] から色を除いたもの）。
+#[derive(Clone, Debug, PartialEq)]
+struct BaseKey {
+    frame: usize,
+    layer: usize,
+    content: Vec<Option<(Option<u64>, TrackSettings)>>,
+    all_layers: bool,
+    target: (usize, usize),
+}
+
+/// 色を付ける前の絵の控えに使う大きさの上限と、少なくとも持つ数。
+const BASE_BYTES: usize = 128 << 20;
+const MIN_BASES: usize = 4;
+
+/// 色を付けた1コマの絵。キャンバスと同じ大きさのときは、絵のある範囲だけに切って持つ
+/// （セルの絵は大半が透明で、外は透明なので、切っても重ねた結果は同じ）。
+#[derive(Clone, Debug)]
+pub struct Tint {
+    /// 元の絵の大きさ。
+    size: (usize, usize),
+    /// 切った絵の左上と、切った絵（全部透明なら None）。
+    part: Option<(usize, usize, PremulImage)>,
+}
+
+impl Tint {
+    /// `image` を、`bounds`（この外は透明）だけに切って持つ。
+    fn new(image: PremulImage, bounds: Option<Option<Rect>>) -> Self {
+        let size = (image.width(), image.height());
+        let part = match bounds {
+            // 範囲が分からなければ切らない。
+            None => Some((0, 0, image)),
+            Some(None) => None,
+            Some(Some(rect)) if (rect.width, rect.height) == size => Some((0, 0, image)),
+            Some(Some(rect)) => match image.crop(rect) {
+                Ok(cropped) => Some((rect.x, rect.y, cropped)),
+                Err(_) => Some((0, 0, image)),
+            },
+        };
+        Self { size, part }
+    }
+
+    /// 控えに使っているバイト数。
+    fn bytes(&self) -> usize {
+        self.part
+            .as_ref()
+            .map_or(0, |(_, _, image)| image.pixels().len())
+    }
+
+    /// 切る前の大きさの絵（変形して重ねるとき用）。
+    fn whole(&self) -> Result<PremulImage, pma_core::Error> {
+        match &self.part {
+            Some((0, 0, image)) if (image.width(), image.height()) == self.size => {
+                Ok(image.clone())
+            }
+            part => {
+                let mut whole = PremulImage::transparent(self.size.0, self.size.1)?;
+                if let Some((x, y, image)) = part {
+                    whole.draw(image, *x as i64, *y as i64, 1.0);
+                }
+                Ok(whole)
+            }
+        }
+    }
+
+    /// 変形せずに (0, 0) へ重ねる（切る前の絵を重ねたのと同じ画素）。
+    fn draw_plain(&self, target: &mut PremulImage, opacity: f64) {
+        if let Some((x, y, image)) = &self.part {
+            target.draw_parallel(image, *x as i64, *y as i64, opacity);
+        }
+    }
 }
 
 impl Default for OnionUi {
@@ -52,6 +128,7 @@ impl Default for OnionUi {
             interaction: None,
             layers: Vec::new(),
             tints: Vec::new(),
+            bases: Vec::new(),
         }
     }
 }
@@ -63,6 +140,55 @@ struct CacheKey {
     revision: (u64, u64),
     settings: OnionSettings,
     size: (usize, usize),
+}
+
+/// 前後のコマの色付きの絵（`found` で探す）を重ねたオニオンの層を作る。何も描かなければ None。
+fn build_overlay<'a>(
+    doc: &Document,
+    settings: &OnionSettings,
+    frame: usize,
+    layer: usize,
+    draws: &[pma_core::compose::onion::OnionDraw],
+    found: impl Fn(&TintKey) -> Option<&'a Tint>,
+) -> Result<Option<PremulImage>, pma_core::Error> {
+    let (w, h) = doc.size();
+    let mut image = PremulImage::transparent(w, h)?;
+    let mut drew = false;
+    let base = Transform::identity();
+    let work = RectF::new(0.0, 0.0, w as f64, h as f64);
+    // Qt の paintEvent：前の範囲（遠い絵から）と外周、次に後ろの範囲と外周。
+    for direction in [-1, 1] {
+        let side = settings.side(direction);
+        for draw in draws.iter().filter(|d| d.direction == direction) {
+            let k = tint_key(doc, settings, layer, (w, h), draw.frame, direction);
+            let Some(onion) = found(&k) else {
+                continue;
+            };
+            if is_plain(side, (w, h), onion.size) {
+                // ずらし・回転・拡大が無ければ、変形せずにそのまま重ねる（同じ画素になる）。
+                onion.draw_plain(&mut image, draw.opacity);
+            } else {
+                let whole = onion.whole()?;
+                let mut device = Device::new(&mut image);
+                draw_onion(&mut device, &base, work, side, 1.0, &whole, draw.opacity);
+            }
+            drew = true;
+        }
+        let frames = onion_frame_indices(
+            doc,
+            frame,
+            layer,
+            settings.all_layers,
+            direction,
+            side.count,
+        )?;
+        if !frames.is_empty() {
+            let mut device = Device::new(&mut image);
+            draw_onion_outline(&mut device, &base, work, work, side, 1.0);
+            drew = true;
+        }
+    }
+    Ok(drew.then_some(image))
 }
 
 /// 色を付けた1コマの絵の鍵（`tinted_onion_image` の引数と、そのコマが見せる絵）。
@@ -81,13 +207,24 @@ pub struct TintKey {
     target: (usize, usize),
 }
 
-/// 控えに使う大きさの目安（オニオンの層と色を付けた絵、それぞれ）。
+/// 控えに使う大きさの上限（オニオンの層と色を付けた絵、それぞれ）。
 const CACHE_BYTES: usize = 256 << 20;
 
-/// `bytes` の大きさの絵をいくつ控えるか（少なくとも前後 12 コマずつと今のコマ）。
+/// 重ねたオニオン（キャンバスの大きさ）をいくつ控えるか。上限の中に収め、少なくとも今のコマと
+/// となり。前は少なくとも 25 枚持っていたので、2320×3303 では層だけで約 750MB になっていた。
 fn cache_capacity(bytes: usize) -> usize {
-    (CACHE_BYTES / bytes.max(1)).max(25)
+    (CACHE_BYTES / bytes.max(1)).max(MIN_LAYERS)
 }
+
+/// 重ねたオニオンの控えの、少なくとも持つ数。
+const MIN_LAYERS: usize = 3;
+
+/// 色を付けた絵の控えに使う大きさの上限。切らない大きさで数えても、先読みする
+/// [`lookahead`] コマ分（前と後ろで 2 枚ずつ）と今のコマの分が入る。
+const TINT_BYTES: usize = 512 << 20;
+
+/// 色を付けた絵の控えの、少なくとも持つ数（今のコマに重ねる分は上限を超えても捨てない）。
+const MIN_TINTS: usize = 4;
 
 /// 控えに足す。版が今と違うものは捨て、多すぎれば古いものから捨てる。
 fn remember<K, V>(
@@ -393,49 +530,16 @@ fn onion_layer(s: &mut Session, stale_ok: bool) -> Result<Option<PremulImage>, S
         .map(|draw| tint_key(draw.frame, draw.direction))
         .filter(|k| !s.tools.onion.tints.iter().any(|(t, _)| t == k))
         .collect();
-    let made = pma_core::par::try_map(&missing, |k| make_tint(doc, k)).map_err(err)?;
+    let (made, bases) = make_tints(doc, &missing, &s.tools.onion.bases).map_err(err)?;
+    store_bases(&mut s.tools.onion, bases);
     store_tints(
         &mut s.tools.onion,
-        cache_capacity(bytes),
+        draws.len().max(MIN_TINTS),
         missing.into_iter().zip(made).collect(),
     );
-    let mut image = PremulImage::transparent(w, h).map_err(err)?;
-    let mut drew = false;
-    let base = Transform::identity();
-    let work = RectF::new(0.0, 0.0, w as f64, h as f64);
-    // Qt の paintEvent：前の範囲（遠い絵から）と外周、次に後ろの範囲と外周。
-    for direction in [-1, 1] {
-        let side = settings.side(direction);
-        for draw in draws.iter().filter(|d| d.direction == direction) {
-            let k = tint_key(draw.frame, direction);
-            let Some((_, onion)) = s.tools.onion.tints.iter().find(|(t, _)| *t == k) else {
-                continue;
-            };
-            if is_plain(side, (w, h), onion) {
-                // ずらし・回転・拡大が無ければ、変形せずにそのまま重ねる（同じ画素になる）。
-                image.draw_same_size(onion, draw.opacity);
-            } else {
-                let mut device = Device::new(&mut image);
-                draw_onion(&mut device, &base, work, side, 1.0, onion, draw.opacity);
-            }
-            drew = true;
-        }
-        let frames = onion_frame_indices(
-            doc,
-            frame,
-            layer,
-            settings.all_layers,
-            direction,
-            side.count,
-        )
-        .map_err(err)?;
-        if !frames.is_empty() {
-            let mut device = Device::new(&mut image);
-            draw_onion_outline(&mut device, &base, work, work, side, 1.0);
-            drew = true;
-        }
-    }
-    let out = drew.then_some(image);
+    let tints = &s.tools.onion.tints;
+    let found = |k: &TintKey| tints.iter().find(|(t, _)| t == k).map(|(_, t)| t.as_ref());
+    let out = build_overlay(doc, &settings, frame, layer, &draws, found).map_err(err)?;
     let revision = key.revision;
     remember(
         &mut s.tools.onion.layers,
@@ -492,7 +596,131 @@ fn tint_key(
     }
 }
 
-fn make_tint(doc: &Document, k: &TintKey) -> Result<PremulImage, pma_core::Error> {
+impl TintKey {
+    fn base(&self) -> BaseKey {
+        BaseKey {
+            frame: self.frame,
+            layer: self.layer,
+            content: self.content.clone(),
+            all_layers: self.all_layers,
+            target: self.target,
+        }
+    }
+}
+
+/// 新しく作った、色を付ける前の絵。
+type NewBases = Vec<(BaseKey, Arc<Tint>)>;
+
+/// `keys` の色付きの絵を作る。色を付ける前の絵は `bases` にあれば使い、無ければ作る
+/// （同じコマの前と後ろの色は、1回重ねた絵から作る）。作った前の絵も返す。
+fn make_tints(
+    doc: &Document,
+    keys: &[TintKey],
+    bases: &[(BaseKey, Arc<Tint>)],
+) -> Result<(Vec<Tint>, NewBases), pma_core::Error> {
+    let mut need: Vec<BaseKey> = Vec::new();
+    for key in keys {
+        let base = key.base();
+        if !bases.iter().any(|(b, _)| *b == base) && !need.contains(&base) {
+            need.push(base);
+        }
+    }
+    let made = pma_core::par::try_map(&need, |b| make_base(doc, b))?;
+    let new: NewBases = need
+        .into_iter()
+        .zip(made)
+        .filter_map(|(b, base)| Some((b, Arc::new(base?))))
+        .collect();
+    let tints = pma_core::par::try_map(keys, |k| {
+        let base = k.base();
+        match bases.iter().chain(&new).find(|(b, _)| *b == base) {
+            Some((_, base)) => Ok(tint_base(base, k)),
+            None => make_tint(doc, k),
+        }
+    })?;
+    Ok((tints, new))
+}
+
+/// 色を付ける前の絵（帯に分けて重ねられないときは None。そのときは1枚ずつ作る）。
+fn make_base(doc: &Document, b: &BaseKey) -> Result<Option<Tint>, pma_core::Error> {
+    let Some(image) = onion_base(
+        doc,
+        b.frame,
+        &DisplayOptions::default(),
+        b.all_layers,
+        Some(b.target),
+    )?
+    else {
+        return Ok(None);
+    };
+    // 帯に分けて重ねた絵はキャンバスと同じ大きさなので、描いてある範囲だけに切れる。
+    Ok(Some(Tint::new(image, painted_union(doc, b.frame))))
+}
+
+/// 色を付ける前の絵に、`k` の色を付ける（切った範囲はそのまま）。
+fn tint_base(base: &Tint, k: &TintKey) -> Tint {
+    Tint {
+        size: base.size,
+        part: base.part.as_ref().map(|(x, y, image)| {
+            let tinted = tint_onion(image, k.color, k.color_enabled, k.selected.as_deref());
+            (*x, *y, tinted)
+        }),
+    }
+}
+
+/// 色を付ける前の絵を控えへ入れる（合わせて [`BASE_BYTES`] を超える分を古い順に捨てる。
+/// ただし新しい [`MIN_BASES`] 枚は残す）。
+fn store_bases(ui: &mut OnionUi, items: NewBases) {
+    for (k, base) in items {
+        if !ui.bases.iter().any(|(b, _)| *b == k) {
+            ui.bases.push((k, base));
+        }
+    }
+    let mut total: usize = ui.bases.iter().map(|(_, b)| b.bytes()).sum();
+    while total > BASE_BYTES && ui.bases.len() > MIN_BASES {
+        total -= ui.bases.remove(0).1.bytes();
+    }
+}
+
+fn make_tint(doc: &Document, k: &TintKey) -> Result<Tint, pma_core::Error> {
+    let image = make_tint_image(doc, k)?;
+    // キャンバスと同じ大きさで、どの絵もキャンバスと同じ大きさなら、どの絵にも描いていない
+    // 所は透明（色を付けても透明のまま）なので、描いてある範囲を合わせた所だけに切る。
+    let bounds = if (image.width(), image.height()) == doc.size() {
+        painted_union(doc, k.frame)
+    } else {
+        None
+    };
+    Ok(Tint::new(image, bounds))
+}
+
+/// コマ `frame` のすべてのレイヤーの絵の、描いてある範囲を合わせた矩形（どれにも無ければ
+/// `Some(None)`）。キャンバスと違う大きさの絵があれば、置き場所で範囲が変わるので None（切らない）。
+fn painted_union(doc: &Document, frame: usize) -> Option<Option<Rect>> {
+    let layers = frame_layers(doc, frame).ok()?;
+    let images: Vec<_> = layers.iter().flatten().filter_map(|l| l.image).collect();
+    if images.iter().any(|i| (i.width(), i.height()) != doc.size()) {
+        return None;
+    }
+    Some(
+        images
+            .iter()
+            .filter_map(|i| i.painted_bounds())
+            .reduce(|a, b| {
+                let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+                let right = (a.x + a.width).max(b.x + b.width);
+                let bottom = (a.y + a.height).max(b.y + b.height);
+                Rect {
+                    x,
+                    y,
+                    width: right - x,
+                    height: bottom - y,
+                }
+            }),
+    )
+}
+
+fn make_tint_image(doc: &Document, k: &TintKey) -> Result<PremulImage, pma_core::Error> {
     tinted_onion_image(
         doc,
         k.frame,
@@ -506,13 +734,17 @@ fn make_tint(doc: &Document, k: &TintKey) -> Result<PremulImage, pma_core::Error
 }
 
 /// 色を付けた絵を控えへ入れる（鍵が絵の中身を表すので、古い版のものも捨てずに、
-/// 入りきらない分を古い順に捨てる）。
-fn store_tints(ui: &mut OnionUi, capacity: usize, items: Vec<(TintKey, PremulImage)>) {
-    for (k, image) in items {
+/// 合わせて [`TINT_BYTES`] を超える分を古い順に捨てる。ただし新しい `keep` 枚は残す）。
+fn store_tints(ui: &mut OnionUi, keep: usize, items: Vec<(TintKey, Tint)>) {
+    for (k, tint) in items {
         if ui.tints.iter().any(|(t, _)| *t == k) {
             continue;
         }
-        remember(&mut ui.tints, k, image, capacity, |_| true);
+        ui.tints.push((k, Arc::new(tint)));
+    }
+    let mut total: usize = ui.tints.iter().map(|(_, t)| t.bytes()).sum();
+    while total > TINT_BYTES && ui.tints.len() > keep {
+        total -= ui.tints.remove(0).1.bytes();
     }
 }
 
@@ -522,11 +754,13 @@ pub struct Prefetch {
     layer: usize,
     revision: (u64, u64),
     have: Vec<TintKey>,
+    bases: Vec<(BaseKey, Arc<Tint>)>,
 }
 
-/// 色を付けた絵を何コマ先まで控えておけるか（控えの半分まで）。
+/// 色を付けた絵を何コマ先まで控えておけるか（1コマに前と後ろの 2 枚、切らない大きさで
+/// 数えて控えの半分まで。少なくとも 2 コマ）。先読みした絵が使う前に押し出されないように。
 pub fn lookahead(size: (usize, usize)) -> usize {
-    cache_capacity(size.0 * size.1 * 4) / 2
+    (TINT_BYTES / (size.0 * size.1 * 4).max(1) / 4).max(2)
 }
 
 /// 先読みの材料。オニオンを出していなければ None。
@@ -541,6 +775,7 @@ pub fn prefetch_plan(s: &Session) -> Option<Prefetch> {
         layer,
         revision: s.content_revision(),
         have: s.tools.onion.tints.iter().map(|(k, _)| k.clone()).collect(),
+        bases: s.tools.onion.bases.clone(),
     })
 }
 
@@ -559,42 +794,38 @@ pub fn prefetch_missing(doc: &Document, frame: usize, p: &Prefetch) -> Vec<TintK
 /// 先読みした色付きの絵（ロックの外で作ったもの）。
 pub struct Prefetched {
     revision: (u64, u64),
-    items: Vec<(TintKey, PremulImage)>,
+    items: Vec<(TintKey, Tint)>,
+    bases: NewBases,
 }
 
 /// `keys` の絵を作る（ロックの外で）。
 pub fn prefetch_run(doc: &Document, p: &Prefetch, keys: Vec<TintKey>) -> Prefetched {
-    let made = pma_core::par::map(&keys, |k| make_tint(doc, k).ok());
+    let (made, bases) = make_tints(doc, &keys, &p.bases).unwrap_or_default();
     Prefetched {
         revision: p.revision,
-        items: keys
-            .into_iter()
-            .zip(made)
-            .filter_map(|(k, image)| Some((k, image?)))
-            .collect(),
+        items: keys.into_iter().zip(made).collect(),
+        bases,
     }
 }
 
 /// 先読みした絵を控えへ入れる。
 pub fn prefetch_store(s: &mut Session, done: Prefetched) {
     // 作っているあいだに絵が変わったら、作ったものは古いので捨てる。
-    if s.content_revision() != done.revision {
+    if s.content_revision() != done.revision || s.project.is_none() {
         return;
     }
-    let Some((w, h)) = s.project.as_ref().map(|p| p.document.size()) else {
-        return;
-    };
-    store_tints(&mut s.tools.onion, cache_capacity(w * h * 4), done.items);
+    store_bases(&mut s.tools.onion, done.bases);
+    store_tints(&mut s.tools.onion, MIN_TINTS, done.items);
 }
 
 /// 変形の無いオニオン（ずらし・回転・拡大なしで、キャンバスと同じ大きさ）か。
-fn is_plain(side: &OnionSide, size: (usize, usize), onion: &PremulImage) -> bool {
+fn is_plain(side: &OnionSide, size: (usize, usize), onion: (usize, usize)) -> bool {
     let (shift_x, shift_y, rotation, scale) = side.transform();
     shift_x == 0.0
         && shift_y == 0.0
         && rotation.rem_euclid(360.0) == 0.0
         && scale == 1.0
-        && (onion.width(), onion.height()) == size
+        && onion == size
 }
 
 /// 表示の画像（今のコマの合成）にオニオンを重ねる。`rect` があればその範囲だけ
@@ -1072,11 +1303,12 @@ mod tests {
         // 変形の無いときの近道は、変形して描くのと同じ画素になる。
         let doc = &s.project.as_ref().unwrap().document;
         let (w, h) = doc.size();
-        let (_, onion) = &s.tools.onion.tints[0];
+        let (_, tint) = &s.tools.onion.tints[0];
         let side = s.tools.onion.settings.side(-1);
-        assert!(is_plain(side, (w, h), onion));
+        assert!(is_plain(side, (w, h), tint.size));
+        let onion = &tint.whole().unwrap();
         let mut plain = PremulImage::transparent(w, h).unwrap();
-        plain.draw(onion, 0, 0, 0.4);
+        tint.draw_plain(&mut plain, 0.4);
         let mut drawn = PremulImage::transparent(w, h).unwrap();
         let work = RectF::new(0.0, 0.0, w as f64, h as f64);
         draw_onion(
@@ -1186,6 +1418,84 @@ mod tests {
         s.timeline.onion = false;
         s.recompose().unwrap();
         assert_eq!(s.display.rgba(), &plain[..]);
+    }
+
+    /// キャンバスより小さい絵のあるコマは、描いてある範囲で切らない（置き場所で範囲が変わる）。
+    #[test]
+    fn tints_are_cropped_only_when_every_picture_fills_the_canvas() {
+        use pma_core::image::RgbaImage;
+        let settings = |name: &str| {
+            serde_json::json!({
+                "name": name, "visible": true, "opacity": 1.0, "alpha_locked": false,
+                "is_paper": false, "is_draft": false, "color_filter_enabled": false,
+                "color_filter_rgb": null,
+            })
+        };
+        let position = serde_json::json!({
+            "has_content": true, "is_blank_key": false, "sequence_number": 1,
+            "sequence_only": false, "blank_start": false, "tween": null, "tween_member": null,
+            "local": null, "content_origin": null, "v1_position": null, "dense_import": null,
+            "length_imported": null, "resolve_source": null, "legacy_missing": false,
+        });
+        let cell = serde_json::json!({"image": 0, "initial_image": null, "cell_name": null});
+        let doc = |w: usize, h: usize| {
+            let mut bytes = vec![0u8; w * h * 4];
+            bytes[(w + 1) * 4..][..4].copy_from_slice(&[255, 0, 0, 255]);
+            let value = serde_json::json!({
+                "width": 6, "height": 5, "current_frame": 0, "active_layer": 0,
+                "tracks": [{"settings": settings("A"), "hints": [], "cells": [[1, cell]]}],
+                "frames": [{"duration": 1, "positions": [position]}],
+            });
+            Document::from_graph(&value, &[RgbaImage::from_rgba(w, h, &bytes).unwrap()]).unwrap()
+        };
+        assert_eq!(
+            painted_union(&doc(6, 5), 0),
+            Some(Some(Rect {
+                x: 1,
+                y: 1,
+                width: 1,
+                height: 1
+            }))
+        );
+        assert_eq!(painted_union(&doc(3, 2), 0), None);
+    }
+
+    #[test]
+    fn a_cropped_tint_draws_the_same_pixels() {
+        let (w, h) = (9, 7);
+        let mut bytes = vec![0u8; w * h * 4];
+        for (x, y, a) in [(2, 1, 255u8), (5, 4, 90), (3, 3, 200)] {
+            bytes[(y * w + x) * 4..][..4].copy_from_slice(&[a / 2, a / 3, a, a]);
+        }
+        let image = PremulImage::from_premultiplied(w, h, bytes).unwrap();
+        let bounds = Rect {
+            x: 2,
+            y: 1,
+            width: 4,
+            height: 4,
+        };
+        let base = PremulImage::filled(w, h, [10, 20, 30, 255]).unwrap();
+        for tint in [
+            Tint::new(image.clone(), Some(Some(bounds))),
+            Tint::new(image.clone(), None),
+        ] {
+            assert_eq!(tint.whole().unwrap(), image);
+            let mut expected = base.clone();
+            expected.draw(&image, 0, 0, 0.7);
+            let mut drawn = base.clone();
+            tint.draw_plain(&mut drawn, 0.7);
+            assert_eq!(drawn, expected);
+        }
+        assert_eq!(
+            Tint::new(image.clone(), Some(Some(bounds))).bytes(),
+            4 * 4 * 4
+        );
+        let empty = Tint::new(PremulImage::transparent(w, h).unwrap(), Some(None));
+        assert_eq!(empty.bytes(), 0);
+        assert_eq!(
+            empty.whole().unwrap(),
+            PremulImage::transparent(w, h).unwrap()
+        );
     }
 
     #[test]

@@ -34,8 +34,8 @@ use crate::Error;
 
 pub use layers::{frame_layers, FrameLayer};
 pub use onion::{
-    draw_onions, onion_draws, onion_frame_indices, onion_target_size, tinted_onion_image,
-    OnionDraw, OnionSettings, OnionSide,
+    draw_onions, onion_base, onion_draws, onion_frame_indices, onion_target_size, tint_onion,
+    tinted_onion_image, OnionDraw, OnionSettings, OnionSide,
 };
 pub use pixel::{const_alpha, premultiply, unpremultiply, Premul, PremulImage};
 pub use planes::{PlaneOptions, Planes};

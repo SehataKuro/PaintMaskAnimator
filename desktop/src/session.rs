@@ -1342,6 +1342,11 @@ fn compose_frame_in_bands(
     RgbaImage::from_rgba_vec(w, h, bytes).map_err(crate::i18n::err)
 }
 
+/// 先読みで一度に作るコマの数。2 コマずつにすると、オニオンを出した再生で遅れたときに
+/// 再生の側と同じコマを作り合い、かえって遅くなった（19 レイヤー・2320×3303 で 13〜14fps 対
+/// 10〜13fps）。
+const PREFETCH_BATCH: usize = 1;
+
 /// 再生中の先読み：これから出すコマの表示と、オニオンの色付きの絵を先に作っておく。
 /// 材料（作品の写し）をロックの中で取り、ロックの外で作り、ロックの中で控えへ入れる。
 pub struct Prefetch {
@@ -1352,7 +1357,7 @@ pub struct Prefetch {
     view: crate::view::ViewState,
     settings: crate::tools::Settings,
     /// 合成するコマと、その鍵。
-    compose: Option<(usize, Vec<Option<u64>>)>,
+    compose: Vec<(usize, Vec<Option<u64>>)>,
     onion: Option<(crate::onion::Prefetch, Vec<crate::onion::TintKey>)>,
 }
 
@@ -1360,28 +1365,33 @@ pub struct Prefetch {
 pub struct Prefetched {
     epoch: u64,
     revision: (u64, u64),
-    composed: Option<(usize, Vec<Option<u64>>, RgbaImage)>,
+    composed: Vec<(usize, Vec<Option<u64>>, RgbaImage)>,
     onion: Option<crate::onion::Prefetched>,
 }
 
 impl Prefetch {
     /// ロックの外で作る。
     pub fn run(mut self) -> Prefetched {
-        let composed = self.compose.take().and_then(|(frame, key)| {
-            let image = compose_frame(
-                &self.document,
-                frame,
-                &self.colors,
-                &mut self.view,
-                &self.settings,
-            )
-            .ok()?;
-            Some((frame, key, image))
-        });
-        let onion = self
-            .onion
-            .take()
-            .map(|(plan, keys)| crate::onion::prefetch_run(&self.document, &plan, keys));
+        let compose = std::mem::take(&mut self.compose);
+        let (document, colors, view, settings) =
+            (&self.document, &self.colors, &self.view, &self.settings);
+        let onion = self.onion.take();
+        // コマの合成とオニオンを同時に作る（どちらも中で帯に分けて並べるが、1つずつでは
+        // 帯の切れ目で CPU が空く）。
+        let (composed, onion) = rayon::join(
+            || {
+                pma_core::par::map(&compose, |(frame, key)| {
+                    let image =
+                        compose_frame(document, *frame, colors, &mut view.clone(), settings)
+                            .ok()?;
+                    Some((*frame, key.clone(), image))
+                })
+                .into_iter()
+                .flatten()
+                .collect()
+            },
+            || onion.map(|(plan, keys)| crate::onion::prefetch_run(document, &plan, keys)),
+        );
         Prefetched {
             epoch: self.epoch,
             revision: self.revision,
@@ -1415,9 +1425,12 @@ impl Session {
     pub fn prefetch_plan(&mut self, frames: &[usize]) -> Option<Prefetch> {
         let doc = &self.project.as_ref()?.document;
         let shared = !self.view.show_initial_state;
-        let mut onion = crate::onion::prefetch_plan(self);
+        let onion = crate::onion::prefetch_plan(self);
+        let mut compose = Vec::new();
+        let mut missing: Vec<crate::onion::TintKey> = Vec::new();
+        let mut planned = 0;
         for &frame in frames {
-            let mut compose = None;
+            let mut needed = false;
             if !self.cache.by_frame.contains_key(&frame) {
                 let key = frame_key(doc, frame).ok()?;
                 match self.cache.by_key.get(&key).filter(|_| shared) {
@@ -1425,27 +1438,42 @@ impl Session {
                         let image = image.clone();
                         self.cache.by_frame.insert(frame, image);
                     }
-                    None => compose = Some((frame, key)),
+                    None => {
+                        if !compose.iter().any(|(_, k)| *k == key) {
+                            compose.push((frame, key));
+                        }
+                        needed = true;
+                    }
                 }
             }
-            let missing = onion
-                .as_ref()
-                .map(|plan| crate::onion::prefetch_missing(doc, frame, plan))
-                .filter(|keys| !keys.is_empty());
-            if compose.is_some() || missing.is_some() {
-                return Some(Prefetch {
-                    epoch: self.cache.epoch,
-                    revision: self.content_revision(),
-                    document: doc.clone(),
-                    colors: self.colors.display.clone(),
-                    view: self.view.clone(),
-                    settings: self.tools.settings.clone(),
-                    compose,
-                    onion: missing.and_then(|keys| Some((onion.take()?, keys))),
-                });
+            if let Some(plan) = &onion {
+                for key in crate::onion::prefetch_missing(doc, frame, plan) {
+                    if !missing.contains(&key) {
+                        missing.push(key);
+                        needed = true;
+                    }
+                }
+            }
+            planned += usize::from(needed);
+            if planned == PREFETCH_BATCH {
+                break;
             }
         }
-        None
+        if compose.is_empty() && missing.is_empty() {
+            return None;
+        }
+        Some(Prefetch {
+            epoch: self.cache.epoch,
+            revision: self.content_revision(),
+            document: doc.clone(),
+            colors: self.colors.display.clone(),
+            view: self.view.clone(),
+            settings: self.tools.settings.clone(),
+            compose,
+            onion: onion
+                .filter(|_| !missing.is_empty())
+                .map(|plan| (plan, missing)),
+        })
     }
 
     /// 先読みで作ったものを控えへ入れる（作っているあいだに絵や表示の設定が変わっていたら捨てる）。
@@ -1453,7 +1481,7 @@ impl Session {
         if done.revision != self.content_revision() {
             return;
         }
-        if let Some((frame, key, image)) = done.composed {
+        for (frame, key, image) in done.composed {
             if done.epoch == self.cache.epoch && !self.cache.by_frame.contains_key(&frame) {
                 self.cache.insert(frame, key, image);
             }
