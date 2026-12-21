@@ -409,6 +409,7 @@ fn setup_shell(app: &tauri::App, sample: bool) -> Result<(), Box<dyn std::error:
             prefs.undo_max_steps(),
             prefs.undo_max_memory_mb(),
         ));
+        s.set_cache_limits(prefs.cache_limits());
         // 【キャンバスの見え方：view.rs】隣接色分けの仮の色・市松模様・縮小表示。
         s.view.apply_prefs(&prefs);
         let _ = s.redisplay();

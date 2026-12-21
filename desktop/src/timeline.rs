@@ -2268,7 +2268,7 @@ fn playback_loop(app: tauri::AppHandle, generation: u64) {
 const IDLE_PREFETCH_FRAMES: usize = 12;
 
 /// 見え方・作品・オニオンの設定が変わってから、裏で全部のコマを作り始めるまで待つ時間。
-const WARM_DELAY: Duration = Duration::from_secs(1);
+const WARM_DELAY: Duration = Duration::from_millis(500);
 
 pub fn start_prefetch(app: tauri::AppHandle) {
     std::thread::spawn(move || prefetch_loop(app));
@@ -2327,7 +2327,7 @@ fn prefetch_loop(app: tauri::AppHandle) {
             (None, Some(warm)) => {
                 let done = warm.run();
                 state.lock().unwrap().warm_store(done);
-                std::thread::sleep(Duration::from_millis(5));
+                std::thread::sleep(Duration::from_millis(1));
             }
             (None, None) => {
                 std::thread::sleep(Duration::from_millis(if playing { 20 } else { 100 }))

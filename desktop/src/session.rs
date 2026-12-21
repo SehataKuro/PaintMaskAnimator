@@ -155,6 +155,41 @@ struct FrameCache {
     epoch: u64,
     /// オニオンを重ねた後の表示を縮めた控え。
     packed: PackedFrames,
+    /// 控えの上限（環境設定。全部捨てても残す）。
+    limits: CacheLimits,
+}
+
+/// 表示の控えの設定（環境設定の「パフォーマンス」）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CacheLimits {
+    /// 合成した表示の控えの上限（バイト）。
+    pub compose_bytes: usize,
+    /// 縮めた表示の控えの上限（バイト）。
+    pub packed_bytes: usize,
+    /// 止まっているあいだに、全部のコマの表示を裏で作って縮めて控えるか。
+    pub warm: bool,
+}
+
+impl Default for CacheLimits {
+    fn default() -> Self {
+        Self {
+            compose_bytes: CACHE_BYTES,
+            packed_bytes: PACKED_BYTES,
+            warm: true,
+        }
+    }
+}
+
+impl CacheLimits {
+    /// 環境設定の MB から。
+    pub fn from_mb(compose_mb: i64, packed_mb: i64, warm: bool) -> Self {
+        let bytes = |mb: i64| (mb.max(0) as usize) << 20;
+        Self {
+            compose_bytes: bytes(compose_mb),
+            packed_bytes: bytes(packed_mb),
+            warm,
+        }
+    }
 }
 
 /// 縮めた表示の鍵。見え方を変えた（控えを捨てた）・作品を変えた・そのコマの絵が変わった・
@@ -188,8 +223,8 @@ struct PackedFrame {
     bands: Vec<Vec<u8>>,
 }
 
-/// 縮めた表示の控えの上限。
-const PACKED_BYTES: usize = 256 << 20;
+/// 縮めた表示の控えの上限の既定（環境設定で変えられる）。
+pub const PACKED_BYTES: usize = 256 << 20;
 
 impl PackedFrame {
     /// 表示を横の帯ごとに同時に縮める。
@@ -222,21 +257,27 @@ impl PackedFrame {
 impl PackedFrames {
     /// コマ `frame` の表示を縮めて入れる（同じコマの古いものは置き換え、入りきらなければ
     /// 古いものから捨てる）。
-    fn insert(&mut self, frame: usize, key: PackedKey, image: &RgbaImage) {
+    fn insert(&mut self, frame: usize, key: PackedKey, image: &RgbaImage, limit: usize) {
         if let Some(packed) = PackedFrame::pack(key, image) {
-            self.insert_packed(frame, packed, true);
+            self.insert_packed(frame, packed, true, limit);
         }
     }
 
     /// 縮めたコマを入れる。`evict` が false なら、入りきらないときは入れずに false を返す
     /// （裏で作るコマのために、再生で見たコマを押し出さない）。
-    fn insert_packed(&mut self, frame: usize, packed: PackedFrame, evict: bool) -> bool {
+    fn insert_packed(
+        &mut self,
+        frame: usize,
+        packed: PackedFrame,
+        evict: bool,
+        limit: usize,
+    ) -> bool {
         let size = packed.size();
         self.remove(frame);
-        if !evict && self.bytes + size > PACKED_BYTES {
+        if size > limit || (!evict && self.bytes + size > limit) {
             return false;
         }
-        while self.bytes + size > PACKED_BYTES {
+        while self.bytes + size > limit {
             let Some(old) = self.order.pop_front() else {
                 break;
             };
@@ -276,19 +317,20 @@ impl PackedFrames {
     }
 }
 
-/// 控えの上限（1920×1080 で 64 枚ほど）。超えたら古いものから捨てる。
-const CACHE_BYTES: usize = 512 * 1024 * 1024;
+/// 控えの上限の既定（1920×1080 で 64 枚ほど。環境設定で変えられる）。超えたら古いものから捨てる。
+pub const CACHE_BYTES: usize = 512 * 1024 * 1024;
 
 impl FrameCache {
     fn clear(&mut self) {
         *self = Self {
             epoch: self.epoch + 1,
+            limits: self.limits,
             ..Self::default()
         };
     }
 
     fn insert(&mut self, frame: usize, key: Vec<Option<u64>>, image: RgbaImage) {
-        self.insert_within(frame, key, image, CACHE_BYTES);
+        self.insert_within(frame, key, image, self.limits.compose_bytes);
     }
 
     fn insert_within(
@@ -725,6 +767,15 @@ impl Session {
         (self.structure_revision, self.pixels_revision)
     }
 
+    /// 表示の控えの設定を変える（環境設定）。上限を下げたときは、控えを全部捨てる。
+    pub fn set_cache_limits(&mut self, limits: CacheLimits) {
+        let old = self.cache.limits;
+        self.cache.limits = limits;
+        if limits.compose_bytes < old.compose_bytes || limits.packed_bytes < old.packed_bytes {
+            self.cache.clear();
+        }
+    }
+
     /// 履歴の上限を変える（今の作品にも、これから開く作品にも使う）。
     pub fn set_history_limits(&mut self, limits: pma_core::document::history::HistoryLimits) {
         self.history_limits = limits;
@@ -851,7 +902,8 @@ impl Session {
         }
         self.compose_current()?;
         if let Some(key) = packed {
-            self.cache.packed.insert(frame, key, &self.display);
+            let limit = self.cache.limits.packed_bytes;
+            self.cache.packed.insert(frame, key, &self.display, limit);
         }
         Ok(())
     }
@@ -1633,7 +1685,9 @@ impl Session {
     /// 控えの上限に近ければ None（裏で作るコマのために、見たコマを押し出さない）。
     pub fn warm_plan(&self, frames: &[usize]) -> Option<Warm> {
         let doc = &self.project.as_ref()?.document;
-        if self.cache.packed.bytes > PACKED_BYTES / 4 * 3 {
+        if !self.cache.limits.warm
+            || self.cache.packed.bytes > self.cache.limits.packed_bytes / 4 * 3
+        {
             return None;
         }
         let frame = frames.iter().copied().find(|&f| !self.packed_ready(f))?;
@@ -1666,7 +1720,10 @@ impl Session {
         if let Some(onion) = done.onion {
             crate::onion::prefetch_store(self, onion);
         }
-        self.cache.packed.insert_packed(done.frame, packed, false);
+        let limit = self.cache.limits.packed_bytes;
+        self.cache
+            .packed
+            .insert_packed(done.frame, packed, false, limit);
     }
 
     /// 先読みをするか：作品を開いていて、線を描いていないとき。
@@ -1692,7 +1749,7 @@ impl Session {
             return 0;
         };
         let bytes = (w * h * 4).max(1);
-        let mut frames = CACHE_BYTES / bytes / 2;
+        let mut frames = self.cache.limits.compose_bytes / bytes / 2;
         if self.timeline.onion {
             frames = frames.min(crate::onion::lookahead((w, h)));
         }
@@ -2107,7 +2164,7 @@ mod frame_cache_tests {
             onion: None,
         };
         let mut packed = PackedFrames::default();
-        packed.insert(4, key.clone(), &image);
+        packed.insert(4, key.clone(), &image, PACKED_BYTES);
         assert_eq!(packed.get(4, &key).unwrap().rgba(), image.rgba());
         // 鍵が違えば使わない。
         let other = PackedKey {
@@ -2117,7 +2174,7 @@ mod frame_cache_tests {
         assert!(packed.get(4, &other).is_none());
         assert!(packed.get(5, &key).is_none());
         // 同じコマを入れ直すと置き換わり、大きさの数え方も合う。
-        packed.insert(4, other.clone(), &image);
+        packed.insert(4, other.clone(), &image, PACKED_BYTES);
         assert!(packed.get(4, &key).is_none());
         assert_eq!(packed.frames.len(), 1);
         assert_eq!(

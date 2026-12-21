@@ -57,6 +57,12 @@ pub const TIMESHEET_PAPER_PRESETS: &str = "timesheet_paper_presets";
 /// 使用色の置換プレビューの入り切り（Qt の UsedColorPanel.REPLACEMENT_PREVIEW_KEY。#183）。
 pub const REPLACEMENT_PREVIEW: &str = "used_color_replacement_preview";
 pub const MIGRATED_FROM: &str = "migrated_from_qt";
+/// Tauri の版で足した設定：合成した表示の控えの上限（MB）。
+pub const DISPLAY_CACHE_MB: &str = "display_cache_mb";
+/// Tauri の版で足した設定：縮めた表示の控えの上限（MB）。
+pub const PACKED_CACHE_MB: &str = "packed_display_cache_mb";
+/// Tauri の版で足した設定：止まっているあいだに全部のコマの表示を裏で作る。
+pub const PREPARE_FRAMES: &str = "prepare_frames_when_idle";
 
 // ---- 既定値と範囲（preferences.py・constants.py） ----
 pub const DEFAULT_AUTOSAVE_INTERVAL: i64 = 3;
@@ -67,6 +73,11 @@ pub const UNDO_STEPS_RANGE: (i64, i64) = (5, 500);
 /// constants.MAX_UNDO_BYTES（768 MB）。
 pub const DEFAULT_UNDO_MEMORY_MB: i64 = 768;
 pub const UNDO_MEMORY_RANGE: (i64, i64) = (128, 16384);
+/// session.rs の CACHE_BYTES・PACKED_BYTES。
+pub const DEFAULT_DISPLAY_CACHE_MB: i64 = 512;
+pub const DISPLAY_CACHE_RANGE: (i64, i64) = (128, 16384);
+pub const DEFAULT_PACKED_CACHE_MB: i64 = 256;
+pub const PACKED_CACHE_RANGE: (i64, i64) = (32, 8192);
 /// constants.CANVAS_WIDTH・CANVAS_HEIGHT の既定。
 pub const DEFAULT_CANVAS_SIZE: (i64, i64) = (1280, 720);
 /// constants.MAX_IMAGE_DIMENSION。
@@ -212,6 +223,19 @@ impl Prefs {
 
     pub fn undo_max_memory_mb(&self) -> i64 {
         self.clamped(UNDO_MEMORY, DEFAULT_UNDO_MEMORY_MB, UNDO_MEMORY_RANGE)
+    }
+
+    /// 表示の控えの設定（session.rs の CacheLimits）。
+    pub fn cache_limits(&self) -> crate::session::CacheLimits {
+        crate::session::CacheLimits::from_mb(
+            self.clamped(
+                DISPLAY_CACHE_MB,
+                DEFAULT_DISPLAY_CACHE_MB,
+                DISPLAY_CACHE_RANGE,
+            ),
+            self.clamped(PACKED_CACHE_MB, DEFAULT_PACKED_CACHE_MB, PACKED_CACHE_RANGE),
+            self.flag(PREPARE_FRAMES, true),
+        )
     }
 
     /// preferences.new_canvas_size。
@@ -378,6 +402,17 @@ impl Prefs {
             display_smooth: self.flag(DISPLAY_SMOOTH, false),
             undo_max_steps: self.undo_max_steps(),
             undo_max_memory_mb: self.undo_max_memory_mb(),
+            display_cache_mb: self.clamped(
+                DISPLAY_CACHE_MB,
+                DEFAULT_DISPLAY_CACHE_MB,
+                DISPLAY_CACHE_RANGE,
+            ),
+            packed_display_cache_mb: self.clamped(
+                PACKED_CACHE_MB,
+                DEFAULT_PACKED_CACHE_MB,
+                PACKED_CACHE_RANGE,
+            ),
+            prepare_frames_when_idle: self.flag(PREPARE_FRAMES, true),
             layout_papers: self
                 .data
                 .get(LAYOUT_PAPERS)
@@ -441,8 +476,10 @@ impl Prefs {
             | TOOL_HOLD_ENABLED
             | BACKGROUND_CHECKER_ENABLED
             | DISPLAY_SMOOTH
+            | PREPARE_FRAMES
             | EXPORT_SRGB_PROFILE => Value::Bool(value.as_bool().ok_or_else(bad)?),
-            AUTOSAVE_INTERVAL | UNDO_STEPS | UNDO_MEMORY | TOOL_HOLD_MS => {
+            AUTOSAVE_INTERVAL | UNDO_STEPS | UNDO_MEMORY | TOOL_HOLD_MS | DISPLAY_CACHE_MB
+            | PACKED_CACHE_MB => {
                 json!(python_int(&value).ok_or_else(bad)?)
             }
             NEW_CANVAS_SIZE => {
@@ -543,6 +580,9 @@ pub struct Resolved {
     pub display_smooth: bool,
     pub undo_max_steps: i64,
     pub undo_max_memory_mb: i64,
+    pub display_cache_mb: i64,
+    pub packed_display_cache_mb: i64,
+    pub prepare_frames_when_idle: bool,
     pub layout_papers: Vec<Value>,
     pub layout_paper_last: Value,
     pub pressure_presets: Value,
@@ -652,6 +692,13 @@ mod tests {
         assert_eq!(r.autosave_interval_minutes, 3);
         assert_eq!(r.undo_max_steps, 30);
         assert_eq!(r.undo_max_memory_mb, 768);
+        assert_eq!(r.display_cache_mb, 512);
+        assert_eq!(r.packed_display_cache_mb, 256);
+        assert!(r.prepare_frames_when_idle);
+        assert_eq!(
+            Prefs::in_memory(json!({})).cache_limits(),
+            crate::session::CacheLimits::default()
+        );
         assert_eq!(r.new_canvas_size, (1280, 720));
         assert!(r.check_updates_automatically);
         assert!(!r.tool_hold_switch_enabled);

@@ -641,6 +641,11 @@ export async function preferencesDialog(ctx, section = "general") {
       [tr("取り消せる回数"), spin(prefs.undo_max_steps, [5, 500], 1, tr(" 回"), (v) => set("undo_max_steps", v))],
       [tr("取り消し履歴のメモリ"), spin(prefs.undo_max_memory_mb, [128, 16384], 128, " MB", (v) => set("undo_max_memory_mb", v))],
       hint(tr("どちらかの上限に達すると、古い履歴から消えます。大きなキャンバスでは、回数より先にメモリの上限に達します。減らしたときは、次に操作したときに古い履歴が消えます。")),
+      [tr("表示の控え"), spin(prefs.display_cache_mb, [128, 16384], 128, " MB", (v) => set("display_cache_mb", v))],
+      hint(tr("合成したコマをそのまま控えるメモリです。増やすと、大きなキャンバスでも先読みできるコマが増えます。1 コマは 幅×高さ×4 バイト（2320×3303 で約 29 MB）です。")),
+      [tr("縮めた表示の控え"), spin(prefs.packed_display_cache_mb, [32, 8192], 32, " MB", (v) => set("packed_display_cache_mb", v))],
+      [tr("全部のコマを用意"), check(tr("止まっているあいだに、全部のコマの表示を裏で作っておく"), prefs.prepare_frames_when_idle, (v) => set("prepare_frames_when_idle", v))],
+      hint(tr("表示したコマ（オニオンスキンを重ねた後）を縮めて控え、ループ再生では作り直さずに出します。1 コマは数百 KB ほどです。裏で用意しておくと、止めて数秒たてば 1 周目から速く再生できます。描いているあいだと再生中は作りません。上限を減らしたときは、控えを全部捨てて作り直します。表示される絵は変わりません。")),
     );
   }
 
