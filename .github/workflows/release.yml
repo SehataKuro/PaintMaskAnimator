@@ -224,6 +224,7 @@ jobs:
             tr -d '\r' | sort -u | grep -vx 'pman-clip-vector' | while read -r name; do
               echo "::add-mask::$name"
             done
+          python scripts/rename_clip_vector.py rename "$dest" --save-name "$RUNNER_TEMP/clip-vector-name"
           echo "PMAN_CLIP_VECTOR=$(cygpath -m "$dest/pman-clip-vector")" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
@@ -262,11 +263,21 @@ jobs:
         run: |
           if [ -n "${PMAN_CLIP_VECTOR:-}" ]; then
             python ../scripts/generate_third_party_licenses.py --clip-vector "$PMAN_CLIP_VECTOR"
+            # As packaging/macos/build_tauri_app.sh: no function names or build paths.
+            export CARGO_PROFILE_RELEASE_STRIP=symbols
+            export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$(dirname "$PMAN_CLIP_VECTOR")=clip-vector"
             npx --yes "@tauri-apps/cli@$TAURI_CLI_VERSION" build --no-bundle -- \
               --config "patch.crates-io.pman-clip-vector.path=\"$PMAN_CLIP_VECTOR\""
           else
             npx --yes "@tauri-apps/cli@$TAURI_CLI_VERSION" build --no-bundle -- --locked
           fi
+
+      - name: Check that the cel drawing's package name is not in the app
+        if: env.HAS_CLIP_VECTOR == 'true'
+        shell: bash
+        run: |
+          python scripts/rename_clip_vector.py check --name-file "$RUNNER_TEMP/clip-vector-name" \
+            desktop/target/release/PaintMaskAnimator.exe desktop/THIRD_PARTY_LICENSES.md
 
       # Explorer's .pman thumbnails, the same DLL 0.8.0 installs.
       - name: Build thumbnail handler (Rust)
@@ -345,6 +356,7 @@ jobs:
             tr -d '\r' | sort -u | grep -vx 'pman-clip-vector' | while read -r name; do
               echo "::add-mask::$name"
             done
+          python3 scripts/rename_clip_vector.py rename "$dest" --save-name "$RUNNER_TEMP/clip-vector-name"
           echo "PMAN_CLIP_VECTOR=$dest/pman-clip-vector" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
@@ -372,6 +384,12 @@ jobs:
         run: |
           pip install dmgbuild
           packaging/macos/build_tauri_app.sh
+
+      - name: Check that the cel drawing's package name is not in the app
+        if: env.HAS_CLIP_VECTOR == 'true'
+        run: |
+          python3 scripts/rename_clip_vector.py check --name-file "$RUNNER_TEMP/clip-vector-name" \
+            desktop/target/release/bundle/macos/PaintMaskAnimator.app
 
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
