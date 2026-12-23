@@ -219,6 +219,11 @@ jobs:
         run: |
           dest="$RUNNER_TEMP/clip-vector"
           mv _clip_vector "$dest"
+          # The logs are public: hide the package names cargo prints.
+          find "$dest" -name Cargo.toml -exec sed -n 's/^name *= *"\([^"]*\)".*/\1/p' {} + |
+            tr -d '\r' | sort -u | grep -vx 'pman-clip-vector' | while read -r name; do
+              echo "::add-mask::$name"
+            done
           echo "PMAN_CLIP_VECTOR=$(cygpath -m "$dest/pman-clip-vector")" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
@@ -335,6 +340,11 @@ jobs:
         run: |
           dest="$RUNNER_TEMP/clip-vector"
           mv _clip_vector "$dest"
+          # The logs are public: hide the package names cargo prints.
+          find "$dest" -name Cargo.toml -exec sed -n 's/^name *= *"\([^"]*\)".*/\1/p' {} + |
+            tr -d '\r' | sort -u | grep -vx 'pman-clip-vector' | while read -r name; do
+              echo "::add-mask::$name"
+            done
           echo "PMAN_CLIP_VECTOR=$dest/pman-clip-vector" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
