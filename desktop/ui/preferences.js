@@ -97,26 +97,25 @@ export async function preferencesDialog(ctx, section = "general") {
       hint(tr("言語は次回の起動から切り替わります。")),
       [tr("時間の表示"), select([["frames", tr("1コマ目")], ["seconds_frames", "0+1"]], prefs.time_display_mode, (v) => set("time_display_mode", v))],
       [tr("背景色選択時の描画ツール"), select([["brush", tr("ブラシ")], ["bucket", tr("バケツ")]], prefs.background_color_tool, (v) => set("background_color_tool", v))],
-      hint(tr("描画ツール以外で背景色のショートカット（E）を押したときに使います。")),
-      [tr("初期状態"), check(tr("カットフォルダー・連番画像の読み込みは常に色塗り前の初期状態として保存する"), prefs.keep_initial_state_on_cut_folder, (v) => set("keep_initial_state_on_cut_folder", v))],
-      hint(tr("初期状態として保存すると自動色塗りの精度が上がります。外すと、読み込みのたびに保存するか尋ねます。")),
+      hint(tr("描画ツール以外で背景色（E）を選んだときに切り替わるツールです。")),
+      [tr("初期状態"), check(tr("カットフォルダー・連番画像を読み込むとき、常に初期状態として保存する"), prefs.keep_initial_state_on_cut_folder, (v) => set("keep_initial_state_on_cut_folder", v))],
+      hint(tr("色塗り前の画像を初期状態として保存し、自動色塗りの精度を上げます。オフの場合は読み込み時に確認します。")),
       [tr("書き出しの色"), check(tr("書き出す画像に sRGB のカラープロファイルを埋め込む"), prefs.export_embed_srgb_profile, (v) => set("export_embed_srgb_profile", v))],
-      hint(tr("一般的な商業アニメの制作では、セルにカラープロファイルを入れないのが普通です。入れると、受け取った側のソフトの設定によっては色の値が変わることがあります。必要なときだけオンにしてください。")),
-      hint(tr("オンにすると、PNG と PSD の書き出しに sRGB の印が付きます。画素の値は変わりません。TGA はカラープロファイルを入れられないので、印は付きません。")),
+      hint(tr("PNG・PSD が対象です（TGA は非対応）。画素値は変わりませんが、読み込み側のカラーマネジメントによって色が変わる場合があります。商業アニメの制作では通常オフにします。")),
       [tr("自動保存"), check(tr("自動保存する"), prefs.autosave_enabled, async (v) => {
         await set("autosave_enabled", v);
         enable(interval, v);
       })],
       ["", interval],
-      hint(tr("アプリが異常終了したとき、次の起動で自動保存から作業を復元できます。")),
+      hint(tr("異常終了した場合、次回起動時に自動保存から復元できます。")),
       [tr("更新"), check(tr("起動したら新しいバージョンを確かめる"), prefs.check_updates_automatically, (v) => set("check_updates_automatically", v))],
-      hint(tr("新しいバージョンがあると、メニューバーの右端（macOS では画面上部のメニューの最後）でお知らせします。ヘルプ › 更新を確認… はいつでも使えます。")),
+      hint(tr("新しいバージョンがあるとメニューバーに表示します。ヘルプ › 更新を確認… から手動でも確認できます。")),
       [tr("ツールの一時切り替え"), check(tr("ツールのキーを長押ししたら、離したときに元のツールへ戻す"), prefs.tool_hold_switch_enabled, async (v) => {
         await set("tool_hold_switch_enabled", v);
         enable(holdMs, v);
       })],
       ["", holdMs],
-      hint(tr("ツールのキー（P・G など）を押すとすぐ切り替わり、この長さ以上押してから離すと元のツールへ戻ります。0 ms にすると押している間だけ切り替わり、離せば必ず元のツールに戻ります（完全な一時切り替え）。短く押して切り替えたままにしたいときは 300〜500 ms ほどにします。")),
+      hint(tr("指定した時間以上押して離すと、元のツールに戻ります。それより短い場合は切り替わったままです。0 ms では、離すと必ず元のツールに戻ります。")),
     );
   }
 
@@ -164,7 +163,7 @@ export async function preferencesDialog(ctx, section = "general") {
       [tr("アクセントカラー"), accent],
       [tr("背景の表示"), check(tr("指定した背景色を市松模様で表示する"), prefs.background_checker_enabled, (v) => set("background_checker_enabled", v))],
       [tr("市松模様にする背景色"), el("div", {}, colorButton)],
-      hint(tr("背景の表示色が指定色と一致するときに適用します。画像や書き出しには影響しません。")),
+      hint(tr("背景の表示色が指定色と一致するとき、市松模様で表示します。書き出しには影響しません。")),
     );
   }
 
@@ -218,9 +217,9 @@ export async function preferencesDialog(ctx, section = "general") {
     return form(
       [tr("幅"), spin(w, [64, 16384], 1, " px", (v) => { size.w = v; save(); })],
       [tr("高さ"), spin(h, [64, 16384], 1, " px", (v) => { size.h = v; save(); })],
-      hint(tr("起動したときと、ファイル › 新規作成… で使う大きさです。")),
+      hint(tr("起動時と新規作成時の既定サイズです。")),
       [tr("レイアウト用紙"), paperBox],
-      hint(tr("ファイル › 新規作成… で選ぶと、一番下の下書きレイヤーとして入り、キャンバスサイズを用紙に合わせられます。画像は環境設定の中にコピーして保管します。")),
+      hint(tr("新規作成で選ぶと、最下層に下書きレイヤーとして配置します。キャンバスサイズを用紙に合わせることもできます。画像は設定フォルダーにコピーされます。")),
     );
   }
 
@@ -265,7 +264,7 @@ export async function preferencesDialog(ctx, section = "general") {
     function drawEditor(settings) {
       const s = normalize(settings);
       const enabled = check(tr("筆圧をブラシサイズに反映"), s.enabled, (v) => { s.enabled = v; update(s); });
-      enabled.title = tr("筆圧はブラシサイズだけに反映されます。描画不透明度・色・アルファ値には一切影響しません。");
+      enabled.title = tr("筆圧はブラシサイズにのみ反映されます。不透明度・色には影響しません。");
       const slider = (value, min, max, onchange) => {
         const out = el("span", { style: { minWidth: "40px" } }, `${value}%`);
         const input = el("input", { type: "range", min: String(min), max: String(max), value: String(value), style: { flex: "1" } });
@@ -327,7 +326,7 @@ export async function preferencesDialog(ctx, section = "general") {
     return el("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } },
       el("div", {}, tr("使うプリセット")),
       el("div", { class: "sh-row", style: { flexWrap: "nowrap" } }, choose, add, rename, removeButton),
-      el("div", { class: "sh-hint", style: { gridColumn: "auto" } }, tr("ブラシが「全体の設定を使う」のとき、ここで選んだプリセットで描きます。ブラシだけの設定は、ツールプロパティの 筆圧… で切り替えます。")),
+      el("div", { class: "sh-hint", style: { gridColumn: "auto" } }, tr("筆圧が「全体の設定を使う」のブラシに適用します。ブラシ個別の設定は、ツールプロパティの 筆圧… で変更できます。")),
       editor,
     );
   }
@@ -359,7 +358,9 @@ export async function preferencesDialog(ctx, section = "general") {
     return form(
       [tr("隣接色分けの色"), grid],
       ["", el("div", {}, reset)],
-      hint(tr("キャンバスの下の「隣接色分け」で、隣り合う部分を塗り分ける仮の色です。大きい部分から順に、隣でまだ使っていない色を 1 番から選ぶので、前の番号の色ほど多く使われます。見分けやすいよう、互いに離れた色にしてください。主線（黒）と背景（白）に近い色は避けると見やすくなります。")),
+      hint(tr("隣接色分けの表示に使う色です。面積の大きい領域から順に、隣接領域と重ならない色を 1 番から割り当てます。主線（黒）・背景（白）に近い色は避けてください。")),
+      [tr("スムージングの方式"), select([["olm", tr("OLM Smoother 風")], ["fxaa", "FXAA"], ["lanczos", "Lanczos"], ["bicubic", tr("バイキュービック")], ["bilinear", tr("バイリニア")]], prefs.display_smooth_method, (v) => set("display_smooth_method", v))],
+      hint(tr("OLM Smoother 風と FXAA は、色の境界のジャギーをアンチエイリアス処理します（表示のみ。書き出しには影響しません）。ほかは拡大・縮小時の補間だけを行います。")),
     );
   }
 
@@ -466,7 +467,7 @@ export async function preferencesDialog(ctx, section = "general") {
     reload();
     return el("div", { style: { display: "flex", flexDirection: "column", gap: "10px", height: "100%" } },
       el("div", { style: { display: "flex", gap: "8px", flex: "1", minHeight: "200px" } }, list, el("div", { class: "sh-side-buttons" }, ...Object.values(buttons))),
-      el("div", { class: "sh-hint", style: { gridColumn: "auto" } }, tr("ワークスペース メニューに、この順で並びます。ドラッグでも並べ替えられます。新しいワークスペースは ワークスペース › 現在の配置を保存… で作ります。")),
+      el("div", { class: "sh-hint", style: { gridColumn: "auto" } }, tr("ワークスペース メニューの表示順です。ドラッグでも並べ替えられます。追加は ワークスペース › 現在の配置を保存… から行います。")),
     );
   }
 
@@ -606,9 +607,9 @@ export async function preferencesDialog(ctx, section = "general") {
     const named = (text, node) => el("span", { class: "sh-row", style: { gap: "4px" } }, el("span", {}, text), node);
     const H = ["話数", "TITLE", "SCENE", "CUT", "SECOND", "NAME", "シート"];
     return form(
-      hint(tr("紙のタイムシートのパネルの見た目です。変えるとすぐ描き直します。書き出す PNG・PDF もこの紙になります。")),
+      hint(tr("タイムシートパネルの表示と、PNG・PDF の書き出しに適用します。")),
       [tr("各社の紙"), el("div", { style: { display: "flex", flexDirection: "column", gap: "6px" } }, list, row(use, saveAs, remove), row(load, share, reset))],
-      hint(tr("会社や作品ごとの紙を名前を付けて残せます。ファイルへ書き出すと、ほかの人の PC で読み込めます。")),
+      hint(tr("会社・作品ごとに設定を保存できます。ファイルに書き出すと、ほかの PC でも読み込めます。")),
       [tr("紙の色"), color("paper")],
       [tr("罫線・印刷の色"), color("ink")],
       [tr("書き込みの色"), color("pen")],
@@ -624,10 +625,10 @@ export async function preferencesDialog(ctx, section = "general") {
       [tr("セリフの幅"), number("speech_col", [0, 200], tr(" px（0 で無し）"))],
       [tr("カメラの幅"), number("camera_col", [0, 200], tr(" px（0 で無し）"))],
       [tr("3 秒の段の幅"), number("block_width", [400, 900], " px")],
-      hint(tr("大きさは紙を 150 dpi で描いたときの画素です。既定は A4 になります。列が足りないときは、レイヤーの数まで広げます。コマ番号・秒・セリフ・カメラが段の半分を超えると、カメラ・セリフの順に狭めます。")),
+      hint(tr("単位は 150 dpi 換算の px です（既定は A4）。レイヤー数が列数を超える場合は列を追加します。コマ番号・秒・セリフ・カメラの合計が段の半分を超える場合は、カメラ、セリフの順に縮めます。")),
       [tr("欄の名前"), row(named("ACTION", labelInput("action")), named(tr("セリフ"), labelInput("speech")), named("CELL", labelInput("cell")), named("CAMERA", labelInput("camera")))],
       [tr("上の欄の名前"), row(...H.map((name, i) => named(tr(name), headerLabel(i))))],
-      hint(tr("空にすると、その名前は書きません。")),
+      hint(tr("空欄の場合は表示しません。")),
     );
   }
 
@@ -635,17 +636,14 @@ export async function preferencesDialog(ctx, section = "general") {
   function performance() {
     return form(
       [tr("縮小表示"), select([["nearest", tr("速さ優先（間引き）")], ["keep_lines", tr("線を残す")]], prefs.display_shrink_mode, (v) => set("display_shrink_mode", v))],
-      hint(tr("キャンバス全体が見えるところまで縮めると、1画素の線は拾われたり落ちたりして荒れます。「線を残す」は細い線を消さずに縮めますが、大きなキャンバスでは表示の更新が少し重くなります。元の絵は変わりません。")),
-      [tr("スムージング表示"), check(tr("キャンバスを補間してなめらかに表示する"), prefs.display_smooth, (v) => set("display_smooth", v))],
-      hint(tr("拡大・縮小したキャンバスを補間して表示します。画素の境目はぼけて見えます。キャンバスの下のバーや編集メニューからも切り替えられます。元の絵は変わりません。")),
+      hint(tr("間引きは高速ですが、1px の線が途切れることがあります。「線を残す」は細線を保持しますが、大きいキャンバスでは表示の更新が遅くなります。")),
       [tr("取り消せる回数"), spin(prefs.undo_max_steps, [5, 500], 1, tr(" 回"), (v) => set("undo_max_steps", v))],
       [tr("取り消し履歴のメモリ"), spin(prefs.undo_max_memory_mb, [128, 16384], 128, " MB", (v) => set("undo_max_memory_mb", v))],
-      hint(tr("どちらかの上限に達すると、古い履歴から消えます。大きなキャンバスでは、回数より先にメモリの上限に達します。減らしたときは、次に操作したときに古い履歴が消えます。")),
-      [tr("表示の控え"), spin(prefs.display_cache_mb, [128, 16384], 128, " MB", (v) => set("display_cache_mb", v))],
-      hint(tr("合成したコマをそのまま控えるメモリです。増やすと、大きなキャンバスでも先読みできるコマが増えます。1 コマは 幅×高さ×4 バイト（2320×3303 で約 29 MB）です。")),
-      [tr("縮めた表示の控え"), spin(prefs.packed_display_cache_mb, [32, 8192], 32, " MB", (v) => set("packed_display_cache_mb", v))],
-      [tr("全部のコマを用意"), check(tr("止まっているあいだに、全部のコマの表示を裏で作っておく"), prefs.prepare_frames_when_idle, (v) => set("prepare_frames_when_idle", v))],
-      hint(tr("表示したコマ（オニオンスキンを重ねた後）を縮めて控え、ループ再生では作り直さずに出します。1 コマは数百 KB ほどです。裏で用意しておくと、止めて数秒たてば 1 周目から速く再生できます。描いているあいだと再生中は作りません。上限を減らしたときは、控えを全部捨てて作り直します。表示される絵は変わりません。")),
+      hint(tr("どちらかの上限を超えると、古い履歴から削除します。大きいキャンバスでは、メモリの上限に先に達します。")),
+      [tr("再生キャッシュ"), select([["low", tr("小（384 MB）")], ["normal", tr("標準（768 MB）")], ["high", tr("大（3 GB）")]], prefs.playback_memory, (v) => set("playback_memory", v))],
+      hint(tr("合成済みのコマを保持するメモリの上限です。大きいキャンバスや長いカットでコマ落ちする場合は、大きくしてください。")),
+      [tr("事前キャッシュ"), check(tr("停止中に全コマをキャッシュする"), prefs.prepare_frames_when_idle, (v) => set("prepare_frames_when_idle", v))],
+      hint(tr("オニオンスキン込みの表示をバックグラウンドで合成し、1 周目のコマ落ちを防ぎます。")),
     );
   }
 

@@ -266,10 +266,7 @@ pub fn prefs_set(
         sh.prefs.set_checked(&key, value)?;
         sh.prefs.resolved()
     };
-    if matches!(
-        key.as_str(),
-        prefs::DISPLAY_CACHE_MB | prefs::PACKED_CACHE_MB | prefs::PREPARE_FRAMES
-    ) {
+    if matches!(key.as_str(), prefs::PLAYBACK_MEMORY | prefs::PREPARE_FRAMES) {
         let limits = shell.lock().unwrap().prefs.cache_limits();
         s.set_cache_limits(limits);
     }
