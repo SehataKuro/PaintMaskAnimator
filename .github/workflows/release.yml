@@ -172,6 +172,16 @@ jobs:
   # Inno Setup (packaging/installer.iss with /DTauriApp) so the AppId, install
   # folder and .pman registration match 0.8.0 and it updates it in place.
   # Unsigned, like 0.8.0.
+  #
+  # Both Tauri jobs build the released app with the real .clip cel drawing
+  # (pman-clip-vector, not published) in place of the stub in
+  # crates/pman-clip-vector; see docs/clip-import.md. Its repository and a
+  # read-only deploy key come from two secrets, so neither is written here:
+  #   CLIP_VECTOR_REPOSITORY  owner/name of the repository
+  #   CLIP_VECTOR_DEPLOY_KEY  the deploy key's private key
+  # A tag build fails without them (a release must not quietly lose the
+  # drawing); a build by hand without a tag builds with the stub. Forks and
+  # pull requests never get the secrets.
   tauri-windows:
     needs: plan
     if: needs.plan.outputs.app == 'tauri'
@@ -180,8 +190,42 @@ jobs:
       VERSION: ${{ needs.plan.outputs.version }}
       # Keep in step with packaging/macos/build_tauri_app.sh.
       TAURI_CLI_VERSION: "2.12.6"
+      HAS_CLIP_VECTOR: ${{ secrets.CLIP_VECTOR_DEPLOY_KEY != '' && secrets.CLIP_VECTOR_REPOSITORY != '' }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Require the cel drawing for a release
+        if: startsWith(github.ref, 'refs/tags/') && env.HAS_CLIP_VECTOR != 'true'
+        shell: bash
+        run: |
+          echo "::error::CLIP_VECTOR_REPOSITORY / CLIP_VECTOR_DEPLOY_KEY are not set"
+          exit 1
+
+      # Checked out inside the workspace (actions/checkout needs that), then
+      # moved out of it: inside the repository the licence notice would take
+      # it for our own code and leave its dependencies out.
+      - name: Check out the cel drawing
+        if: env.HAS_CLIP_VECTOR == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.CLIP_VECTOR_REPOSITORY }}
+          ssh-key: ${{ secrets.CLIP_VECTOR_DEPLOY_KEY }}
+          path: _clip_vector
+          persist-credentials: false
+
+      - name: Move the cel drawing out of the workspace
+        if: env.HAS_CLIP_VECTOR == 'true'
+        shell: bash
+        run: |
+          dest="$RUNNER_TEMP/clip-vector"
+          mv _clip_vector "$dest"
+          # The logs are public: hide the package names cargo prints.
+          find "$dest" -name Cargo.toml -exec sed -n 's/^name *= *"\([^"]*\)".*/\1/p' {} + |
+            tr -d '\r' | sort -u | grep -vx 'pman-clip-vector' | while read -r name; do
+              echo "::add-mask::$name"
+            done
+          python scripts/rename_clip_vector.py rename "$dest" --save-name "$RUNNER_TEMP/clip-vector-name"
+          echo "PMAN_CLIP_VECTOR=$(cygpath -m "$dest/pman-clip-vector")" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
         with:
@@ -194,10 +238,13 @@ jobs:
 
       - uses: ./.github/actions/rust-toolchain
 
+      # Restore only: the build below compiles the unpublished cel drawing, and
+      # nothing of it may be kept in a cache.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop
           shared-key: app-windows-latest
+          save-if: false
 
       - name: Run tests
         working-directory: desktop
@@ -207,10 +254,30 @@ jobs:
       - name: Check third-party licence notice
         run: python scripts/generate_third_party_licenses.py --check
 
+      # With the cel drawing, the notice is remade for its dependencies (this
+      # also updates Cargo.lock, so the build is not --locked), as
+      # packaging/macos/build_tauri_app.sh does on macOS.
       - name: Build app (tauri build)
         working-directory: desktop
         shell: bash
-        run: npx --yes "@tauri-apps/cli@$TAURI_CLI_VERSION" build --no-bundle -- --locked
+        run: |
+          if [ -n "${PMAN_CLIP_VECTOR:-}" ]; then
+            python ../scripts/generate_third_party_licenses.py --clip-vector "$PMAN_CLIP_VECTOR"
+            # As packaging/macos/build_tauri_app.sh: no function names or build paths.
+            export CARGO_PROFILE_RELEASE_STRIP=symbols
+            export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$(dirname "$PMAN_CLIP_VECTOR")=clip-vector"
+            npx --yes "@tauri-apps/cli@$TAURI_CLI_VERSION" build --no-bundle -- \
+              --config "patch.crates-io.pman-clip-vector.path=\"$PMAN_CLIP_VECTOR\""
+          else
+            npx --yes "@tauri-apps/cli@$TAURI_CLI_VERSION" build --no-bundle -- --locked
+          fi
+
+      - name: Check that the cel drawing's package name is not in the app
+        if: env.HAS_CLIP_VECTOR == 'true'
+        shell: bash
+        run: |
+          python scripts/rename_clip_vector.py check --name-file "$RUNNER_TEMP/clip-vector-name" \
+            desktop/target/release/PaintMaskAnimator.exe desktop/THIRD_PARTY_LICENSES.md
 
       # Explorer's .pman thumbnails, the same DLL 0.8.0 installs.
       - name: Build thumbnail handler (Rust)
@@ -259,8 +326,38 @@ jobs:
     runs-on: macos-latest
     env:
       VERSION: ${{ needs.plan.outputs.version }}
+      HAS_CLIP_VECTOR: ${{ secrets.CLIP_VECTOR_DEPLOY_KEY != '' && secrets.CLIP_VECTOR_REPOSITORY != '' }}
     steps:
       - uses: actions/checkout@v4
+
+      # The cel drawing, as in tauri-windows.
+      - name: Require the cel drawing for a release
+        if: startsWith(github.ref, 'refs/tags/') && env.HAS_CLIP_VECTOR != 'true'
+        run: |
+          echo "::error::CLIP_VECTOR_REPOSITORY / CLIP_VECTOR_DEPLOY_KEY are not set"
+          exit 1
+
+      - name: Check out the cel drawing
+        if: env.HAS_CLIP_VECTOR == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.CLIP_VECTOR_REPOSITORY }}
+          ssh-key: ${{ secrets.CLIP_VECTOR_DEPLOY_KEY }}
+          path: _clip_vector
+          persist-credentials: false
+
+      - name: Move the cel drawing out of the workspace
+        if: env.HAS_CLIP_VECTOR == 'true'
+        run: |
+          dest="$RUNNER_TEMP/clip-vector"
+          mv _clip_vector "$dest"
+          # The logs are public: hide the package names cargo prints.
+          find "$dest" -name Cargo.toml -exec sed -n 's/^name *= *"\([^"]*\)".*/\1/p' {} + |
+            tr -d '\r' | sort -u | grep -vx 'pman-clip-vector' | while read -r name; do
+              echo "::add-mask::$name"
+            done
+          python3 scripts/rename_clip_vector.py rename "$dest" --save-name "$RUNNER_TEMP/clip-vector-name"
+          echo "PMAN_CLIP_VECTOR=$dest/pman-clip-vector" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
         with:
@@ -271,19 +368,28 @@ jobs:
 
       - uses: ./.github/actions/rust-toolchain
 
+      # Restore only, as in tauri-windows.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop
           shared-key: app-macos-latest
+          save-if: false
 
       - name: Run tests
         working-directory: desktop
         run: cargo test --locked
 
+      # Uses PMAN_CLIP_VECTOR when the cel drawing was checked out.
       - name: Build app and DMG
         run: |
           pip install dmgbuild
           packaging/macos/build_tauri_app.sh
+
+      - name: Check that the cel drawing's package name is not in the app
+        if: env.HAS_CLIP_VECTOR == 'true'
+        run: |
+          python3 scripts/rename_clip_vector.py check --name-file "$RUNNER_TEMP/clip-vector-name" \
+            desktop/target/release/bundle/macos/PaintMaskAnimator.app
 
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4

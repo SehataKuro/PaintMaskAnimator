@@ -31,6 +31,9 @@ if [ -n "${PMAN_CLIP_VECTOR:-}" ]; then
   cp desktop/Cargo.lock desktop/THIRD_PARTY_LICENSES.md "$saved/"
   trap 'cp "$saved/Cargo.lock" "$saved/THIRD_PARTY_LICENSES.md" desktop/; rm -rf "$saved"' EXIT
   python3 scripts/generate_third_party_licenses.py --clip-vector "$clip_vector"
+  # 非公開の部品の関数名と組んだ場所のパスを、配布物に残さない。
+  export CARGO_PROFILE_RELEASE_STRIP=symbols
+  export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$(dirname "$clip_vector")=clip-vector"
   (cd desktop && npx --yes "@tauri-apps/cli@$TAURI_CLI_VERSION" build --bundles app -- \
     --config "patch.crates-io.pman-clip-vector.path=\"$clip_vector\"")
 else

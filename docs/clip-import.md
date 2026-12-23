@@ -72,6 +72,22 @@ macOSでは、実装のフォルダーを`PMAN_CLIP_VECTOR`に渡して
 PMAN_CLIP_VECTOR=<実装のフォルダー> packaging/macos/build_tauri_app.sh
 ```
 
+リリース（`.github/workflows/release.yml`の`tauri-windows`と`tauri-macos`）では、実装を
+Actionsのシークレットから取ってきて、Windows・macOSのどちらもこの差し替えで組みます。
+
+- `CLIP_VECTOR_REPOSITORY`：実装のリポジトリ（`owner/name`）。
+- `CLIP_VECTOR_DEPLOY_KEY`：そのリポジトリに読み取り専用で登録したデプロイキーの秘密鍵。
+
+タグからのリリースは、この2つが無ければ失敗します（セルを描けない配布版を出さないため）。
+タグを付けずに手で動かしたときは、無ければ窓口のまま組みます。フォークやプルリクエストには
+シークレットが渡らないので、いつも窓口のまま組みます。実装を組んだものは、ビルドの
+キャッシュに残しません。
+
+実装のパッケージ名は、組む前に一時的な写しの中で別の名前に置き換え
+（`scripts/rename_clip_vector.py`）、関数名の情報も実行ファイルから除きます。組んだあとに
+名前が残っていれば、公開せずに失敗します。著作権表示と許諾文は
+`THIRD_PARTY_LICENSES.md`にそのまま載ります。
+
 ## 対応範囲
 
 - カットバンクのタイムラインをすべて読み込み、兼用カットと同じく絵を共有する
