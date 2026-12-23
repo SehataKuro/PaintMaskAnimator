@@ -2763,7 +2763,7 @@ dependencies = [
 
 [[package]]
 name = "pma-app"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "arboard",
  "block2",
