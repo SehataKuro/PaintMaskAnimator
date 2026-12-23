@@ -35,6 +35,9 @@ pub const TIME_DISPLAY: &str = "time_display_mode";
 pub const DISPLAY_SHRINK_MODE: &str = "display_shrink_mode";
 /// スムージング表示（キャンバスを補間してなめらかに見せる）。
 pub const DISPLAY_SMOOTH: &str = "display_smooth";
+/// スムージング表示の方式。
+pub const DISPLAY_SMOOTH_METHOD: &str = "display_smooth_method";
+pub const SMOOTH_METHODS: [&str; 5] = ["olm", "fxaa", "lanczos", "bicubic", "bilinear"];
 pub const BACKGROUND_COLOR_TOOL: &str = "background_color_tool";
 pub const THEME: &str = "ui_theme";
 pub const ACCENT: &str = "ui_accent";
@@ -57,10 +60,8 @@ pub const TIMESHEET_PAPER_PRESETS: &str = "timesheet_paper_presets";
 /// 使用色の置換プレビューの入り切り（Qt の UsedColorPanel.REPLACEMENT_PREVIEW_KEY。#183）。
 pub const REPLACEMENT_PREVIEW: &str = "used_color_replacement_preview";
 pub const MIGRATED_FROM: &str = "migrated_from_qt";
-/// Tauri の版で足した設定：合成した表示の控えの上限（MB）。
-pub const DISPLAY_CACHE_MB: &str = "display_cache_mb";
-/// Tauri の版で足した設定：縮めた表示の控えの上限（MB）。
-pub const PACKED_CACHE_MB: &str = "packed_display_cache_mb";
+/// Tauri の版で足した設定：再生に使うメモリ（"low"・"normal"・"high"。表示の控えの上限を決める）。
+pub const PLAYBACK_MEMORY: &str = "playback_memory";
 /// Tauri の版で足した設定：止まっているあいだに全部のコマの表示を裏で作る。
 pub const PREPARE_FRAMES: &str = "prepare_frames_when_idle";
 
@@ -73,11 +74,13 @@ pub const UNDO_STEPS_RANGE: (i64, i64) = (5, 500);
 /// constants.MAX_UNDO_BYTES（768 MB）。
 pub const DEFAULT_UNDO_MEMORY_MB: i64 = 768;
 pub const UNDO_MEMORY_RANGE: (i64, i64) = (128, 16384);
-/// session.rs の CACHE_BYTES・PACKED_BYTES。
-pub const DEFAULT_DISPLAY_CACHE_MB: i64 = 512;
-pub const DISPLAY_CACHE_RANGE: (i64, i64) = (128, 16384);
-pub const DEFAULT_PACKED_CACHE_MB: i64 = 256;
-pub const PACKED_CACHE_RANGE: (i64, i64) = (32, 8192);
+/// 再生に使うメモリの選び方と、それぞれの（合成した表示の控え、縮めた表示の控え）の MB。
+/// "normal" は session.rs の CACHE_BYTES・PACKED_BYTES と同じ。
+pub const PLAYBACK_MEMORY_CHOICES: [(&str, i64, i64); 3] = [
+    ("low", 256, 128),
+    ("normal", 512, 256),
+    ("high", 2048, 1024),
+];
 /// constants.CANVAS_WIDTH・CANVAS_HEIGHT の既定。
 pub const DEFAULT_CANVAS_SIZE: (i64, i64) = (1280, 720);
 /// constants.MAX_IMAGE_DIMENSION。
@@ -227,15 +230,18 @@ impl Prefs {
 
     /// 表示の控えの設定（session.rs の CacheLimits）。
     pub fn cache_limits(&self) -> crate::session::CacheLimits {
-        crate::session::CacheLimits::from_mb(
-            self.clamped(
-                DISPLAY_CACHE_MB,
-                DEFAULT_DISPLAY_CACHE_MB,
-                DISPLAY_CACHE_RANGE,
-            ),
-            self.clamped(PACKED_CACHE_MB, DEFAULT_PACKED_CACHE_MB, PACKED_CACHE_RANGE),
-            self.flag(PREPARE_FRAMES, true),
-        )
+        let chosen = self.playback_memory();
+        let (_, compose, packed) = PLAYBACK_MEMORY_CHOICES
+            .iter()
+            .find(|(name, _, _)| *name == chosen)
+            .copied()
+            .unwrap_or(PLAYBACK_MEMORY_CHOICES[1]);
+        crate::session::CacheLimits::from_mb(compose, packed, self.flag(PREPARE_FRAMES, true))
+    }
+
+    /// 再生に使うメモリ（"low"・"normal"・"high"）。
+    pub fn playback_memory(&self) -> String {
+        self.choice(PLAYBACK_MEMORY, &["low", "normal", "high"], "normal")
     }
 
     /// preferences.new_canvas_size。
@@ -400,18 +406,10 @@ impl Prefs {
                 "nearest",
             ),
             display_smooth: self.flag(DISPLAY_SMOOTH, false),
+            display_smooth_method: self.smooth_method(),
             undo_max_steps: self.undo_max_steps(),
             undo_max_memory_mb: self.undo_max_memory_mb(),
-            display_cache_mb: self.clamped(
-                DISPLAY_CACHE_MB,
-                DEFAULT_DISPLAY_CACHE_MB,
-                DISPLAY_CACHE_RANGE,
-            ),
-            packed_display_cache_mb: self.clamped(
-                PACKED_CACHE_MB,
-                DEFAULT_PACKED_CACHE_MB,
-                PACKED_CACHE_RANGE,
-            ),
+            playback_memory: self.playback_memory(),
             prepare_frames_when_idle: self.flag(PREPARE_FRAMES, true),
             layout_papers: self
                 .data
@@ -466,6 +464,11 @@ impl Prefs {
         }
     }
 
+    /// スムージング表示の方式（既定は OLM Smoother 風）。
+    pub fn smooth_method(&self) -> String {
+        self.choice(DISPLAY_SMOOTH_METHOD, &SMOOTH_METHODS, "olm")
+    }
+
     /// 画面から1つの設定を変える。鍵ごとに値の形を確かめ、Qt と同じ形で書く。
     pub fn set_checked(&mut self, key: &str, value: Value) -> Result<(), String> {
         let bad = || format!("設定の値が不正です：{key}");
@@ -478,8 +481,7 @@ impl Prefs {
             | DISPLAY_SMOOTH
             | PREPARE_FRAMES
             | EXPORT_SRGB_PROFILE => Value::Bool(value.as_bool().ok_or_else(bad)?),
-            AUTOSAVE_INTERVAL | UNDO_STEPS | UNDO_MEMORY | TOOL_HOLD_MS | DISPLAY_CACHE_MB
-            | PACKED_CACHE_MB => {
+            AUTOSAVE_INTERVAL | UNDO_STEPS | UNDO_MEMORY | TOOL_HOLD_MS => {
                 json!(python_int(&value).ok_or_else(bad)?)
             }
             NEW_CANVAS_SIZE => {
@@ -494,6 +496,8 @@ impl Prefs {
             LANGUAGE => one_of(&value, &[SYSTEM, "ja", "en"]).ok_or_else(bad)?,
             TIME_DISPLAY => one_of(&value, &["frames", "seconds_frames"]).ok_or_else(bad)?,
             BACKGROUND_COLOR_TOOL => one_of(&value, &["brush", "bucket"]).ok_or_else(bad)?,
+            PLAYBACK_MEMORY => one_of(&value, &["low", "normal", "high"]).ok_or_else(bad)?,
+            DISPLAY_SMOOTH_METHOD => one_of(&value, &SMOOTH_METHODS).ok_or_else(bad)?,
             DISPLAY_SHRINK_MODE => one_of(&value, &["nearest", "keep_lines"]).ok_or_else(bad)?,
             ACCENT => match value.as_str() {
                 Some(SYSTEM) => json!(SYSTEM),
@@ -578,10 +582,10 @@ pub struct Resolved {
     pub map_color_palette: Vec<String>,
     pub display_shrink_mode: String,
     pub display_smooth: bool,
+    pub display_smooth_method: String,
     pub undo_max_steps: i64,
     pub undo_max_memory_mb: i64,
-    pub display_cache_mb: i64,
-    pub packed_display_cache_mb: i64,
+    pub playback_memory: String,
     pub prepare_frames_when_idle: bool,
     pub layout_papers: Vec<Value>,
     pub layout_paper_last: Value,
@@ -685,6 +689,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn playback_memory_sets_the_display_cache_limits() {
+        let limits = |v: Value| Prefs::in_memory(json!({ PLAYBACK_MEMORY: v })).cache_limits();
+        let (low, high) = (limits(json!("low")), limits(json!("high")));
+        assert_eq!(
+            limits(json!("normal")),
+            crate::session::CacheLimits::default()
+        );
+        assert!(low.compose_bytes < high.compose_bytes && low.packed_bytes < high.packed_bytes);
+        assert_eq!(
+            limits(json!("huge")),
+            crate::session::CacheLimits::default()
+        );
+        let mut p = Prefs::in_memory(json!({}));
+        assert!(p.set_checked(PLAYBACK_MEMORY, json!("huge")).is_err());
+        p.set_checked(PLAYBACK_MEMORY, json!("high")).unwrap();
+        assert_eq!(p.cache_limits(), high);
+    }
+
+    #[test]
     fn defaults_match_qt() {
         let p = Prefs::in_memory(json!({}));
         let r = p.resolved();
@@ -692,8 +715,7 @@ mod tests {
         assert_eq!(r.autosave_interval_minutes, 3);
         assert_eq!(r.undo_max_steps, 30);
         assert_eq!(r.undo_max_memory_mb, 768);
-        assert_eq!(r.display_cache_mb, 512);
-        assert_eq!(r.packed_display_cache_mb, 256);
+        assert_eq!(r.playback_memory, "normal");
         assert!(r.prepare_frames_when_idle);
         assert_eq!(
             Prefs::in_memory(json!({})).cache_limits(),
@@ -708,8 +730,22 @@ mod tests {
         assert_eq!(r.background_checker_color, "#ffffff");
         assert_eq!(r.map_color_palette[0], "#e6194b");
         assert_eq!(r.display_shrink_mode, "nearest");
+        assert!(!r.display_smooth);
+        assert_eq!(r.display_smooth_method, "olm");
         assert!(!r.export_embed_srgb_profile);
         assert_eq!(p.export_color_tag(), pma_core::export::ColorTag::Untagged);
+    }
+
+    #[test]
+    fn smooth_method_accepts_only_known_names() {
+        let mut p = Prefs::in_memory(json!({}));
+        for name in SMOOTH_METHODS {
+            p.set_checked(DISPLAY_SMOOTH_METHOD, json!(name)).unwrap();
+            assert_eq!(p.smooth_method(), name);
+        }
+        assert!(p.set_checked(DISPLAY_SMOOTH_METHOD, json!("box")).is_err());
+        let p = Prefs::in_memory(json!({ "display_smooth_method": "box" }));
+        assert_eq!(p.smooth_method(), "olm");
     }
 
     #[test]

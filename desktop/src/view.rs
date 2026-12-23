@@ -59,6 +59,8 @@ pub struct ViewState {
     pub shrink_mode: ShrinkMode,
     /// スムージング表示（画面が補間して描く。合成の画素は変えない）。
     pub smooth: bool,
+    /// スムージング表示の方式（prefs の SMOOTH_METHODS）。
+    pub smooth_method: String,
     /// 主線プレーン・彩色プレーンを片方でも隠したレイヤー（列の ID）。画面だけで、作品には
     /// 保存しない。
     pub planes: BTreeMap<TrackId, Planes>,
@@ -84,6 +86,7 @@ impl Default for ViewState {
             checker_color: DEFAULT_CHECKER_COLOR,
             shrink_mode: ShrinkMode::Nearest,
             smooth: false,
+            smooth_method: "olm".to_string(),
             planes: BTreeMap::new(),
             solo: std::collections::BTreeSet::new(),
             labels: BTreeMap::new(),
@@ -239,6 +242,7 @@ impl ViewState {
             .get(prefs::DISPLAY_SMOOTH)
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
+        self.smooth_method = prefs.smooth_method();
     }
 }
 
@@ -317,6 +321,8 @@ pub struct ViewInfo {
     pub shrink_mode: &'static str,
     /// スムージング表示。
     pub smooth: bool,
+    /// スムージング表示の方式（prefs の SMOOTH_METHODS）。
+    pub smooth_method: String,
 }
 
 fn channel_name(channel: Channel) -> &'static str {
@@ -358,6 +364,7 @@ pub fn info(s: &Session) -> ViewInfo {
             ShrinkMode::Nearest => "nearest",
         },
         smooth: v.smooth,
+        smooth_method: v.smooth_method.clone(),
     }
 }
 
@@ -688,6 +695,7 @@ pub fn prefs_changed(app: &tauri::AppHandle, key: &str) {
         prefs::BACKGROUND_CHECKER_COLOR,
         prefs::DISPLAY_SHRINK_MODE,
         prefs::DISPLAY_SMOOTH,
+        prefs::DISPLAY_SMOOTH_METHOD,
     ]
     .contains(&key)
     {

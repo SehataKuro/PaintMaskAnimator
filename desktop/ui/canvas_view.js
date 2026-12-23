@@ -233,7 +233,7 @@ export function createCanvasView({ viewer, busy }) {
   // ---- 見え方のチェック ----
   const compare = iconButton("compare", tr("色塗り前の初期状態と比べる（押すと初期状態を表示、もう一度押すと今の絵に戻る）"), { checkable: true });
   const black = iconButton("black_check", tr("ブラックチェック（背景以外を黒シルエット表示）"), { checkable: true });
-  const smooth = iconButton("smooth", tr("スムージング表示：キャンバスを補間してなめらかに表示する（元の絵は変わらない）"), { checkable: true });
+  const smooth = iconButton("smooth", tr("スムージング表示（キャンバスを補間して表示）"), { checkable: true });
   const map = iconButton("map_colors", tr("隣接色分け：隣り合う部分を見分けやすい仮の色で塗り分けて表示する（近い色の塗り漏れが見つかる。元の色が同じ部分は同じ色）。アクティブレイヤーだけに掛かる"), { checkable: true });
   const channel = document.createElement("button");
   channel.type = "button";
@@ -292,7 +292,7 @@ export function createCanvasView({ viewer, busy }) {
     channel.setAttribute("aria-label", `${tr("チャンネル")}: ${label}`);
     viewer.setChecker(info.checker);
     viewer.useShrunk = info.shrink_mode === "keep_lines" && !info.smooth;
-    viewer.setSmooth(info.smooth);
+    viewer.setSmooth(info.smooth, info.smooth_method);
     setChecked(smooth, info.smooth);
     shell?.setChecked?.("a_smooth_display", info.smooth);
     shell?.setChecked?.("a_silhouette", info.silhouette);
