@@ -13,7 +13,6 @@
 [![Rust](https://img.shields.io/badge/Rust-1.92-000000?logo=rust&logoColor=white)](rust-toolchain.toml)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey)](https://github.com/SehataKuro/PaintMaskAnimator/releases)
-[![Coverage](https://img.shields.io/badge/coverage-report-brightgreen)](https://sehatakuro.github.io/PaintMaskAnimator/coverage/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 
 アニメーションの仕上げ（彩色）のためのペイント / マスクアニメーションツールです。
@@ -98,11 +97,6 @@ CLIP の読み込みで扱える範囲は [CLIP読み込み](docs/clip-import.md
 開発環境の準備、提出前のチェック、翻訳、リリース手順は
 [`CONTRIBUTING.md`](CONTRIBUTING.md) にまとめています。
 
-テストカバレッジは [**カバレッジレポート**](https://sehatakuro.github.io/PaintMaskAnimator/coverage/) で行ごとに確認できます。
-[**機能検証マップ**](https://sehatakuro.github.io/PaintMaskAnimator/feature-map/) もあわせて公開しています。
-どちらも `main` への push 時に CI が更新するので、プルリクエストの内容は
-まだ反映されていません。その場合は Actions のラン画面のサマリに出る数値か、
-`feature-map-<sha>` アーティファクトを参照してください。
 ほかの入口は [公式サイトの開発者向けページ](https://sehatakuro.github.io/PaintMaskAnimator/develop.html) にまとめています。
 
 | フォルダー | 中身 |

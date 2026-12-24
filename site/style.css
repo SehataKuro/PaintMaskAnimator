@@ -332,7 +332,6 @@ body[data-page="develop"] [data-nav="develop"] { color: var(--hero-strong); font
 .dev-card strong { color: var(--accent); font-size: 1.02rem; }
 .dev-card strong::after { content: " →"; }
 .dev-card em { margin-top: auto; padding-top: 0.25rem; font-style: normal; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); }
-.dev-note { margin: 1rem 0 0; }
 
 /* ---- Footer ---- */
 .footer { background: var(--bg-soft); border-top: 1px solid var(--line); padding: 3rem 0 1.5rem; font-size: 0.9rem; }

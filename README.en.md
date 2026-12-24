@@ -13,7 +13,6 @@ English | [日本語](README.md)
 [![Rust](https://img.shields.io/badge/Rust-1.92-000000?logo=rust&logoColor=white)](rust-toolchain.toml)
 [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey)](https://github.com/SehataKuro/PaintMaskAnimator/releases)
-[![Coverage](https://img.shields.io/badge/coverage-report-brightgreen)](https://sehatakuro.github.io/PaintMaskAnimator/coverage/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 
 A paint and mask animation tool for animation finishing (colouring).
@@ -99,13 +98,7 @@ reference is kept in [`docs/actions.md`](docs/actions.md), with a sample in
 Setting up, the pre-submit checks, translations and the release procedure are
 described in [`CONTRIBUTING.md`](CONTRIBUTING.md) (Japanese).
 
-Test coverage is browsable line by line in the
-[**coverage report**](https://sehatakuro.github.io/PaintMaskAnimator/coverage/), and the
-[**feature verification map**](https://sehatakuro.github.io/PaintMaskAnimator/feature-map/) is published as well. CI
-refreshes both on pushes to `main` only, so they do not yet reflect an open
-pull request -- for that, read the totals in the run's job summary or download
-the `feature-map-<sha>` artifact. Developer links are collected on the
-website's [developer page](https://sehatakuro.github.io/PaintMaskAnimator/develop.html) (Japanese).
+Developer links are collected on the website's [developer page](https://sehatakuro.github.io/PaintMaskAnimator/develop.html) (Japanese).
 
 | Folder | Contents |
 | --- | --- |
