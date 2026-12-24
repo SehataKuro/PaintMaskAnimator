@@ -106,7 +106,7 @@ CLIP の読み込みで扱える範囲は [CLIP読み込み](docs/clip-import.md
 | [`legacy/qt/`](legacy/qt/) | 0.8.x までの Qt（PySide6）版とそのテスト。0.9.0 の振る舞いを比べる基準として残している |
 | [`fixtures/`](fixtures/) | Rust と Python のテストが共に使う作品ファイル |
 | [`packaging/`](packaging/) | インストーラーと dmg を作るための設定 |
-| [`site/`](site/)・[`site-feature-map/`](site-feature-map/) | 公式サイトと、機能検証マップ |
+| [`site/`](site/) | 公式サイト |
 
 Rust を変えたら、`desktop/` か `crates/` で次を通してください。CI と同じ内容です（`crates/` では clippy と test に `--workspace --all-features` を付けます）。
 

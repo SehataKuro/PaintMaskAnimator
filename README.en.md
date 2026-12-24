@@ -107,7 +107,7 @@ Developer links are collected on the website's [developer page](https://sehataku
 | [`legacy/qt/`](legacy/qt/) | The Qt (PySide6) version up to 0.8.x and its tests, kept as the reference that 0.9.0's behaviour is compared against |
 | [`fixtures/`](fixtures/) | Project files shared by the Rust and Python tests |
 | [`packaging/`](packaging/) | Settings for building the installer and the dmg |
-| [`site/`](site/), [`site-feature-map/`](site-feature-map/) | The website and the feature verification map |
+| [`site/`](site/) | The website |
 
 After changing Rust code, run the following in `desktop/` or `crates/`; CI runs
 the same (in `crates/`, add `--workspace --all-features` to clippy and test).
